@@ -65,7 +65,9 @@ type taskRun struct {
 	// one turn however many segments it runs (sizelimit.go).
 	shrunk bool
 	// investigate runs one investigation (investigate.go); set by runLongTask.
-	investigate func(ctx context.Context, question string) (string, error)
+	// investigateAll answers several at once (investigateparallel.go).
+	investigate    func(ctx context.Context, question string) (string, error)
+	investigateAll func(ctx context.Context, questions []string) []helperAnswer
 	// budgetStop is the run's budget verdict once there is one; it sticks.
 	budgetStop *protocol.IncompleteInfo
 	// judge compares each check with the ones before it (correction.go); nil
@@ -369,7 +371,7 @@ func (s *Server) runLongTask(
 	// ONE approval map for the whole task, shared by reference with every
 	// segment: "allow for this turn" was said about the task.
 	grants := map[string]bool{}
-	run.investigate = s.newInvestigator(run, turnStart, registry, model, system, routing, appr, grants,
+	run.investigate, run.investigateAll = s.newInvestigators(run, turnStart, registry, model, system, routing, appr, grants,
 		onActivity, onProvider)
 	// A STRONGER MODEL, WHEN THE USER NAMED ONE (mcp.correction.escalate_to):
 	// the judge's ladder moves the next segments to it when a failure keeps
@@ -385,7 +387,7 @@ func (s *Server) runLongTask(
 					return false
 				}
 				model, routing, run.escalated = strong, strongRouting, tier
-				run.investigate = s.newInvestigator(run, turnStart, registry, model, system, routing, appr, grants,
+				run.investigate, run.investigateAll = s.newInvestigators(run, turnStart, registry, model, system, routing, appr, grants,
 					onActivity, onProvider)
 				s.logger.Printf("task %s: the next segments run on %s (%s)", run.ledger.ID, tier, strong)
 				return true
@@ -596,7 +598,7 @@ func (s *Server) runLongTask(
 				retried = true
 				run.talkRetries++
 				routing = avoidProvider(routing, servedBy)
-				run.investigate = s.newInvestigator(run, turnStart, registry, model, system, routing, appr, grants,
+				run.investigate, run.investigateAll = s.newInvestigators(run, turnStart, registry, model, system, routing, appr, grants,
 					onActivity, onProvider)
 				s.logger.Printf("task %s: segment %d ended on text alone again (served by %q); the task moves to another host",
 					run.ledger.ID, segment, servedBy)
