@@ -176,7 +176,7 @@ func (p *pagesRead) sourcesBlock() string {
 // on the terminal or the Markdown.
 const (
 	browserSearchHeading = "Search the whole web in your browser (Mochiii's own search reaches only " +
-		"Wikipedia, Hacker News, Stack Overflow and GitHub):"
+		"Wikipedia, Hacker News, Stack Overflow, GitHub, official sites and weather forecasts):"
 	browserSearchBase = "https://duckduckgo.com/?q="
 	maxBrowserLinks   = 2
 	// maxBrowserQueryRunes keeps a link short enough to show whole.
@@ -219,6 +219,9 @@ func sourceLine(address string) string {
 	u, err := url.Parse(address)
 	if err != nil {
 		return "<" + address + ">"
+	}
+	if strings.HasPrefix(address, yrForecastBase) { // CC BY 4.0 asks for the credit and the licence
+		return "weather: MET Norway — <" + address + "> (CC BY 4.0: <https://creativecommons.org/licenses/by/4.0/>)"
 	}
 	site := strings.TrimPrefix(u.Hostname(), "www.")
 	if len(address) > maxSourceAddressChars {

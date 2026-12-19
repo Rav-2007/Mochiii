@@ -35,10 +35,10 @@ import (
 //   - Where it can GO is bounded structurally, not by a deny-list of strings.
 //
 // WHAT THIS DOES NOT DO. It does not run JavaScript, so a page that renders
-// entirely client-side returns close to nothing. That is a real limitation and
-// it is reported to the model as one (see the "no readable text" result) rather
-// than returned as an empty success the model would reason about as "the page
-// was blank".
+// entirely client-side returns close to nothing. That is reported as
+// errPageNeedsBrowser, which web_fetch answers by opening the page in the
+// user's browser (webbrowser.go), and never as an empty success the model would
+// reason about as "the page was blank".
 
 const (
 	// maxWebFetchBytes bounds one response body BEFORE extraction. Extraction
@@ -66,6 +66,9 @@ const (
 // distinguishing "loopback" from "link-local" in the message would turn this
 // dialler into a port scanner that reports its findings.
 var errBlockedAddress = errors.New("that address is not reachable from here")
+
+// errPageMissing: the site answered that it has no such page (404, 410).
+var errPageMissing = errors.New("that URL returned HTTP")
 
 // blockedIP reports whether an address is one the agent must never reach.
 //
@@ -196,6 +199,9 @@ type fetchedPage struct {
 	URL   string
 	Title string
 	Text  string
+	// Thin: so little text, beside scripts, that the page is probably filled in
+	// by them (needsBrowser).
+	Thin bool
 }
 
 // fetchURL retrieves one URL and reduces it to readable text.
@@ -241,6 +247,9 @@ func fetchURL(ctx context.Context, client *http.Client, raw string, maxBytes int
 	}
 	defer func() { _ = resp.Body.Close() }()
 
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return fetchedPage{}, fmt.Errorf("%w %d", errPageMissing, resp.StatusCode)
+	}
 	if resp.StatusCode >= 400 {
 		return fetchedPage{}, fmt.Errorf("that URL returned HTTP %d", resp.StatusCode)
 	}
@@ -264,23 +273,24 @@ func fetchURL(ctx context.Context, client *http.Client, raw string, maxBytes int
 		return fetchedPage{}, fmt.Errorf("that URL could not be read")
 	}
 
-	title, text := extractReadableText(string(body), ctype)
-	if strings.TrimSpace(text) == "" {
-		// ANNOUNCED, NOT RETURNED EMPTY, for the same reason truncation is
-		// announced: a model handed "" reasons about the page as though it were
-		// blank, and says so to the user. The usual cause is a page that builds
-		// itself in JavaScript, which this tool does not run, and the model can
-		// act on that -- by trying another source.
-		return fetchedPage{}, fmt.Errorf("that page had no readable text (it may render its content with JavaScript, which this tool does not run)")
-	}
-
 	// resp.Request.URL, not u: after redirects this is where the bytes actually
 	// came from, which is the URL the model should cite.
 	final := u.String()
 	if resp.Request != nil && resp.Request.URL != nil {
 		final = resp.Request.URL.String()
 	}
-	return fetchedPage{URL: final, Title: title, Text: text}, nil
+	title, text := extractReadableText(string(body), ctype)
+	if strings.TrimSpace(text) == "" {
+		if !isHTMLType(ctype) || strings.TrimSpace(string(body)) == "" {
+			return fetchedPage{}, fmt.Errorf("that URL returned an empty document")
+		}
+		// ANNOUNCED, NOT RETURNED EMPTY, for the same reason truncation is
+		// announced: a model handed "" reasons about the page as though it were
+		// blank, and says so to the user. With its address, for the browser.
+		return fetchedPage{URL: final, Title: title}, errPageNeedsBrowser
+	}
+	thin := needsBrowser(string(body), ctype, text)
+	return fetchedPage{URL: final, Title: title, Text: text, Thin: thin}, nil
 }
 
 // readCapped reads at most n bytes. LimitReader rather than a ContentLength
@@ -303,6 +313,10 @@ func readableContentType(ctype string) bool {
 		return true
 	}
 	return false
+}
+
+func isHTMLType(ctype string) bool {
+	return ctype == "text/html" || ctype == "application/xhtml+xml" || ctype == ""
 }
 
 func displayContentType(ctype string) string {

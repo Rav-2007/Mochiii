@@ -45,6 +45,8 @@ func newKeylessStandIn(t *testing.T) *keylessStandIn {
 				t.Errorf("Wikipedia was asked with User-Agent %q, want Mochiii's own", r.UserAgent())
 			}
 			_, _ = w.Write([]byte(k.wikiJSON))
+		case "/wikidata":
+			_, _ = w.Write([]byte(`{}`)) // names nothing with a site, unless a test says so
 		case "/hn":
 			k.hn.Add(1)
 			_, _ = w.Write([]byte(k.hnJSON))
@@ -71,10 +73,15 @@ func newKeylessStandIn(t *testing.T) *keylessStandIn {
 	instantAnswerEndpoint, wikipediaSearchEndpoint = k.srv.URL+"/ia", k.srv.URL+"/w/api.php"
 	hackerNewsSearchEndpoint, githubRepoSearchEndpoint = k.srv.URL+"/hn", k.srv.URL+"/gh"
 	stackExchangeSearchEndpoint, stackExchangeAnswersBase = k.srv.URL+"/se/search", k.srv.URL+"/se/questions/"
+	oldWikidata := wikidataEndpoint
+	wikidataEndpoint = k.srv.URL + "/wikidata"
+	siteNameCache, siteListCache = timedCache[string]{}, timedCache[siteList]{}
 	challenged.Lock()
 	challenged.until = map[string]time.Time{}
 	challenged.Unlock()
 	t.Cleanup(func() {
+		wikidataEndpoint = oldWikidata
+		siteNameCache, siteListCache = timedCache[string]{}, timedCache[siteList]{}
 		searchBackends, instantAnswerEndpoint, wikipediaSearchEndpoint = oldBackends, oldIA, oldWiki
 		hackerNewsSearchEndpoint, stackExchangeSearchEndpoint = oldHN, oldSE
 		stackExchangeAnswersBase, githubRepoSearchEndpoint = oldSEAns, oldGH
