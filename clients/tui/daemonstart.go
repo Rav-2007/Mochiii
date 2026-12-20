@@ -244,7 +244,7 @@ func useRunningDaemon(self string, status io.Writer, stop func() error) bool {
 		}
 		return false
 	case servingForeign:
-		note(status, "Note: Mochiii %s, from another install, is answering in this folder; this is %s.\n", serving, Version)
+		note(status, "Note: Mochiii %s, from another install, is answering in this folder, not this one (%s). To switch: mochiii -stop, then open it again.\n", serving, Version)
 	}
 	return true
 }

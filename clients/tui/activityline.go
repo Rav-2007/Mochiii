@@ -261,5 +261,5 @@ func renderSystemTurn(t turn, width int) string {
 	if t.role == roleApprovalLost {
 		return renderApprovalLost(t.text) // approvallost.go
 	}
-	return helpStyle.Render(t.text)
+	return inkReply(t.text, helpStyle) // replyink.go
 }

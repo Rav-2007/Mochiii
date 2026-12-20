@@ -462,7 +462,7 @@ func TestInlineStartsCleanAndKeepsTheNotesThatMatter(t *testing.T) {
 	startNotes = nil
 	var printedBefore strings.Builder
 	say(&printedBefore, "Starting Mochiii for /p…\n")
-	note(&printedBefore, "Note: Mochiii 1.5.0, from another install, is answering in this folder; this is 1.6.0.\n")
+	note(&printedBefore, foreignNote+"\n")
 	note(&printedBefore, "%s", "") // notAProjectNote when the folder is a project
 	if !strings.Contains(printedBefore.String(), "Starting Mochiii") || !strings.Contains(printedBefore.String(), "another install") {
 		t.Fatalf("note and say must both still print: %q", printedBefore.String())
@@ -475,7 +475,7 @@ func TestInlineStartsCleanAndKeepsTheNotesThatMatter(t *testing.T) {
 		t.Errorf("the terminal was sent %q, want the clear command's %q", term.String(), clearTerminal)
 	}
 	last := m.turns[len(m.turns)-1]
-	if last.role != roleSystem || last.text != "Note: Mochiii 1.5.0, from another install, is answering in this folder; this is 1.6.0." {
+	if last.role != roleSystem || last.text != foreignNote {
 		t.Errorf("the kept note did not come into the chat as it was: %+v", last)
 	}
 	if strings.Contains(last.text, "Starting Mochiii") {
@@ -681,3 +681,5 @@ func TestInlineTheFirstScreenKeepsTheBottomRightCorner(t *testing.T) {
 		t.Errorf("in a 60-column window the column is %d wide", m.welcomeWidth())
 	}
 }
+
+const foreignNote = "Note: Mochiii 1.5.0, from another install, is answering in this folder, not this one (1.6.0). To switch: mochiii -stop, then open it again."

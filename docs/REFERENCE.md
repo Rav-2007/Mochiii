@@ -280,7 +280,7 @@ set -a && source .env && set +a
 
 **With no key yet, the terminal client opens on the setup** rather than the
 chat: choose a provider, paste its key, choose a model — the same three steps
-`/provider` runs at any time ([details](#slash-commands)). Esc skips to the chat;
+`/connect` runs at any time ([details](#slash-commands)). Esc skips to the chat;
 a key is then asked for when you send your first question. With a key already
 in force it opens on the chat, and the line under the prompt says which model
 and provider that is.
@@ -366,7 +366,7 @@ The daemon reads plain environment variables and never parses `.env` itself.
 | `MOCHIII_MODEL` | One model, named the way the server at `MOCHIII_API_BASE` names it (e.g. `qwen2.5-coder:7b` for Ollama). **Replaces every tier in `models.json`** — for a local server, which knows none of those names. VS Code: the `mochiii.model` setting |
 
 **A model server on your own machine** (Ollama, LM Studio, llama.cpp, vLLM) needs
-no key. In the terminal app, pick **On this computer** from `/provider`, or run
+no key. In the terminal app, pick **On this computer** from the `/connect` list, or run
 `/connect local`: Mochiii looks for a server on `127.0.0.1` at each one's usual
 port (11434, 1234, 8080, 8000), tells them apart by what they serve rather than
 by the port, lists their models, and connects with no key and without trying a
@@ -591,10 +591,9 @@ commands send a mode the daemon enforces ([Long tasks](#long-tasks)).
 /model minimax_m3      # select one by name; the TUI's choice is remembered across restarts
 /model clear           # back to the default
 
-/provider              # TUI: choose a provider, paste its key, choose a model
-/provider nvidia       # skip the list (TUI); or /provider <its API address>
+/connect               # choose a provider, paste its key, choose a model
+/connect nvidia        # skip the list; or /connect <its API address>
 /account               # TUI: the provider, key and model in use, and what was spent
-/connect               # the same screens as /provider, under their older name
 /connect local         # TUI: find a model server on this computer (also: ollama, lmstudio, llamacpp, vllm)
 /connect http://localhost:8080/v1   # TUI: a server on this computer at that address, no key
 /agent on              # TUI: tools for a model on this computer (off until turned on); checks the model first
@@ -726,7 +725,7 @@ over a connected one; VS Code then drops its own key and restarts the daemon so
 the connected one takes over, and `/connect show` says when an environment key
 is what is in force.
 
-**Provider, key, model — three screens (TUI).** `/provider` (or `/connect`)
+**Provider, key, model — three screens (TUI).** `/connect`
 opens a list of the providers; type to search, Enter to pick. The next screen
 takes that provider's key at a masked prompt and says where it is about to be
 sent. The daemon checks it — for any provider but OpenRouter by finding one of
@@ -860,10 +859,11 @@ terminal the name is cut, or left out, before the line is shortened.
 - **Nothing pasted into the provider list is shown.** A paste there is as
   likely as not the key, so it is not taken.
 
-`/provider <provider>` or `/provider <address>` skips the list. VS Code's
+`/connect <provider>` or `/connect <address>` skips the list. VS Code's
 `/connect` opens the same three steps in a pop-up over the chat (a provider, its
-key, then a model), and `/connect <provider>` skips the list; VS Code has no
-`/provider`, and its `/account` opens the Account page.
+key, then a model), and `/connect <provider>` skips the list; its
+`/account` opens the Account page. `/provider`, a second name for `/connect` in the terminal, was
+removed after 1.6.3.
 
 **An answer is drawn as markdown, in blue and grey (TUI).** A model writes
 markdown, and the TUI draws it instead of printing its punctuation:

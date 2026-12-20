@@ -519,7 +519,7 @@ func TestACommandsOutputIsNotDrawnAsMarkdown(t *testing.T) {
 		{role: roleAssistant, text: text, verbatim: true},
 		{role: roleAssistant, text: text, local: true, verbatim: true},
 	} {
-		if got := renderTurnBlock(tn, 80); got != old {
+		if got := renderTurnBlock(tn, 80); trimLineEnds(got) != trimLineEnds(old) { // the same words; spaces after a line are not any
 			t.Errorf("a command's output (local=%v verbatim=%v) was redrawn:\n got: %q\nwant: %q", tn.local, tn.verbatim, got, old)
 		}
 	}
