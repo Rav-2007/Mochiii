@@ -1024,7 +1024,8 @@ they would otherwise refuse.
 > applied in `resolveExecutable`). And with the terminal's auto-approve on
 > (ctrl+space), the terminal answers a Lane B question itself, before drawing it, so
 > the user does not see those arguments (`autoSkips`, `clients/tui/autoapprove.go`);
-> VS Code's Auto always asks for a third-party tool. "Every decision is written" holds
+> VS Code's Auto does the same. Since 2026-12-19 both still ask for a server that was
+> given a key or is reached over the network (`autoAsksOfOtherTool`, `daemon/autorule.go`). "Every decision is written" holds
 > unless the write fails: the audit sink ignores a failed write (`daemon/jsonlsink.go`).
 
 ## What the approval actually binds
@@ -1196,7 +1197,7 @@ rules were placed outside the project to avoid. What holds:
   `resolveExecutable` as before.
 - **The agent cannot rewrite it behind the user.** In the terminal client,
   auto-approve never applies an edit to `MOCHIII.md` and never answers a call
-  whose arguments name it (decoded, so an escape does not hide it); the review
+  that would change it (decoded, so an escape does not hide it); the review
   marks such an edit. The draft mode (`/instructions draft`) is a doc mode like
   `/spec`: read and search tools and `propose_edit` held to `MOCHIII.md`
   (`docModeRefuses`); no command, no network, no third-party tool, no delete or
@@ -1235,7 +1236,7 @@ still cannot reach `.mochiii/`.
 
 **A skill's scripts** (`daemon/skillscript.go`, 2026-12-08) run only through
 `run_skill_script`, which executes code (`ExecutesCode`): every call is asked,
-auto-approve always asks, a yes for the turn is bound to the arguments, no spec
+auto-approve answers unless an argument names a credential, a yes for the turn is bound to the arguments, no spec
 grant covers it (a grant outlives the turn, and a script can change), plan and
 doc modes withhold it, and an unattended run needs `--allow run`. The daemon
 picks the interpreter from the ending (`.py`, `.js`/`.mjs`, `.sh`), never from a
@@ -1348,8 +1349,8 @@ What protects the user is the question, so:
 > user's profile, so a key exported there is present; and the command runs as the user,
 > so it can read `~/.mochiii/credentials.json`, which the read tools refuse
 > (`refusedPlace`, `daemon/outsideread.go`) but a shell does not. The question is still
-> what protects the user, and the terminal's auto-approve answers it for a command that
-> runs in the working copy (see the Lane B correction above).
+> what protects the user, and auto-approve answers it for a command in which it reads
+> nothing of the user's being touched (see Auto-approve in the terminal client, below).
 
 ## Tool output is egress, and is treated as egress
 
@@ -1514,16 +1515,38 @@ saved. What it does and does not change:
 |---|---|
 | A call the daemon refuses (a credential path, a denied tool, a refused command) | still refused: the mode answers questions, and a refusal is not one |
 | A call config `allow` already runs unasked | unchanged |
-| Any other call that would ask, from any server | answered yes, unasked; the call's own line in the chat (`● Run …`) is its record there — no separate "auto-approved" line (owner, 2026-11-21) |
-| A read outside the workspace | **still asked**: the row under the prompt says why |
-| A command that would run in the project itself (no working copy) | **still asked** |
+| Any other call that would ask | answered yes, unasked, unless the rule below says otherwise; the call's own line in the chat (`● Run …`) is its record there — no separate "auto-approved" line (owner, 2026-11-21) |
 | An edit offered for review | applied as `y` applies it, backups kept; the summary names each file; `edits undo` restores |
-| An edit to `MOCHIII.md`, or a call whose arguments name it (2026-12-01) | **still asked**: the project's instructions are the person's to change |
 
-The two still asked are the two an instruction planted in a web page would most
-want answered for it, now that web calls under `allow` are not asked about: a
-file from elsewhere on the machine, and an unreviewed write to the project (its
-`.git/hooks` included). The owner's words for the reach were "almost everything".
+**What is still asked (owner's decision, 2026-12-19).** Shown auto-approve stopping
+at `uptime`, the owner asked for "pure automation without human intervention, until
+it comes to the credentials, api, sensitive data". That replaced the rule of
+2026-12-07, which asked about every command, everything outside the project and
+every third-party tool. One rule decides for the terminal and VS Code, in the
+daemon (`daemon/autorule.go`), and the daemon refuses an automatic yes it did not
+give. It asks when a call:
+
+| | For example |
+|---|---|
+| touches a credential | `.env`, `~/.ssh`, `$GITHUB_TOKEN`, `env`, all of the home folder |
+| carries a key or password | an `Authorization` header, `curl -u`, a key in the text |
+| uses an account of the person's | `gh`, `ssh`, `aws`, `npm publish`; an MCP server on the web, or one given a key |
+| sends something away, other than with `curl`, `wget` or `git push` | `nc`, a program that reads a file and posts it |
+| runs code written so that it cannot be read | decoded text into a shell |
+| deletes something | `rm`, `delete_path`, `git branch -D`, `git push --force`, `docker volume rm`, `DROP TABLE`; not a temporary file, or one only this turn made |
+| writes over what is in no copy | `>` onto a file outside the project, `dd of=/dev/sda` |
+| outlives the turn | `crontab`, a shell's start-up file, `.git/hooks`, `MOCHIII.md` |
+
+**`git push`, `sudo` and `curl` run unasked** (owner, the same day, shown a first
+version that stopped at them; `ssh`, `gh`, `npm publish` and MCP keys were named as
+staying). So an ordinary file can be uploaded, and `curl ... | sh` can run code
+nobody has read, without a question. A credential in any of the three is still
+asked about, and what `sudo` runs is judged as if it ran without it.
+
+**A command is judged by reading it** (`daemon/autocommand.go`): every command in
+the line, what is inside `$(...)`, `sh -c`, `xargs` and `find -exec`, variables the
+line sets, the script it starts (the working copy's, so one the agent just wrote),
+and the npm script or make target it names.
 
 **The answer is verified exactly as a person's is** — call id, argument digest,
 decision — and carries `auto: true` (`protocol.ToolApprovalResponse.Auto`), so
@@ -1531,10 +1554,18 @@ the audit log records `auto_approve`, not `user_approve`. A log that said a
 person approved a call nobody read would be false. A daemon older than the field
 ignores it and records `user_approve`.
 
-**What it gives up.** Third-party (Lane B) tools are unconfined subprocesses,
-and consent was the only thing in front of them; with the mode on, nothing is.
-The mode is the person's to turn on, and the line above the prompt says
-`▸▸ auto` in green for as long as it is.
+**What it gives up.** Reading is not a wall. `run_command` is not sandboxed, so a
+command written to hide what it opens — inside a compiled program, or a script that
+builds the path as it runs — gets past the reading, and an instruction planted in a
+file or a web page can ask for exactly that. In the 2026-11-30 red-team pass a
+plain `curl --data-binary @.env` sent a real file out under auto-approve; that one,
+and the disguised forms tried since, are asked about (`daemon/autocommand_test.go`),
+but the list is of what was thought of. Files outside the project that are private
+without looking it (a document, a photo) are read without asking. What does not
+depend on the reading: the working copy leaves `.gitignored` files out, the daemon's
+own keys are not in a command's environment, and known keys are cut from what the
+model is shown. The mode is the person's to turn on, and the line above the prompt
+says `▸▸ auto` in green for as long as it is.
 
 ## Accepted residuals
 

@@ -169,6 +169,14 @@ func (p *proposalSink) readCtx(ctx context.Context) context.Context {
 	return context.WithValue(ctx, stageCtxKey{}, p.stage)
 }
 
+// copyRoot is the turn's working copy, "" when it has not made one.
+func (p *proposalSink) copyRoot() string {
+	if p == nil || p.stage == nil {
+		return ""
+	}
+	return p.stage.root
+}
+
 type stageCtxKey struct{}
 
 func stageFromCtx(ctx context.Context) *stagedWorkspace {
@@ -484,6 +492,7 @@ func (s *Server) builtinTools(proposals *proposalSink, mode string) []mcp.Builti
 				st, _ := proposals.workingCopy()
 				return st == nil
 			},
+			WorkDir: proposals.copyRoot,
 		},
 	}
 

@@ -6,7 +6,7 @@ import { TaskRun } from '../../taskRun';
 
 const EXT_ID = 'MochiiiAIAgent.mochiii-vscode';
 
-// Auto holds an edit outside the project for the person. A long task has to
+// Auto holds an edit to the user's own settings for the person. A long task has to
 // wait for that answer like any other question, and Stop has to end the wait.
 suite('long tasks: an edit held for the person', () => {
   let panel: any;
@@ -42,16 +42,16 @@ suite('long tasks: an edit held for the person', () => {
   test("the wait is the user's time", async () => {
     let waiting = false;
     panel.task.waiting = (on: boolean) => { waiting = on; };
-    panel.startEditReview([{ file_path: '~/notes.md', search: '', replace: 'x' }]);
+    panel.startEditReview([{ file_path: '~/.notes', search: '', replace: 'x' }]);
     await tick();
     assert.strictEqual(waiting, true);
   });
 
   test('Stop ends the wait, saving the rest and never the held ones', async () => {
     panel.startEditReview([
-      { file_path: '~/notes.md', search: '', replace: 'x' },
+      { file_path: '~/.notes', search: '', replace: 'x' },
       { file_path: 'src/a.ts', search: '', replace: 'y' },
-      { file_path: '~/more.md', search: '', replace: 'z' },
+      { file_path: '~/.more', search: '', replace: 'z' },
     ]);
     await tick();
     panel.onStopTurn();
@@ -62,10 +62,10 @@ suite('long tasks: an edit held for the person', () => {
 
   test('a skip is told to the next part', async () => {
     panel.segmentNotSaved = [];
-    panel.startEditReview([{ file_path: '~/notes.md', search: '', replace: 'x' }]);
+    panel.startEditReview([{ file_path: '~/.notes', search: '', replace: 'x' }]);
     await tick();
     panel.onSkipEdit();
     await tick();
-    assert.deepStrictEqual(panel.segmentNotSaved, [{ file: '~/notes.md', why: 'the user skipped it' }]);
+    assert.deepStrictEqual(panel.segmentNotSaved, [{ file: '~/.notes', why: 'the user skipped it' }]);
   });
 });

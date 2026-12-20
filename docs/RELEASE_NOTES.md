@@ -7,6 +7,36 @@ performance changes are not listed here unless you can observe them.
 
 ## Unreleased
 
+### Auto-approve runs until it meets something of yours
+
+**What changed.** With `ctrl+space` on in the terminal, or Auto in VS Code,
+Mochiii now runs commands, reads and edits files outside the project, and uses
+MCP tools without asking. Before, it stopped at every command. It still stops,
+and says why, when a call:
+
+- touches a credential or secret file, or a variable that holds a key;
+- uses one of your accounts or keys: `gh`, `ssh`, `aws`, `npm publish`, an MCP
+  server on the web or one you gave a key;
+- sends a file to another computer with anything but `curl`, `wget` or `git push`;
+- gives decoded text to a shell, which hides what it runs;
+- deletes something: a file, a branch or tag, uncommitted work (`git reset
+  --hard`), a container, a database table, a system package, or what is on a git
+  remote (`git push --force`). Temporary files, and files only this turn made, are
+  not asked about;
+- sets something to run later, or changes `MOCHIII.md` or your settings files.
+
+`git push`, `sudo` and `curl` run without asking, uploads and `curl ... | sh`
+included, unless a credential is in the command. Nothing can type a password for
+`sudo`, so it works only where your computer lets it run without one.
+
+Mochiii reads the command, and the script, npm script or make target it starts,
+to decide. A command written to hide what it does can get past that reading, so
+use auto-approve in projects you trust. It is still off every time the terminal
+app starts.
+
+**If auto-approve still stops at every command,** an older Mochiii is answering in
+that folder. Update it, or stop it and start again.
+
 ### Mochiii is open source again, under Apache-2.0
 
 **What changed.** Mochiii's licence was a proprietary notice, "all rights

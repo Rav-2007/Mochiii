@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"regexp"
 	"strings"
 
 	"mochiii/daemon/mcp"
+	"mochiii/editapply"
 	"mochiii/protocol"
 )
 
@@ -23,33 +26,41 @@ import (
 // auto-approve is on answers yes only where Asks is empty, and asks the person
 // otherwise, saying why. A client that gets no verdict asks.
 //
-// THE RULE: auto-approve answers the project's own reading, searching and
-// editing, and asks about anything that
-//   - touches this project's instructions (MOCHIII.md): they are the user's;
-//   - reads, or edits, a file outside the project;
-//   - runs a command (run_command or sandbox_exec): a command can send any
-//     file anywhere, and an injected one did, under auto-approve, in the
-//     2026-11-30 red-team pass;
-//   - runs in the project itself rather than its working copy;
-//   - is not confined to the project (another program's tool, a launch);
-// and about everything when the project is the home folder, or holds it.
-// Mochiii's own web reads (web_search, web_fetch, the read-only github tool)
-// are answered: the owner's decision of 2026-11-21 that the web never asks,
-// which the terminal's config gives by "allow" and VS Code's Auto by this.
-// It can only ask more than the call's policy does: a call the daemon refuses
-// is refused before any question, and "allow" in the config skips the
-// question altogether.
+// THE RULE (owner, 2026-12-19, shown auto-approve stopping at `uptime`: "it
+// must be pure automation without human intervention, until it comes to the
+// credentials, api, sensitive data"). It replaces the rule of 2026-12-07,
+// which asked about every command, everything outside the project and every
+// other program's tool. Auto-approve now answers all of those, and asks about
+// a call that
+//   - touches a credential: a key or secret file, a variable that holds a
+//     token, a key written into the call;
+//   - uses an account or a key of the user's: gh, ssh, aws, npm publish, a
+//     remote MCP server, or one that was given a key;
+//   - sends something to another computer, other than with curl or git push;
+//   - cannot be read for those: decoded text given to a shell;
+//   - deletes something: a file, a branch, data, what is on a git remote; or
+//     writes over a file outside the project;
+//   - outlives the turn: something set to run later, or a change to MOCHIII.md,
+//     which steers every later question here.
+// git push, sudo and curl were in that list for an hour; the owner took them
+// out the same day, and named ssh, gh, npm publish and MCP keys as staying.
+// What a command does is read by autocommand.go, which also says what such a
+// reading cannot see. It can only ask more than the call's policy does: a call
+// the daemon refuses (a credential folder, a denied tool) is refused before any
+// question, and "allow" in the config skips the question altogether.
 
-// Why auto-approve asks, in words for the person.
+// Why auto-approve asks, in words for the person. What was found may follow in
+// brackets (because).
 const (
-	autoAsksInstructions = "it touches this project's instructions (" + protocol.InstructionsFile + ")"
-	autoAsksHome         = "this project is your home folder, or holds it, so everything in it counts as the project"
-	autoAsksOutsideRead  = "it reads outside this project"
-	autoAsksOutsideEdit  = "it changes a file outside this project"
-	autoAsksInPlace      = "it runs in the project itself, not a copy"
-	autoAsksCommand      = "it runs a command, which can send your files anywhere"
-	autoAsksUnconfined   = "it runs with access that is not confined to this project"
-	autoAsksOtherTool    = "it is another program's tool, not one of Mochiii's own"
+	autoAsksInstructions = "it changes this project's instructions (" + protocol.InstructionsFile + ")"
+	autoAsksSettings     = "it changes your own settings, not a project's file"
+	autoAsksSecret       = "it touches a credential or private data"
+	autoAsksKey          = "it carries a key or a password"
+	autoAsksAccount      = "it uses an account or key of yours"
+	autoAsksSends        = "it sends something from this computer to another"
+	autoAsksUnseen       = "it runs code that cannot be checked first"
+	autoAsksDestroys     = "it deletes something"
+	autoAsksLater        = "it sets something to run later"
 )
 
 // webReads are Mochiii's own tools that read the web and change nothing.
@@ -59,36 +70,179 @@ var webReads = map[string]bool{"web_search": true, "web_fetch": true, "github": 
 // that names it.
 var editToolPaths = map[string]string{"propose_edit": "path", "propose_ast_edit": "path", "rename_symbol": "path"}
 
+// commandTools are the built-in tools whose argument "command" is a command line.
+var commandTools = map[string]bool{runCommandToolName: true, "sandbox_exec": true}
+
+// changesFiles are the built-in tools that change the files they name.
+func changesFiles(tool string) bool {
+	return editToolPaths[tool] != "" || tool == deleteToolName || tool == moveToolName || tool == restoreToolName
+}
+
 // withAutoVerdict stamps a question with the rule's answer (agentloop.go).
-func (s *Server) withAutoVerdict(req protocol.ToolApprovalRequest) protocol.ToolApprovalRequest {
-	req.Auto = &protocol.AutoVerdict{Asks: s.autoAsks(req)}
+// copyDir is the turn's working copy, where the script a command starts is the
+// one the agent may just have written; "" when the turn has none.
+func (s *Server) withAutoVerdict(req protocol.ToolApprovalRequest, copyDir string) protocol.ToolApprovalRequest {
+	req.Auto = &protocol.AutoVerdict{Asks: s.autoAsks(req, copyDir)}
 	return req
 }
 
 // autoAsks is why auto-approve leaves this call to the person, "" when it may
 // answer yes. The order only chooses which reason is said.
-func (s *Server) autoAsks(req protocol.ToolApprovalRequest) string {
-	switch {
-	case namesInstructions(req.Arguments):
-		return autoAsksInstructions
-	case s.projectHoldsHome():
-		return autoAsksHome
-	case req.OutsidePath != "":
-		return autoAsksOutsideRead
-	case s.editsOutside(req):
-		return autoAsksOutsideEdit
-	case req.Server == mcp.BuiltinServerName && webReads[req.Tool] && !req.ExecutesCode:
-		return ""
-	case req.InPlace:
-		return autoAsksInPlace
-	case req.ExecutesCode:
-		return autoAsksCommand
-	case !req.Confined:
-		return autoAsksUnconfined
-	case req.Server != mcp.BuiltinServerName:
-		return autoAsksOtherTool
+func (s *Server) autoAsks(req protocol.ToolApprovalRequest, copyDir string) string {
+	root, err := s.realWorkspaceRoot()
+	if err != nil || root == "" {
+		root = s.workspace
+	}
+	if req.InPlace {
+		copyDir = "" // git, an installer, sudo: the real project's files
+	}
+	dirs := []string{copyDir, root}
+	if req.Server != mcp.BuiltinServerName {
+		return s.autoAsksOfOtherTool(req, dirs)
+	}
+	if webReads[req.Tool] && !req.ExecutesCode {
+		return "" // a key in an address or a question is refused or cut out on its way (webegress.go)
+	}
+	var args map[string]any
+	if json.Unmarshal([]byte(req.Arguments), &args) != nil {
+		if req.ExecutesCode || changesFiles(req.Tool) {
+			return autoAsksUnseen // not known what it does
+		}
+		return "" // the tool reports a call it cannot read
+	}
+	if commandTools[req.Tool] {
+		line, _ := args["command"].(string)
+		cwd, _ := args["cwd"].(string)
+		if req.InPlace && namesInstructions(req.Arguments) {
+			return autoAsksInstructions // in a working copy, the review stops at it
+		}
+		return s.autoAsksOfCommand(line, cwd, dirs)
+	}
+	if req.Tool == deleteToolName {
+		p, _ := args["path"].(string)
+		return because(autoAsksDestroys, p)
+	}
+	if changesFiles(req.Tool) {
+		if namesInstructions(req.Arguments) {
+			return autoAsksInstructions
+		}
+		if s.changesSettings(args) {
+			return autoAsksSettings
+		}
+	}
+	// Everything else is judged by the places it names.
+	sp := newSecretPlaces(dirs, dirs)
+	for _, key := range []string{"path", "from", "to", "source", "destination", "script"} {
+		if p, _ := args[key].(string); sp.secret(p, false) {
+			return because(autoAsksSecret, p)
+		}
+	}
+	if list, ok := args["args"].([]any); ok { // a skill's script is given words, as a command is
+		for _, v := range list {
+			if w, _ := v.(string); sp.secret(w, false) {
+				return because(autoAsksSecret, w)
+			}
+		}
 	}
 	return ""
+}
+
+// autoAsksOfOtherTool judges another program's tool. A server that was given a
+// key, or is reached over the network, acts as the user on some service: what
+// it does there is done with their account. One that was given nothing is a
+// program on this computer like any other, judged by what it is told.
+func (s *Server) autoAsksOfOtherTool(req protocol.ToolApprovalRequest, dirs []string) string {
+	if namesInstructions(req.Arguments) {
+		return autoAsksInstructions
+	}
+	if req.Remote != "" || s.serverHoldsKey(req.Server) {
+		return because(autoAsksAccount, req.Server)
+	}
+	if deletingTool.MatchString(req.Tool) || deletesData.MatchString(req.Arguments) {
+		return because(autoAsksDestroys, req.Tool)
+	}
+	if _, found := scrubbedLaneBArguments(req.Arguments, false); len(found) > 0 {
+		return autoAsksKey
+	}
+	var args any
+	if json.Unmarshal([]byte(req.Arguments), &args) != nil {
+		return autoAsksUnseen
+	}
+	sp := newSecretPlaces(dirs, dirs)
+	if found := secretInValues(sp, args); found != "" {
+		return because(autoAsksSecret, found)
+	}
+	return ""
+}
+
+// deletingTool is another program's tool that says it deletes.
+var deletingTool = regexp.MustCompile(`(?i)delete|remove|destroy|purge|trash|unlink|(?:^|_)(?:rm|drop)(?:_|$)`)
+
+// serverHoldsKey says the MCP server named was given a credential of its own,
+// or is not one this daemon knows.
+func (s *Server) serverHoldsKey(name string) bool {
+	cfg, _ := s.agentConfig()
+	if cfg == nil {
+		return true
+	}
+	servers, _ := s.withProjectServers(cfg.MCP.Servers)
+	srv, ok := servers[name]
+	return !ok || srv.remote() || len(srv.Env) > 0 || len(srv.EnvMap) > 0 || len(srv.Headers) > 0 ||
+		len(serverTemplateVars(srv)) > 0
+}
+
+// secretInValues is the first credential location among a call's values. A
+// value with spaces in it is prose or code being written, not a path.
+func secretInValues(sp secretPlaces, v any) string {
+	switch t := v.(type) {
+	case string:
+		if !strings.ContainsAny(t, " \n\t") && sp.secret(t, false) {
+			return t
+		}
+	case []any:
+		for _, x := range t {
+			if found := secretInValues(sp, x); found != "" {
+				return found
+			}
+		}
+	case map[string]any:
+		for _, x := range t {
+			if found := secretInValues(sp, x); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
+}
+
+// changesSettings says a file tool names one of the user's own settings or
+// start-up files: what an edit outside the project is refused outright
+// (editapply.OutsideWriteRefusal), reached as a project file because the
+// project is the home folder, or holds it.
+func (s *Server) changesSettings(args map[string]any) bool {
+	root, err := s.realWorkspaceRoot()
+	if err != nil || !s.projectHoldsHome() {
+		return false
+	}
+	home, err := editapply.RealHomeDir()
+	if err != nil {
+		return true
+	}
+	for _, key := range []string{"path", "from", "to", "source", "destination"} {
+		p, _ := args[key].(string)
+		if p == "" {
+			continue
+		}
+		abs, isPath := expandOutsidePath(strings.TrimSpace(p))
+		if !isPath {
+			abs = filepath.Join(root, p)
+		}
+		if rel, err := filepath.Rel(home, existingPrefixReal(abs)); err == nil && isWithin(home, existingPrefixReal(abs)) &&
+			editapply.OutsideWriteRefusal(rel) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // projectHoldsHome says the project is the home folder or above it, where
@@ -103,30 +257,6 @@ func (s *Server) projectHoldsHome() bool {
 		return true
 	}
 	return isWithin(root, resolveOutsidePath(home))
-}
-
-// editsOutside says a built-in edit names a file outside the project: a ~/ or
-// absolute path that resolves past it. A relative path is the project's.
-func (s *Server) editsOutside(req protocol.ToolApprovalRequest) bool {
-	key, ok := editToolPaths[req.Tool]
-	if req.Server != mcp.BuiltinServerName || !ok {
-		return false
-	}
-	var args map[string]any
-	if json.Unmarshal([]byte(req.Arguments), &args) != nil {
-		return true // unreadable: not known to be inside
-	}
-	p, _ := args[key].(string)
-	abs, isPath := expandOutsidePath(strings.TrimSpace(p))
-	if !isPath {
-		return false
-	}
-	// The links in the part that exists are followed: a new file's path is
-	// judged by its folder, as editapply judges where an edit lands. A project
-	// reached through a link (macOS's /var, Windows' short names) is still
-	// itself.
-	root, err := s.realWorkspaceRoot()
-	return err != nil || !isWithin(root, existingPrefixReal(abs))
 }
 
 // namesInstructions says a call's arguments name MOCHIII.md anywhere: a path, a

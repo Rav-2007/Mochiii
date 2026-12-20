@@ -4,15 +4,15 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { AUTO_ASKS_INSTRUCTIONS_EDIT, AUTO_ASKS_OLD_DAEMON, AUTO_ASKS_OUTSIDE_EDIT, autoAsks, editAsks } from '../../autoAccess';
+import { AUTO_ASKS_INSTRUCTIONS_EDIT, AUTO_ASKS_OLD_DAEMON, AUTO_ASKS_SETTINGS_EDIT, autoAsks, editAsks } from '../../autoAccess';
 import { useAutoConsent } from '../../autoConsent';
 import { ChatPanel, userDefaultMode } from '../../chatPanel';
 import { ToolApprovalRequest } from '../../daemonClient';
 
 const EXT_ID = 'MochiiiAIAgent.mochiii-vscode';
 
-// The daemon's reason for a command (daemon/autorule.go).
-const RUNS_A_COMMAND = 'it runs a command, which can send your files anywhere';
+// One of the daemon's reasons (daemon/autorule.go).
+const USES_AN_ACCOUNT = 'it uses an account or key of yours (gh)';
 
 // AUTO HAS NO RULE OF ITS OWN (owner, 2026-12-07: option A). The daemon's
 // answer on each question decides (daemon/autorule.go, which tests the rule);
@@ -21,20 +21,22 @@ suite('Auto: what it answers', () => {
   test("the daemon's answer decides", () => {
     assert.strictEqual(autoAsks({ auto: {} }), '');
     assert.strictEqual(autoAsks({ auto: { asks: '' } }), '');
-    assert.strictEqual(autoAsks({ auto: { asks: RUNS_A_COMMAND } }), RUNS_A_COMMAND);
+    assert.strictEqual(autoAsks({ auto: { asks: USES_AN_ACCOUNT } }), USES_AN_ACCOUNT);
     assert.strictEqual(autoAsks({}), AUTO_ASKS_OLD_DAEMON);
   });
 
-  test('an edit is saved by itself only inside the project, and never MOCHIII.md', () => {
+  test("an edit is saved by itself, but never MOCHIII.md or the user's own settings", () => {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mochiii-auto-')));
     const rows: [string, string][] = [
       ['src/a.ts', ''],
       [path.join(root, 'src', 'a.ts'), ''],
+      ['.github/workflows/ci.yml', ''],
       ['docs/MOCHIII.md', ''],
-      ['~/Desktop/notes.md', AUTO_ASKS_OUTSIDE_EDIT],
-      ['  ~/Desktop/notes.md', AUTO_ASKS_OUTSIDE_EDIT],
-      ['../other/setup.py', AUTO_ASKS_OUTSIDE_EDIT],
-      [path.join(os.tmpdir(), 'elsewhere.py'), AUTO_ASKS_OUTSIDE_EDIT],
+      ['~/Desktop/notes.md', ''],
+      ['~/.bashrc', AUTO_ASKS_SETTINGS_EDIT],
+      ['  ~/.config/autostart/x', AUTO_ASKS_SETTINGS_EDIT],
+      ['~/bin/x', AUTO_ASKS_SETTINGS_EDIT],
+      ['~/Desktop/x.desktop', AUTO_ASKS_SETTINGS_EDIT],
       ['MOCHIII.md', AUTO_ASKS_INSTRUCTIONS_EDIT],
       ['./mochiii.MD', AUTO_ASKS_INSTRUCTIONS_EDIT],
       [path.join(root, 'MOCHIII.md'), AUTO_ASKS_INSTRUCTIONS_EDIT],
@@ -42,19 +44,14 @@ suite('Auto: what it answers', () => {
     for (const [file, want] of rows) {
       assert.strictEqual(editAsks(root, file), want, file);
     }
-    assert.strictEqual(editAsks('', 'a.ts'), AUTO_ASKS_OUTSIDE_EDIT, 'no folder');
+    assert.strictEqual(editAsks('', 'a.ts'), AUTO_ASKS_SETTINGS_EDIT, 'no folder');
   });
 
-  test('a link in the project that leads out is outside', function () {
-    if (process.platform === 'win32') this.skip();
-    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mochiii-auto-')));
-    const root = path.join(base, 'proj');
-    fs.mkdirSync(path.join(base, 'other'));
-    fs.mkdirSync(root);
-    fs.symlinkSync(path.join(base, 'other'), path.join(root, 'link'));
-    for (const target of ['link/x.py', path.join(root, 'link/x.py')]) {
-      assert.strictEqual(editAsks(root, target), AUTO_ASKS_OUTSIDE_EDIT, target);
-    }
+  test('the home folder as the project: its own files are saved, its settings are not', () => {
+    const home = os.homedir();
+    assert.strictEqual(editAsks(home, 'Desktop/notes.md'), '');
+    assert.strictEqual(editAsks(home, '.bashrc'), AUTO_ASKS_SETTINGS_EDIT);
+    assert.strictEqual(editAsks(home, path.join(home, '.profile')), AUTO_ASKS_SETTINGS_EDIT);
   });
 
   test("a project's settings cannot choose Auto", () => {
@@ -127,7 +124,7 @@ suite('Auto: who answers, and when', () => {
 
   test("switching to Auto leaves what the daemon's rule asks about waiting for the person", async () => {
     consent(true);
-    waiting(RUNS_A_COMMAND);
+    waiting(USES_AN_ACCOUNT);
     await panel.onModeChanged('auto');
     assert.deepStrictEqual(answers, []);
     assert.ok(panel.pendingApproval);
@@ -232,10 +229,16 @@ suite('Auto: saving an edit', () => {
   const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 30));
 
   // An edit written in the reply reaches the save with no tool question before it.
-  test('an edit outside the project is never saved by itself', async () => {
-    panel.startEditReview([{ file_path: '~/Desktop/notes.md', search: '', replace: 'x' }]);
+  test("the user's own settings are never saved by themselves", async () => {
+    panel.startEditReview([{ file_path: '~/.bashrc', search: '', replace: 'x' }]);
     await tick();
     assert.deepStrictEqual(saved, []);
+  });
+
+  test('an edit outside the project is saved, as one in it is', async () => {
+    panel.startEditReview([{ file_path: '~/Desktop/notes.md', search: '', replace: 'x' }]);
+    await tick();
+    assert.deepStrictEqual(saved, ['~/Desktop/notes.md']);
   });
 
   test("the project's MOCHIII.md is never saved by itself", async () => {
@@ -244,9 +247,9 @@ suite('Auto: saving an edit', () => {
     assert.deepStrictEqual(saved, []);
   });
 
-  test('skipped, the edits after it in the project are still saved', async () => {
+  test('skipped, the edits after it are still saved', async () => {
     panel.startEditReview([
-      { file_path: '~/Desktop/notes.md', search: '', replace: 'x' },
+      { file_path: '~/.bashrc', search: '', replace: 'x' },
       { file_path: 'src/a.ts', search: '', replace: 'y' },
     ]);
     await tick();

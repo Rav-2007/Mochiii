@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"mochiii/editapply"
 	"mochiii/protocol"
 )
 
@@ -28,13 +29,12 @@ import (
 // this machine's keys, a tool the configuration denies -- is refused whatever
 // this says; nothing here reaches past the question.
 //
-// "ALMOST EVERYTHING" (the owner's word for its reach), so two questions are
-// still asked (autoSkips): a read OUTSIDE this project, and a command that
-// would run in the project folder ITSELF because no private copy could be
-// made. Web search no longer asks at all (2026-11-21), and these two are what
-// an instruction hidden in a web page would most want answered for it: a file
-// from elsewhere on the machine, or a write to the real project -- its
-// .git/hooks included -- that nobody reviews.
+// WHAT IT STILL ASKS (owner, 2026-12-19: "pure automation without human
+// intervention, until it comes to the credentials, api, sensitive data"): the
+// daemon's one rule decides, for this client and VS Code (daemon/autorule.go).
+// Commands, files outside the project and other programs' tools run; what
+// touches a credential, uses an account of the person's or deletes
+// something is asked, and the row under the prompt says which.
 //
 // OFF AT EVERY START (the owner's choice): it is never saved, so a session that
 // starts asks until it is told not to. The rows under the prompt say which it
@@ -66,7 +66,7 @@ func autoSkips(req protocol.ToolApprovalRequest) string {
 	if req.Auto == nil {
 		return "the Mochiii service asking predates the shared auto-approve rule: update it, or restart it after updating"
 	}
-	return req.Auto.Asks
+	return oneCleanLine(req.Auto.Asks) // it can name what the model wrote
 }
 
 // toggleAutoApprove is ctrl+space. Turned on while a question it covers is
@@ -125,14 +125,34 @@ func (m chatModel) answerAuto() (tea.Model, tea.Cmd) {
 // not change as it was, inline.go).
 func (m *chatModel) autoApplyEdits(cmd *tea.Cmd) bool {
 	applied := false
-	// An edit to MOCHIII.md, or to a file outside the project, stops it: it
-	// waits for the user's y, as in VS Code (daemon/autorule.go has the rule).
-	for m.autoApprove && m.state == stateEditReview && m.reviewPrepared != nil && m.reviewPrepared.OutsideRoot == "" &&
-		!editsInstructions(m.workspaceRoot, m.reviewPrepared) {
+	// An edit to MOCHIII.md, or to the user's own settings, stops it: it waits
+	// for the user's y, as in VS Code (daemon/autorule.go has the rule).
+	for m.autoApprove && m.state == stateEditReview && m.reviewPrepared != nil &&
+		!editsInstructions(m.workspaceRoot, m.reviewPrepared) && !editsSettings(m.workspaceRoot, m.reviewPrepared) {
 		next, c := m.applyCurrentReviewEdit()
 		*m, *cmd, applied = next.(chatModel), tea.Batch(*cmd, c), true
 	}
 	return applied
+}
+
+// editsSettings reports an edit to one of the user's own settings or start-up
+// files (~/.bashrc). Outside the project those are refused before any review
+// (editapply.OutsideWriteRefusal); this is one reached as a project file, in a
+// project that is the home folder or holds it.
+func editsSettings(root string, p *editapply.PreparedEdit) bool {
+	home, err := editapply.RealHomeDir()
+	if err != nil || root == "" || p.OutsideRoot != "" {
+		return false
+	}
+	inside := func(root, path string) (string, bool) {
+		rel, err := filepath.Rel(root, path)
+		return rel, err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	if _, holdsHome := inside(root, home); !holdsHome {
+		return false
+	}
+	rel, inHome := inside(home, p.TargetPath)
+	return inHome && editapply.OutsideWriteRefusal(rel) != ""
 }
 
 // autoCommand is /auto: on, off, or on its own the other one.
@@ -150,8 +170,9 @@ func (m chatModel) autoCommand(args string) (tea.Model, tea.Cmd) {
 	next, cmd := m.setAutoApprove(on)
 	nm := next.(chatModel)
 	if on {
-		next, _ = nm.sayLocally(autoMarkOn + " auto-approve is on: reading, searching and editing in this project run without asking. " +
-			"Commands, anything outside this project, other programs' tools and MOCHIII.md still ask. ctrl+space or /auto turns it off.")
+		next, _ = nm.sayLocally(autoMarkOn + " auto-approve is on: reading, editing and commands run without asking. It still stops for " +
+			"credentials and secret files, your accounts (ssh, gh, npm publish), deleting anything, " +
+			"and MOCHIII.md. ctrl+space or /auto turns it off.")
 	} else {
 		next, _ = nm.sayLocally("auto-approve is off: every tool call and edit asks again.")
 	}

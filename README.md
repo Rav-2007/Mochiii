@@ -113,9 +113,10 @@ now.
 ### You choose what waits for you
 
 In VS Code, a chat's mode decides. **Auto**, where a new chat starts, reads,
-searches and edits inside the project without asking, and asks before running a
-command, reaching outside the project, using another program's tool, or changing
-`MOCHIII.md`. The terminal's auto-approve follows the same rule. **Manual** shows each change as a diff
+edits and runs commands without asking. It stops for a credential or secret
+file, for one of your accounts or keys (`ssh`, `gh`, `npm publish`), before
+deleting a file, a branch or anything else, and before changing `MOCHIII.md`. `git push`, `sudo`
+and `curl` run without asking. The terminal's auto-approve follows the same rule. **Manual** shows each change as a diff
 that waits for your Apply, and asks before each command. **Plan** reads your code
 and writes a plan, and edits nothing. In the terminal app, each change and command
 waits for you unless you turn on auto-approve (`ctrl+space`). Either way an

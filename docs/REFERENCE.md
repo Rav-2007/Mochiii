@@ -779,11 +779,19 @@ with it. While it is on, a tool call that would ask runs as if you had pressed
 `y`, and edits are applied without the review, backups kept (`edits undo`
 restores them); each call shows as its own line (`● Run …`), and the edits'
 summary names every file. It follows the one rule VS Code's Auto follows,
-decided by the daemon (`daemon/autorule.go`): reading, searching and editing in
-the project, and Mochiii's own web reads, run without asking; a command, a read or
-an edit outside the project, another program's tool, a language-server launch and
-anything naming `MOCHIII.md` still ask, as does everything when the project is your
-home folder. Calls Mochiii refuses stay refused, and the daemon refuses an
+decided by the daemon (`daemon/autorule.go`): everything runs without asking
+except a call that touches a credential, a secret file or a variable holding a
+key; uses an account or key of yours (`gh`, `ssh`, `aws`, `npm publish`, an MCP
+server on the web or one given a key); sends something to another computer with
+anything but `curl`, `wget` or `git push`; gives decoded text to a shell;
+deletes something -- a file, a branch, a table, what is on a git remote (`git push
+--force`) -- other than a temporary file or one only this turn made; sets something to run later (`crontab`, `~/.bashrc`); or changes
+`MOCHIII.md` or your own settings files. `git push`, `sudo` and `curl` run
+unasked, uploads and `curl ... | sh` included; what `sudo` runs is judged as if it
+ran without it, and it works only where no password is needed. The
+row under the prompt says which. A command is judged by reading it, and the script,
+npm script or make target it starts (`daemon/autocommand.go`): a reading, not a
+sandbox. Calls Mochiii refuses stay refused, and the daemon refuses an
 auto-approve yes its rule did not give. It is
 off every time Mochiii starts; the line above the prompt shows `▸▸ auto` while it
 is on.
@@ -1076,8 +1084,8 @@ order:
 **What applies without a question is the user's choice.** In the CLI and the TUI
 it is an explicit `y` per edit, unless auto-approve is on (`ctrl+space`, off at
 every start). In the VS Code panel it depends on the chat's mode: Manual waits for
-Apply on every edit, and Auto (where a new chat starts) applies edits inside the
-project without asking but still holds an edit outside it. Auto drives the *same*
+Apply on every edit, and Auto (where a new chat starts) applies edits without
+asking but still holds one to `MOCHIII.md` or to your own settings files. Auto drives the *same*
 per-block path a manual click would, so all five gates still run on every block
 ([`chatPanel.ts`](../clients/vscode/src/chatPanel.ts)).
 

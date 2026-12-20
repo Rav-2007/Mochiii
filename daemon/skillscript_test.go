@@ -517,8 +517,8 @@ func TestRunSkillScriptAsksLikeSandboxExec(t *testing.T) {
 	}
 	req := protocol.ToolApprovalRequest{Server: "builtin", Tool: builtinRunSkillScriptName, Arguments: `{}`,
 		Confined: true, ExecutesCode: true}
-	if got := s.autoAsks(req); got != autoAsksCommand {
-		t.Errorf("auto-approve: %q, want %q", got, autoAsksCommand)
+	if got := s.autoAsks(req, ""); got != "" {
+		t.Errorf("auto-approve asks about a script in its sandbox: %q", got)
 	}
 	q := mcp.BuiltinServerName + "__" + builtinRunSkillScriptName
 	if grantKey(spec, q, `{"skill":"a","script":"x.py"}`) == grantKey(spec, q, `{"skill":"a","script":"y.py"}`) {

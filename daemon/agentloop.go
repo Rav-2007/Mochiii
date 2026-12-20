@@ -1757,7 +1757,7 @@ func (s *Server) resolveExecutable(
 		InPlace:     inPlace,
 		Detail:      spec.Description,
 		SpecGrant:   specGrant,
-	}))
+	}, registry.WorkDir(qualified)))
 
 	source, _ := auditSourceFor(answer)
 	decision := toolDecision{
