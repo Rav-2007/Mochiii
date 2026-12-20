@@ -352,7 +352,7 @@ func (m chatModel) handleMentionFiles(msg mentionFilesMsg) (tea.Model, tea.Cmd) 
 // the slash list is drawn: only the rows round the highlight.
 func (m chatModel) mentionPopup() (string, int) {
 	if !m.mentionShowing() {
-		return m.imageChips() // images.go
+		return m.queueAndChips() // queue.go, then images.go's chips
 	}
 	paths := m.mention.paths
 	idx := min(max(m.mention.idx, 0), len(paths)-1)

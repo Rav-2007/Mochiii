@@ -30,9 +30,13 @@ There are three ways to attach a picture, each using only what the system alread
 3. **ctrl+v with a picture on the clipboard.** The paste works the same as before; ctrl+v also asks the system whether the clipboard holds a picture:
    - macOS uses `osascript`;
    - Windows uses PowerShell;
-   - Linux uses `wl-paste` or `xclip`, only when one is installed.
+   - Linux uses `wl-paste` or `xclip` when one is installed, and otherwise Mochiii's own small X11 client (`clients/tui/xclipboard.go`, added 2026-12-18), so a stock desktop needs nothing installed.
 
-   With neither, ctrl+v stays quiet, per the owner's rule of 2026-10-25: no note, and no new clipboard programs. The picture is written to `<user cache>/mochiii/clipboard/` (folder 0700, file 0600, removed after a day), never to a shared `/tmp` name.
+   **The Linux fallback.** A stock Ubuntu has neither program, so before 2026-12-18 ctrl+v did nothing there after a screenshot. GNOME's screenshot puts the picture on the clipboard as `image/png`, and the desktop offers that clipboard to X11 programs too, through Xwayland. The client asks for the CLIPBOARD selection's `TARGETS`, then for the first of PNG, JPEG, WebP and GIF on offer. A screenshot is megabytes, so it arrives in pieces (the ICCCM's INCR transfer), each read and deleted in turn, up to the 20 MB bound. It uses the same connection code as the PRIMARY reader (`xprimary.go`), on a connection of its own that closes after each ctrl+v. It reads only the local display (`:0`, `unix:0`), never a remote one.
+
+   With no way to read, or no picture, ctrl+v stays quiet, per the owner's rule of 2026-10-25: no note, and no new clipboard programs. A picture that IS on the clipboard but cannot be read (over 20 MB, not handed over within 3 seconds, or in a format the daemon does not read) is said in one line, because silence then looks like a broken key. The file is named by its first bytes (`.png`, `.jpg`, `.webp`, `.gif`). The picture is written to `<user cache>/mochiii/clipboard/` (folder 0700, file 0600, removed after a day), never to a shared `/tmp` name.
+
+   Note that the terminal's own paste key (ctrl+shift+v) pastes text only: a terminal cannot paste a picture, so a clipboard holding only a picture pastes nothing there. Use ctrl+v.
 
 How the chips behave:
 - A question takes at most **4 pictures**.
@@ -100,6 +104,7 @@ Pictures go to the model provider as they are. The key scrubber reads text; it c
   - an older daemon is told about, and not sent anything;
   - the report line;
   - ctrl+v with no clipboard program does nothing, and with one gives a private file and a chip.
+  - `xclipboard_test.go` (2026-12-18): a fake X server sends a 2 MB picture in INCR pieces larger than one read, with each piece's event arriving both before and after the reply it races. It also covers a 600 KB picture in one property, refusal over the bound while the picture arrives, TARGETS, naming by content, and no display. `TestLiveXClipboardReadsAPicture` (`MOCHIII_X11_CLIP_LIVE=1`) reads the real desktop clipboard. It was checked on GNOME 46 (Xwayland, 66 KB screenshot, 6 ms) and against a GTK owner on Xephyr (6.2 MB in INCR pieces, 290 ms, decoded whole).
 
 ## Not in this PR
 
@@ -122,7 +127,7 @@ A WebP picture is taken like the others. It used to be refused by name.
 - **Checked before decoding.** The dimensions come from the header alone (`webp.DecodeConfig`), so the 50-megapixel bound holds before the decoder allocates.
 - **Sent as PNG.** It is lossless and keeps transparency. A photograph that would be over 4 MB as PNG goes as JPEG, as for any PNG.
 - **Animated WebP is refused** with its reason: the decoder takes still pictures only. Save one frame as PNG.
-- **The terminal.** A `.webp` path already became a chip, so nothing changes there. The clipboard is still asked for PNG.
+- **The terminal.** A `.webp` path already became a chip, so nothing changes there. The clipboard is still asked for PNG (Linux's X11 fallback also takes JPEG, WebP and GIF, PNG first).
 - **Tests.** `daemon/imageswebp_test.go` covers lossless and lossy-with-alpha pictures sent as PNG with their pixels, a large one scaled, an oversize header refused before decoding, a truncated file, and an animated one. Its fixtures in `daemon/testdata/webp` were written by Pillow (libwebp). `FuzzPrepareImage` (in `scripts/fuzz.sh`) feeds the whole preparation path arbitrary bytes.
 
 ## Pictures with `/team` and long tasks (2026-12-11)
