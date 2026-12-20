@@ -78,7 +78,7 @@ type slashDef struct {
 var slashCatalog = []slashDef{
 	{Name: "help", Kind: slashLocal, Summary: "list slash commands"},
 	{Name: "model", Kind: slashLocal, Summary: "choose the model from a list (/model list prints)"},
-	{Name: "provider", Kind: slashLocal, Summary: "choose a provider, add its key, choose a model"},
+	{Name: "connect", Kind: slashLocal, Summary: "choose a provider, paste its key, choose a model (/connect <provider> skips the list; /connect local finds a model server on this computer; /connect show, /connect forget; /connect backup <provider> adds a second key, asked only when the first cannot answer)"},
 	{Name: "account", Kind: slashLocal, Summary: "provider, key and model in use, and the spend"},
 	{Name: "mcp", Kind: slashLocal, Summary: "MCP servers in a panel: see each one's state, add (paste JSON), give keys, sign in, pause, remove"},
 	{Name: "mcp-server", Kind: slashLocal, Summary: "the tools this daemon offers; add or remove an MCP server (/mcp-server add <name> <command>)"},
@@ -105,7 +105,6 @@ var slashCatalog = []slashDef{
 	{Name: "issues", Kind: slashLocal, Summary: "the open GitHub issues (/issues <label> narrows them)"},
 	{Name: "pr", Kind: slashLocal, Summary: "pull requests: /pr lists them, /pr <n> shows one, /pr <n> log says why its CI failed"},
 	{Name: "spec", Kind: slashLocal, Summary: "write a spec (/spec <goal>), then /spec build|check|use|off|show"},
-	{Name: "connect", Kind: slashLocal, Summary: "choose a provider, paste its key, choose a model (/connect <provider> skips the list; /connect local finds a model server on this computer; /connect show, /connect forget; /connect backup <provider> adds a second key, asked only when the first cannot answer)"},
 	{Name: "agent", Kind: slashLocal, Summary: "tools for a model on this computer: /agent on (checks what the model can do), /agent off, /agent check"},
 	{Name: "web", Kind: slashLocal, Summary: "internet tools for a model on this computer: /web on, /web off (off until you turn it on)"},
 	{Name: "exit", Kind: slashLocal, Summary: "quit the TUI (asks first if the chat is not saved)"},
@@ -404,7 +403,7 @@ func formatInitChecklist(workspace, instructions string) string {
 	return strings.TrimSpace(fmt.Sprintf(`workspace init checklist:
   workspace: %s
   1. Daemon running (it finds models.json beside its own binary)
-  2. A provider key: /provider (any major provider), or MOCHIII_API_KEY, or run-proxy.sh
+  2. A provider key: /connect (any major provider), or MOCHIII_API_KEY, or run-proxy.sh
   3. Optional: ./daemon/mochiii-daemon index %s
   4. /model to pick a model; /account to see what is connected; /mcp-server for agent tools
   5. %s

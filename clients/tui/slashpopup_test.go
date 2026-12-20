@@ -11,7 +11,7 @@ import (
 
 // FOUND IN THE REAL APP (2026-10-12): typing "/" drew all 37 commands in a
 // 24-row terminal, and what scrolled off the top was the highlighted row and
-// the first commands in the catalog -- /model, /provider, /account.
+// the first commands in the catalog -- /model, /connect, /account.
 //
 // Neuter check: make slashPopupWindow return (0, n) -- the popup is 39 lines
 // tall again and the first assertion fails.
@@ -49,8 +49,8 @@ func TestTheCommandPopupFitsTheTerminalAndShowsTheHighlight(t *testing.T) {
 	}
 
 	// A list that fits is drawn as it always was: no markers.
-	few, _ := typeText(newTestModel(), "/pro").renderSlashPopup()
-	if plain := ansi.Strip(few); strings.Contains(plain, "more") || !strings.Contains(plain, "> /provider") {
+	few, _ := typeText(newTestModel(), "/acc").renderSlashPopup()
+	if plain := ansi.Strip(few); strings.Contains(plain, "more") || !strings.Contains(plain, "> /account") {
 		t.Errorf("a one-command popup changed:\n%s", plain)
 	}
 }
@@ -58,7 +58,7 @@ func TestTheCommandPopupFitsTheTerminalAndShowsTheHighlight(t *testing.T) {
 // The three commands the owner could not find are a few keys away, and their
 // summaries are whole -- not cut at the popup's column.
 func TestTheNewCommandsAreFoundByTyping(t *testing.T) {
-	for prefix, name := range map[string]string{"/mod": "model", "/prov": "provider", "/acc": "account"} {
+	for prefix, name := range map[string]string{"/mod": "model", "/acc": "account"} {
 		popup, _ := typeText(newTestModel(), prefix).renderSlashPopup()
 		plain := ansi.Strip(popup)
 		def := lookupSlash(name)
@@ -74,13 +74,28 @@ func TestTheNewCommandsAreFoundByTyping(t *testing.T) {
 // A summary is cut on a character, never in the middle of one.
 func TestSlashSummaryCutsOnACharacter(t *testing.T) {
 	long := strings.Repeat("—", 80)
-	got := slashSummary(long)
-	if !strings.HasSuffix(got, "...") || lipgloss.Width(got) > 50 {
+	got := slashSummary(long, 50)
+	if !strings.HasSuffix(got, "…") || lipgloss.Width(got) > 50 {
 		t.Errorf("a long summary came out %d columns wide: %q", lipgloss.Width(got), got)
 	}
 	for _, r := range got {
 		if r == '�' {
 			t.Fatalf("the cut split a character: %q", got)
+		}
+	}
+}
+
+// ENTER RUNS WHAT THE POPUP HIGHLIGHTS. A name typed in full runs as itself,
+// but the popup highlighted the first command in the list that begins with it:
+// "/pr" showed /provider (since removed) highlighted, and Enter ran /pr -- a user
+// changing their key was told Mochiii was not connected to GitHub (2026-12-19).
+// Your own commands can begin like a built-in too.
+func TestACommandTypedInFullIsTheOneHighlighted(t *testing.T) {
+	for _, d := range allSlashDefs() {
+		m := newTestModel()
+		m.input.SetValue("/" + d.Name)
+		if matches := m.slashMatches(); len(matches) == 0 || matches[0].Name != d.Name {
+			t.Errorf("/%s typed in full highlights /%s", d.Name, matches[0].Name)
 		}
 	}
 }

@@ -22,6 +22,8 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"mochiii/protocol"
 )
 
@@ -233,7 +235,8 @@ func (s *screen) waitForQuiet(quiet, timeout time.Duration) bool {
 func (s *screen) waitFor(want string, d time.Duration) bool {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
-		if strings.Contains(s.text(), want) {
+		// The words as read, too: a colour may change in the middle of them.
+		if out := s.text(); strings.Contains(out, want) || strings.Contains(ansi.Strip(out), want) {
 			return true
 		}
 		time.Sleep(25 * time.Millisecond)

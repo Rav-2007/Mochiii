@@ -15,6 +15,22 @@ packages and the VS Code extension say so. Contributions are welcome:
 `CONTRIBUTING.md` says how to send one and the rules every change to `main`
 must pass.
 
+### `/connect` is the one command for the provider, key and model
+
+**What changed.** `/provider` was a second name for `/connect` in the terminal
+app, and is removed. Typed from habit, it says to use `/connect`. And in the
+list that opens when you type `/`, the highlighted command is now always the
+one Enter runs: `/pr` used to highlight `/provider` and then run `/pr`.
+
+### The terminal app is easier to read
+
+**What changed.** In what Mochiii says itself, commands are now blue, notes
+start in amber and headings stand out; it was one flat grey. The keys under the
+prompt and the list that opens when you type `/` are coloured the same way. The
+report after `/connect` is shorter, with one fact to a line, and the first
+screen says what you can type. Only colours were added to the other replies:
+their words are the same, and so is what you copy.
+
 ## v1.6.3 — 2026-12-14
 
 One change, to the terminal app's prompt. Chat memory and the code index keep
