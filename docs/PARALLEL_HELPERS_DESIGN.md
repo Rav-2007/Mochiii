@@ -49,16 +49,70 @@ Everything the helpers share, the client's connection and the run's budget, is b
 
 ## The comparison that decides the default
 
-The rules are written before any run, and the run needs the owner's yes to its cost.
+Rules written 2026-12-19, before any run.
 
-- **Tasks:** 4 wide tasks, each needing facts from 3 separate parts of a project. The existing eval
-  tasks are too small to need helpers.
-- **Arms:** off, and 3 helpers. Same model, 2 trials per task, 16 trials.
-- **Cost:** at most about $8, from the $0.50 limit on each trial, plus a small overshoot.
+- **Tasks:** 4 wide tasks on one project of 48 files (`daemon/testdata/wide-base`), each needing
+  facts from its server, its client library and its background jobs. The earlier eval tasks are too
+  small to need helpers. Hidden tests decide whether a trial passed.
+
+  | Task | Run as | What it asks |
+  |---|---|---|
+  | `wide_status_on_hold` | long task | add an order status everywhere statuses are dealt with |
+  | `wide_three_symptoms` | `/debug` | three reported problems, one cause in each part |
+  | `wide_webhook_contract` | `/fix` | three parts that each break one written contract differently |
+  | `wide_one_retry_rule` | `/refactor` | three drifted copies of one rule become one package |
+
+- **Arms:** off (`TASK_EVAL_HELPERS=1`) and 3 helpers (`TASK_EVAL_HELPERS=3`). Same model, 2 trials
+  per task, 16 trials, one at a time: off first in trial 1, helpers first in trial 2.
+- **Model:** `nvidia/nemotron-3-ultra-550b-a55b` on NVIDIA's free endpoint, the model in daily use.
+  It reports no cost, so **tokens per solved task** stand in for cost per solved task.
+- **A trial the provider ended** is run again, 3 tries in all, and reported. Any other trial counts.
 - **On by default only if all of these hold:**
   - it solves at least as many trials;
   - the median time is at least 20% lower;
-  - cost per solved task is at most 1.25 times;
-  - the model ran helpers at the same time in at least half its trials.
+  - tokens per solved task are at most 1.25 times;
+  - helpers ran at the same time in at least half its trials.
 - **Otherwise it stays off.** 16 trials can show a large difference, not a small one, and the
-  record will say so.
+  record will say so. Time spent waiting for a rate limit is in the time, and is reported beside it.
+
+### Amendment during the run (2026-12-19, 10:50)
+
+From about 09:20 the provider stalled and refused requests (429). Three trials it ended part-way were
+counted as failures, against the rule above, because a long task keeps its work and reports no
+error. They are void and run again. From here on:
+
+- a task the provider ended is a trial the provider ended, whatever it had done;
+- a trial starts only after 3 small requests in a row are answered within 10 seconds each;
+- **a side check, which does not decide the default:** the model had not used helpers in any trial
+  so far, so `wide_three_symptoms` and `wide_webhook_contract` also run once in each arm with one
+  sentence added, the same for both, asking for three questions to `investigate` first. It shows
+  what helpers do when they are used.
+
+## Result (2026-12-21): helpers stay off by default
+
+13 of the 16 trials ran (2026-12-19 and 20). The last 3 waited a day for the provider to answer
+steadily, and the run was stopped there. They could not change the outcome: the last rule needs
+helpers to run at once in at least 4 of the 8 helpers trials, and they had run in none of 7.
+
+| | Off | 3 helpers allowed |
+|---|---|---|
+| Trials | 6 | 7 |
+| Solved | 2 | 2 |
+| Median time | 461 s | 383 s |
+| Median time, rate-limit waits taken out | 372 s | 231 s |
+| Tokens per solved task | 2.39 M | 1.82 M |
+| Trials where helpers ran at once | — | **0** |
+
+Against the rules: solves as many (2 and 2), time 17% lower (the rule asks for 20%), tokens per
+solved 0.76 times (passes), helpers ran at once in 0 of 7 (fails). **It stays off.** No helper ran
+in any of these trials, so the differences in time and tokens are not the helpers' doing: the two
+arms ran the same code path.
+
+**The side check** (one sentence asking for three questions to `investigate` first): with helpers
+allowed, they ran at once in both trials, 12 helpers in all. Each arm solved 1 of its 2. The median
+time with helpers was 840 s against 1211 s, and 224 s against 596 s with rate-limit waits taken out.
+Two trials an arm decide nothing, but they show the feature works when it is used.
+
+**What this means.** The model does not choose helpers by itself. Before helpers can be on by
+default, the model has to be led to use them, and a new comparison has to show that this leading
+does not cost solved tasks.
