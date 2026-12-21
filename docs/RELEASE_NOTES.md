@@ -31,6 +31,15 @@ report after `/connect` is shorter, with one fact to a line, and the first
 screen says what you can type. Only colours were added to the other replies:
 their words are the same, and so is what you copy.
 
+### Read-only helpers in long tasks, off by default
+
+**What changed.** A long task (`/debug`, `/fix`, `/refactor`, or one started
+as a task) can send up to 3 read-only helpers to look into separate questions
+at the same time. They are off unless you set `mcp.budget.task.parallel_helpers`
+to 2 or 3. They read and search only: they never edit, run commands or ask for
+approval. In our tests the model did not use them unless told to, so they stay
+off by default (docs/PARALLEL_HELPERS_DESIGN.md).
+
 ## v1.6.3 — 2026-12-14
 
 One change, to the terminal app's prompt. Chat memory and the code index keep
