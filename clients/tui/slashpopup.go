@@ -74,6 +74,32 @@ func slashPopupMarked(lines []string, above, below int) []string {
 // slashSummary cuts a command's summary to the popup's column. By COLUMNS, on a
 // character boundary: the cut used to be a byte slice, which splits a summary
 // in the middle of an "…" or a "—" and draws the halves as two broken glyphs.
-func slashSummary(summary string) string {
-	return ansi.Truncate(summary, 50, "...")
+func slashSummary(summary string, cols int) string {
+	return ansi.Truncate(summary, cols, "…")
+}
+
+const (
+	slashSummaryMin = 50 // what a summary got in every window until 2026-12-19
+	slashSummaryMax = 96 // past this a row is too long to read at a glance
+	slashRowExtra   = 22 // the mark, the name's column, the border and its padding
+)
+
+// slashSummaryCols is how wide a summary may be: what the prompt under the
+// popup leaves. At 50 in every window, half of them were cut with the room
+// beside them empty.
+func (m chatModel) slashSummaryCols() int {
+	w := m.width
+	if m.welcoming() {
+		w = m.welcomeWidth()
+	}
+	return min(max(w-slashRowExtra, slashSummaryMin), slashSummaryMax)
+}
+
+// withSlashMatch adds a command to the popup's rows: the one whose whole name
+// was typed goes first, because it is the one Enter runs.
+func withSlashMatch(matches []slashDef, d slashDef, typed string) []slashDef {
+	if d.Name == typed {
+		return append([]slashDef{d}, matches...)
+	}
+	return append(matches, d)
 }

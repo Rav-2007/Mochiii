@@ -121,6 +121,12 @@ func activityTarget(server, tool, arguments string) string {
 		}
 	case "investigate":
 		t = quoted(str("question"))
+		if qs, _ := args["questions"].([]any); len(qs) == 1 {
+			q, _ := qs[0].(string)
+			t = quoted(q)
+		} else if len(qs) > 1 {
+			t = fmt.Sprintf("%d questions", len(qs))
+		}
 	}
 	return boundTarget(t)
 }

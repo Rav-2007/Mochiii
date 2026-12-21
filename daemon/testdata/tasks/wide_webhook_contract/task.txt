@@ -1,0 +1,1 @@
+Partners say client.VerifyWebhook refuses every webhook Shipdesk sends them, and refuses the headers the test call POST /v1/webhooks/test shows them too. docs/webhooks.md is the contract, and it is right. Find everything that does not follow it, in whichever part it is, and fix it there. Keep the existing tests passing.

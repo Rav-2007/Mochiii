@@ -83,7 +83,7 @@ const (
 	accountTitle   = "Account"
 	accountHeading = "what this client is connected to"
 	accountHelp    = "Esc to close"
-	accountChange  = "/provider changes the provider or the key · /model changes the model"
+	accountChange  = "/connect changes the provider or the key · /model changes the model"
 	// accountLabelWidth is the width of the left-hand column.
 	accountLabelWidth = 11
 
@@ -121,7 +121,7 @@ func (m chatModel) accountFields() []accountField {
 	var out []accountField
 
 	// PROVIDER.
-	provider := accountField{label: "Provider", value: "none connected", more: []string{"/provider connects one"}}
+	provider := accountField{label: "Provider", value: "none connected", more: []string{"/connect connects one"}}
 	if base := c.connectedBase(); base != "" {
 		provider = accountField{label: "Provider", value: sanitizeText(c.providerName()), mark: "● connected",
 			more: []string{sanitizeText(base)}}
@@ -129,7 +129,7 @@ func (m chatModel) accountFields() []accountField {
 	out = append(out, provider)
 
 	// KEY. Said by where it comes from, because that is what decides what a
-	// user can do about it: a stored key is replaced by /provider, one from the
+	// user can do about it: a stored key is replaced by /connect, one from the
 	// environment is not.
 	key := accountField{label: "API key"}
 	stored := r.MaskedKey != "" && r.MaskedKey != "(none)"

@@ -341,13 +341,7 @@ func formatConnectResult(msg connectResultMsg, chosen string) string {
 		// it anyway produced a message that contradicted its own closing note.
 		// SAY WHERE. "Connected." alone left the user asking which platform the
 		// key was for; the daemon has always sent the base it verified against.
-		fmt.Fprintf(&b, "Connected to %s.\n%s\n", providerLabel(r.APIBase), capitalize(sanitizeText(r.Detail)))
-		if r.InUse {
-			fmt.Fprintf(&b, "Key %s is in use now — no restart needed.", r.MaskedKey)
-		} else {
-			fmt.Fprintf(&b, "Key %s is stored, but it is NOT what this daemon is sending.", r.MaskedKey)
-		}
-		b.WriteString(modelLineFor(r, chosen)) // connectchosen.go
+		b.WriteString(connectedText(r, chosen)) // connectchosen.go
 	case protocol.ConnectUnverified:
 		fmt.Fprintf(&b, "Saved %s for %s, but NOT verified: %s\n", r.MaskedKey, providerLabel(r.APIBase), sanitizeText(r.Detail))
 		if r.InUse {

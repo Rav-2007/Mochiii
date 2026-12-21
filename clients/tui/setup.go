@@ -139,7 +139,7 @@ const (
 	setupEscKeepModel = "Esc to keep the model"
 
 	setupModelsFailed = "The model list could not be read: "
-	setupNoModels     = "The provider in use offers no model here. /provider connects another."
+	setupNoModels     = "The provider in use offers no model here. /connect connects another."
 )
 
 // providerRows is the provider list: "any key" first, then every provider the
@@ -245,8 +245,7 @@ func (m chatModel) withFirstRunSetup() chatModel {
 	return m
 }
 
-// beginSetup opens the provider list from the chat: /provider, or /connect on
-// its own.
+// beginSetup opens the provider list from the chat: /connect on its own.
 func (m chatModel) beginSetup() (tea.Model, tea.Cmd) {
 	m.setup = setupFlow{
 		step: setupProvider, viaList: true,

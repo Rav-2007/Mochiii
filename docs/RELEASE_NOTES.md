@@ -15,6 +15,31 @@ packages and the VS Code extension say so. Contributions are welcome:
 `CONTRIBUTING.md` says how to send one and the rules every change to `main`
 must pass.
 
+### `/connect` is the one command for the provider, key and model
+
+**What changed.** `/provider` was a second name for `/connect` in the terminal
+app, and is removed. Typed from habit, it says to use `/connect`. And in the
+list that opens when you type `/`, the highlighted command is now always the
+one Enter runs: `/pr` used to highlight `/provider` and then run `/pr`.
+
+### The terminal app is easier to read
+
+**What changed.** In what Mochiii says itself, commands are now blue, notes
+start in amber and headings stand out; it was one flat grey. The keys under the
+prompt and the list that opens when you type `/` are coloured the same way. The
+report after `/connect` is shorter, with one fact to a line, and the first
+screen says what you can type. Only colours were added to the other replies:
+their words are the same, and so is what you copy.
+
+### Read-only helpers in long tasks, off by default
+
+**What changed.** A long task (`/debug`, `/fix`, `/refactor`, or one started
+as a task) can send up to 3 read-only helpers to look into separate questions
+at the same time. They are off unless you set `mcp.budget.task.parallel_helpers`
+to 2 or 3. They read and search only: they never edit, run commands or ask for
+approval. In our tests the model did not use them unless told to, so they stay
+off by default (docs/PARALLEL_HELPERS_DESIGN.md).
+
 ## v1.6.3 — 2026-12-14
 
 One change, to the terminal app's prompt. Chat memory and the code index keep
