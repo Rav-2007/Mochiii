@@ -1370,8 +1370,10 @@ func (r *commandReader) read(name string) (text string, found bool) {
 		if info.Size() > maxScriptBytes {
 			return "", true
 		}
-		data, err := os.ReadFile(p)
-		if err != nil || strings.IndexByte(string(data), 0) >= 0 {
+		// Bounded at the read, not only by the size above: a file that grows
+		// between the two is still never read past the limit.
+		data, _, err := readBoundedFile(p, maxScriptBytes+1)
+		if err != nil || len(data) > maxScriptBytes || strings.IndexByte(string(data), 0) >= 0 {
 			return "", true
 		}
 		return string(data), true
