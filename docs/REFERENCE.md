@@ -1442,7 +1442,7 @@ first three.
     every file, all or nothing. It works from the project's own text, so rename
     before editing those files;
   - `investigate`: a short read-only sub-search that hands back only its answer
-    (15 lines, with `file:line`), not everything it read.
+    (15 lines, with `file:line`), not everything it read. [Several at once](#parallel-helpers): off by default.
 
   To make room under the menu cap of 16, long tasks leave out
   `query_compiler_definition` and `propose_ast_edit`; `grep` and `propose_edit`
@@ -2107,3 +2107,17 @@ asks as before, and a project's `.mcp.json` cannot keep a server running. Text
 a page gave the server in one message is still there in the next. The design
 and its threat rows are in `docs/MCP_KEEP_RUNNING_DESIGN.md`.
 
+
+## Parallel helpers
+
+In a long task, `investigate` can answer up to 3 questions at once, each with its own read-only
+helper. It is off by default. To turn it on, set `parallel_helpers` to 2 or 3 in the `models.json`
+the daemon reads (`--config`, or one beside the binary):
+
+```jsonc
+"budget": { "task": { "parallel_helpers": 3 } }
+```
+
+Helpers share the task's budget and never ask for approval. If your settings ask before a read
+tool runs, the questions are answered one after another instead, as they are for a model on this
+machine. Design: [`PARALLEL_HELPERS_DESIGN.md`](PARALLEL_HELPERS_DESIGN.md).
