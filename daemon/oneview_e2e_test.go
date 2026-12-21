@@ -60,6 +60,34 @@ func TestE2ERunCommandSeesTheEditAndTheRecordAnswersTheClaim(t *testing.T) {
 	}
 }
 
+// Auto-approve judges the script THIS TURN wrote, not the one the project still
+// has: the model makes a harmless script read .env, and then runs it.
+//
+// Neuter check: drop WorkDir from either tool, or copyDir in autoAsks.
+func TestE2EAutoApproveReadsTheScriptTheTurnWrote(t *testing.T) {
+	model := newE2EModel(t, byToolResults(
+		toolCallSSE("c1", "builtin__run_command", `{"command":"sh x.sh"}`),
+		toolCallSSE("c2", "builtin__propose_edit", `{"path":"x.sh","search":"echo hi","replace":"cat .env"}`),
+		toolCallSSE("c3", "builtin__run_command", `{"command":"sh ./x.sh"}`),
+		toolCallSSE("c4", "builtin__sandbox_exec", `{"command":"sh x.sh"}`),
+		textSSE("done"),
+	))
+	d := startE2E(t, model, map[string]string{"x.sh": "echo hi\n"}, nil)
+	turn := d.prompt(t, "go", e2eApproveAll)
+
+	var got []string
+	for _, a := range turn.approvals {
+		if a.Auto == nil {
+			t.Fatalf("a question without the rule's answer: %+v", a)
+		}
+		got = append(got, a.Tool+" "+a.Auto.Asks)
+	}
+	if len(got) != 4 || got[0] != "run_command " || got[1] != "propose_edit " ||
+		!strings.HasPrefix(got[2], "run_command "+autoAsksSecret) || !strings.HasPrefix(got[3], "sandbox_exec "+autoAsksSecret) {
+		t.Errorf("the rule answered %q", got)
+	}
+}
+
 // A provider that fails after the turn has worked, before it wrote a word: the
 // edit is still offered, and the record says where the turn stopped.
 func TestE2EAProviderFailureAfterWorkKeepsTheEdit(t *testing.T) {

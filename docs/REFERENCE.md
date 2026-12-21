@@ -248,7 +248,7 @@ visible to other processes through `ps` and is written to your shell history.
 Environment variables still work, and a key in the environment still takes
 precedence over a stored one. A program that starts the daemon can instead hand
 it a key **on stdin**: `--credentials-from-stdin`, then one JSON line —
-`{"api_key": "…", "api_base": "…", "provider": "…", "proxy_key": "…"}`, every
+`{"api_key": "…", "api_base": "…", "provider": "…"}`, every
 field optional, `{}` for none. The VS Code extension starts the daemon exactly
 this way, so its key is never in the daemon's environment. A stdin key takes the
 stored credential's place: `MOCHIII_API_KEY` in the environment still wins over
@@ -346,7 +346,7 @@ a GitHub Actions sample. A run with no key stored stops before sending (`error:n
 | `--no-context` | Disable retrieval for the daemon's lifetime |
 | `--debug-context` | Log the full content of every retrieved chunk |
 | `--no-rerank` | Bypass fusion and class re-ranking; raw similarity order |
-| `--credentials-from-stdin` | Read one JSON line of credentials from stdin at startup — `{"api_key", "api_base", "provider", "proxy_key"}`, all optional — instead of a key in the environment, which stays readable in `/proc/<pid>/environ` for the daemon's whole life. The VS Code extension starts the daemon this way. `MOCHIII_API_KEY` in the environment still wins. A malformed line, or none within 5 s, is fatal; stdin is never read again. |
+| `--credentials-from-stdin` | Read one JSON line of credentials from stdin at startup — `{"api_key", "api_base", "provider"}`, all optional — instead of a key in the environment, which stays readable in `/proc/<pid>/environ` for the daemon's whole life. The VS Code extension starts the daemon this way. `MOCHIII_API_KEY` in the environment still wins. A malformed line, or none within 5 s, is fatal; stdin is never read again. |
 | `--no-scrub` | Disable the HEURISTIC secret scrubber (prefixed key shapes). It does **not** disable literal redaction of this daemon's OWN credentials — the key it holds, and its encodings, are always removed from tool results, chunks, prompts and logs, and an outbound web call carrying one is always refused. That is exact-value matching with no false positives, so there is nothing to silence. |
 
 ---
@@ -745,7 +745,7 @@ force; Esc there skips to the chat.
 
 **`/account` (TUI)** shows what the client is connected to: the provider and its
 address, the key in force (masked) and where it comes from — stored on this
-machine, the daemon's environment, or the proxy — the model, whether a restart
+machine, handed over at the daemon's start, or its environment — the model, whether a restart
 will remember it, and this session's and today's spend against their limits. It
 asks the daemon only; nothing is sent to the provider.
 
@@ -805,11 +805,11 @@ with it. While it is on, a tool call that would ask runs as if you had pressed
 `y`, and edits are applied without the review, backups kept (`edits undo`
 restores them); each call shows as its own line (`✓ Run …`), and the edits'
 summary names every file. It follows the one rule VS Code's Auto follows,
-decided by the daemon (`daemon/autorule.go`): reading, searching and editing in
-the project, and Mochiii's own web reads, run without asking; a command, a read or
-an edit outside the project, another program's tool, a language-server launch and
-anything naming `MOCHIII.md` still ask, as does everything when the project is your
-home folder. Calls Mochiii refuses stay refused, and the daemon refuses an
+decided by the daemon (`daemon/autorule.go`): everything runs without asking
+except a credential, an account or key of yours, a delete, and the few other
+calls listed under "What auto-approve still asks about" near the end of this
+file; the row under the prompt says which. `git push`, `sudo` and `curl` run
+unasked. Calls Mochiii refuses stay refused, and the daemon refuses an
 auto-approve yes its rule did not give. It is
 off every time Mochiii starts; the row under the prompt shows `▸▸ auto-approve on` while it
 is on.
@@ -970,12 +970,12 @@ daemon/          the long-running process: index, retrieval, memory, agent loop
 helper/          embedder subprocess — CGO is confined entirely to here
 clients/tui/     the chat TUI, and the one-shot CLI path
 clients/vscode/  the VS Code extension (TypeScript)
-proxy/           the managed-tier proxy in front of OpenRouter
 ```
 
-`go.work` ties the first five Go modules together. **`proxy/` is a separate
-module with zero third-party dependencies, deliberately** — it is the only
-internet-facing component. `mcp-servers/` is still a stub; the built-in tools
+`go.work` ties the five Go modules together: protocol, editapply, daemon,
+helper and clients/tui. Each is its own module with its own `go.mod`, so
+`go test ./...` works inside one of them, not from the repository root.
+`mcp-servers/` is still a stub; the built-in tools
 live in the daemon.
 
 ### A prompt's journey
@@ -1106,8 +1106,8 @@ order:
 **What applies without a question is the user's choice.** In the CLI and the TUI
 it is an explicit `y` per edit, unless auto-approve is on (`ctrl+space`, off at
 every start). In the VS Code panel it depends on the chat's mode: Manual waits for
-Apply on every edit, and Auto (where a new chat starts) applies edits inside the
-project without asking but still holds an edit outside it. Auto drives the *same*
+Apply on every edit, and Auto (where a new chat starts) applies edits without
+asking but still holds one to `MOCHIII.md` or to your own settings files. Auto drives the *same*
 per-block path a manual click would, so all five gates still run on every block
 ([`chatPanel.ts`](../clients/vscode/src/chatPanel.ts)).
 
@@ -1907,23 +1907,23 @@ gates with no auto-apply.
   decided where they always were, and a command it asks for still asks. It can
   still ask the model to do things you did not ask for, as any text the model
   reads can; a change after your yes is used and announced once, not asked again.
-- **A stale index still reports `grounded ✓`.** Nothing records when the index
-  was built, so the model can confidently describe the old shape of a file it
-  "retrieved". The watcher keeps a running daemon current, but offline changes
-  are invisible until you re-run `index`. This is the top known honesty gap.
-- **Proxy rate limits are per-instance.** They are in-memory, so across N
-  replicas the effective ceiling is N× the configured value. Quota itself is
-  atomic in Postgres and *is* correct across replicas.
+- **A stale index still reports `grounded ✓`.**
+  Nothing records when the index was built,
+  so the model can confidently describe
+  the old shape of a file it "retrieved".
+  The watcher keeps a running daemon current,
+  but offline changes are invisible until you re-run `index`.
+  This is the top known honesty gap.
 
 ---
 
 ## Development
 
 There is **no root module** — only `go.work` — so `go test ./...` from the repo
-root fails. Name the six modules explicitly; these are the exact commands CI runs.
+root fails. Name the five modules explicitly; these are the exact commands CI runs.
 
 ```bash
-for m in daemon editapply protocol clients/tui helper proxy; do
+for m in daemon editapply protocol clients/tui helper; do
   (cd "$m" && go build ./... && gofmt -l . && go vet ./... && go test -race ./...)
 done
 
@@ -1937,7 +1937,8 @@ done
 
 ### Make targets
 
-`make check` runs the same gates as CI, so green locally means green there.
+`make check` runs the same gates as CI,
+so green locally means green there.
 
 ```bash
 make hooks    # install tracked git hooks — once per clone
@@ -1945,7 +1946,6 @@ make check    # fmt, vet, race, lint, coverage ratchet, errcheck ceiling
 make lint     # staticcheck + ineffassign + bodyclose
 make ratchet  # per-package coverage floors
 make fuzz     # 30s per target; FUZZTIME=5m to search harder
-make drill    # mid-stream SIGTERM drill against the real proxy binary
 ```
 
 **Ratchets only tighten.** [`scripts/coverage-floors.txt`](../scripts/coverage-floors.txt)
@@ -2208,12 +2208,30 @@ Some pages are empty until their scripts have run. When `web_fetch` gets such a 
 
 To switch it off, set `"no_browser": true` under `mcp.web` in `config.json`.
 
+## What auto-approve still asks about
+
+With auto-approve on (`ctrl+space` in the terminal, Auto in VS Code), the daemon
+(`daemon/autorule.go`) lets everything run without asking except a call that
+touches a credential, a secret file or a variable holding a key; uses an
+account or key of yours (`gh`, `ssh`, `aws`, `npm publish`, an MCP server on the
+web or one given a key); sends something to another computer with anything but
+`curl`, `wget` or `git push`; gives decoded text to a shell; deletes something
+-- a file, a branch, a table, what is on a git remote (`git push --force`) --
+other than a temporary file or one only this turn made; sets something to run
+later (`crontab`, `~/.bashrc`); or changes `MOCHIII.md` or your own settings
+files. `git push`, `sudo` and `curl` run unasked, uploads and `curl ... | sh`
+included; what `sudo` runs is judged as if it ran without it, and it works only
+where no password is needed. A command is judged by reading it, and the script,
+npm script or make target it starts (`daemon/autocommand.go`): a reading, not a
+sandbox.
+
 ## An edit shown as code (terminal)
 
 When Mochiii asks to write a file, the card says what it will do in words —
-`Create trail/login.html · 20 lines ?`, `Edit app.go: replace 3 lines with 5 ?`, `Replace Run in app.go with 12 lines ?` — and under the
-card are the lines themselves: what is taken out on a red ground, what is put in on a
-green one, each with `-` or `+` and, where it is known, its line number. The edit
+`Create trail/login.html · 20 lines ?`, `Edit app.go: replace 3 lines with 5 ?`,
+`Replace Run in app.go with 12 lines ?` — and under the card are the lines
+themselves: what is taken out on a red ground, what is put in on a green one, each
+with `-` or `+` and, where it is known, its line number. The edit
 review (`Edit 1 of 2: main.go · lines 1-2`) draws its lines the same way, numbered
 from where they are in the file. Every character of the edit is shown. A call with
 anything beyond the path, the old text and the new text is shown with its arguments

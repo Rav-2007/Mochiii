@@ -26,7 +26,7 @@ func inProjectRequest() protocol.ToolApprovalRequest {
 // askedRequest is a call the daemon's rule leaves to the person.
 func askedRequest(why string) protocol.ToolApprovalRequest {
 	req := inProjectRequest()
-	req.Tool, req.Arguments, req.Auto = "run_command", `{"command":"go test ./..."}`, &protocol.AutoVerdict{Asks: why}
+	req.Tool, req.Arguments, req.Auto = "run_command", `{"command":"gh pr create"}`, &protocol.AutoVerdict{Asks: why}
 	return req
 }
 
@@ -92,7 +92,7 @@ func TestAutoApproveAnswersWhatItCoversAndAsksTheRest(t *testing.T) {
 	noVerdict := inProjectRequest()
 	noVerdict.Auto = nil
 	for name, req := range map[string]protocol.ToolApprovalRequest{
-		"a command": askedRequest("it runs a command, which can send your files anywhere"), "no verdict": noVerdict} {
+		"a use of gh": askedRequest("it uses an account or key of yours (gh)"), "no verdict": noVerdict} {
 		m, reply := ask(req)
 		if len(reply) != 0 || m.state != stateToolApproval {
 			t.Errorf("%s: auto-approve answered it (state %v)", name, m.state)
@@ -137,11 +137,11 @@ func TestTurningAutoApproveOnAnswersTheWaitingQuestion(t *testing.T) {
 		t.Error("turning it on left the waiting question unanswered")
 	}
 
-	req := askedRequest("it reads outside this project")
+	req := askedRequest("it touches a credential or private data (.env)")
 	m, reply = pendingApprovalModel(t, req)
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlAt})
 	if len(reply) != 0 || next.(chatModel).state != stateToolApproval {
-		t.Error("turning it on answered a read outside the project")
+		t.Error("turning it on answered a read of .env")
 	}
 }
 
@@ -171,10 +171,11 @@ func TestTheWireAnswerSaysAuto(t *testing.T) {
 }
 
 // EDITS ARE APPLIED AS Y WOULD APPLY THEM (owner's choice), backups and all,
-// and the summary names each file, since nobody read the diff. An edit to a
-// file outside the project waits for y, as in VS Code.
+// and the summary names each file, since nobody read the diff. So is one to a
+// file outside the project (owner, 2026-12-19); one to the user's own settings
+// waits for y, as in VS Code.
 //
-// Neuter check: drop the OutsideRoot condition in autoApplyEdits.
+// Neuter check: drop the editsSettings condition in autoApplyEdits.
 func TestAutoApproveAppliesEditsAndNamesThem(t *testing.T) {
 	root := realTempDir(t)
 	writeTempFile(t, root, "foo.go", "package main\n\nfunc old() {}\n")
@@ -204,11 +205,25 @@ func TestAutoApproveAppliesEditsAndNamesThem(t *testing.T) {
 	m, _ = pressEnter(m)
 	next, _ = m.Update(tokenMsg(editBlockText("~/notes.txt", "old", "planted")))
 	next, _ = next.(chatModel).Update(streamDoneMsg{})
-	if m = next.(chatModel); m.state != stateEditReview {
-		t.Errorf("an edit outside the project did not wait: state %v", m.state)
+	if m = next.(chatModel); m.state != stateIdle {
+		t.Errorf("an edit outside the project waited: state %v", m.state)
 	}
-	if got := readFileString(t, filepath.Join(home, "notes.txt")); got != "old\n" {
-		t.Errorf("~/notes.txt was auto-applied: %q", got)
+	if got := readFileString(t, filepath.Join(home, "notes.txt")); got != "planted\n" {
+		t.Errorf("~/notes.txt was not edited: %q", got)
+	}
+
+	writeTempFile(t, home, ".bashrc", "old\n")
+	m = newTestModelWithRoot(home)
+	m = typeText(m, "fix")
+	m, _ = pressEnter(m)
+	m.autoApprove = true
+	next, _ = m.Update(tokenMsg(editBlockText(".bashrc", "old", "planted")))
+	next, _ = next.(chatModel).Update(streamDoneMsg{})
+	if m = next.(chatModel); m.state != stateEditReview {
+		t.Errorf("an edit to ~/.bashrc did not wait: state %v", m.state)
+	}
+	if got := readFileString(t, filepath.Join(home, ".bashrc")); got != "old\n" {
+		t.Errorf("~/.bashrc was auto-applied: %q", got)
 	}
 }
 

@@ -1646,8 +1646,8 @@ export class ChatPanel {
         return uri.fsPath;
       },
       // THE DAEMON OWNS THE KEY VERDICT, not this panel: needsApiKey is what the
-      // daemon said at the last handshake, and it accounts for proxy mode and a
-      // loopback api_base where no key is wanted at all (see
+      // daemon said at the last handshake, and it accounts for a loopback
+      // api_base where no key is wanted at all (see
       // protocol.HandshakeResponse.NeedsAPIKey).
       hasApiKey: async () => !this.needsApiKey,
       daemonReachable: () => probeDaemon(),
@@ -3198,8 +3198,8 @@ export class ChatPanel {
   // -- same "no confirm prompt needed, just move on" shape as Apply's
   // advance, but nothing is sent over the wire.
   // asksBeforeSaving is the second gate, and the one that counts: whatever
-  // was answered before, Auto saves by itself only inside the project, and
-  // never its MOCHIII.md (as the terminal's auto-approve).
+  // was answered before, Auto never saves by itself the project's MOCHIII.md or
+  // the user's own settings (as the terminal's auto-approve).
   private asksBeforeSaving(edit: EditBlockWire): boolean {
     return this.currentRunAutoApply && editAsks(workspacePath(), edit.file_path) !== '';
   }

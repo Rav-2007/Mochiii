@@ -157,9 +157,6 @@ func (c connInfo) providerName() string {
 	if base == "" {
 		return ""
 	}
-	if c.inForceKnown() && c.resp.KeySource == protocol.KeySourceProxy {
-		return "the Mochiii proxy"
-	}
 	return providerBrief(base)
 }
 

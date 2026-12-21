@@ -86,7 +86,7 @@ type ApprovalExtras struct {
 // AutoVerdict is whether auto-approve may answer one call.
 type AutoVerdict struct {
 	// Asks is why auto-approve leaves this call to the person, in words for
-	// them ("it runs a command, which can send your files anywhere"); "" means
+	// them ("it uses an account or key of yours (gh)"); "" means
 	// it may answer yes.
 	Asks string `json:"asks,omitempty"`
 }

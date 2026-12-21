@@ -3,6 +3,17 @@
 All notable changes to the Mochiii extension. The extension has its own version
 number; each release also says which Mochiii release it bundles.
 
+## [Unreleased]
+
+### Changed
+
+- **Auto runs commands without asking.** It stops only for credentials and secret
+  files, your accounts and keys (`ssh`, `gh`, `npm publish`, MCP servers that were
+  given a key), deleting a file, a branch or anything else, setting something to run later, and
+  changes to `MOCHIII.md` or your own settings files. The card says which.
+  `git push`, `sudo` and `curl` run without asking, uploads and
+  `curl ... | sh` included.
+
 ## [1.0.3] - 2026-12-14
 
 It bundles Mochiii 1.6.3. Nothing in the extension itself changed: 1.6.3's one

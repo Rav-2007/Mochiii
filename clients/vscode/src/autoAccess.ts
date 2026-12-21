@@ -11,8 +11,8 @@
 // This file used to read each command's text to decide. That reader could be
 // led past its own checks ($(...), a script, a Makefile target) and drifted
 // from the terminal's rule; it is gone. What stays is the second gate, where
-// an edit is SAVED: Auto saves by itself only a file inside the project, and
-// never this project's MOCHIII.md.
+// an edit is SAVED: Auto never saves this project's MOCHIII.md, or one of the
+// user's own settings (~/.bashrc), by itself.
 //
 // No 'vscode' import: the panel hands it plain values.
 
@@ -28,7 +28,7 @@ const INSTRUCTIONS_FILE = 'MOCHIII.md';
 // Why Auto leaves something to the person, in words for them.
 export const AUTO_ASKS_OLD_DAEMON =
   'the Mochiii service asking predates the shared auto-approve rule: update it, or restart it after updating';
-export const AUTO_ASKS_OUTSIDE_EDIT = 'it changes a file outside this project';
+export const AUTO_ASKS_SETTINGS_EDIT = "it changes your own settings, not a project's file";
 export const AUTO_ASKS_INSTRUCTIONS_EDIT = `it changes this project's instructions (${INSTRUCTIONS_FILE})`;
 
 // autoAskLine is the line an approval card shows when Auto left it to the person.
@@ -45,16 +45,10 @@ export function autoAsks(req: Pick<ToolApprovalRequest, 'auto'>): string {
 
 // editAsks is why Auto does not save this edit by itself, '' when it may.
 export function editAsks(root: string, file: string): string {
-  if (!insideProject(root, file)) return AUTO_ASKS_OUTSIDE_EDIT;
-  if (new Where(root, os.homedir(), process.platform).isTopFile(file, INSTRUCTIONS_FILE)) return AUTO_ASKS_INSTRUCTIONS_EDIT;
+  const where = new Where(root, os.homedir(), process.platform);
+  if (!root || where.isSettings(file)) return AUTO_ASKS_SETTINGS_EDIT;
+  if (where.isTopFile(file, INSTRUCTIONS_FILE)) return AUTO_ASKS_INSTRUCTIONS_EDIT;
   return '';
-}
-
-// insideProject says whether an edit's path is a file of this project, where
-// the daemon's file tools would really write: the path trimmed as they trim it,
-// and its links followed (editapply/outside.go, resolveExistingPrefix).
-export function insideProject(root: string, file: string): boolean {
-  return !!root && new Where(root, os.homedir(), process.platform).inProject(file);
 }
 
 class Where {
@@ -82,18 +76,17 @@ class Where {
     return word.trim().replace(/^file:\/\//i, '').replace(/^(~|\$HOME\b|\$\{HOME\}|%USERPROFILE%)(?=$|[/\\])/i, () => this.home);
   }
 
-  inProject(target: string): boolean {
-    const word = this.expand(target);
-    if (!word || word.startsWith('~')) return false; // someone else's home, or a ~ left as written
-    const abs = this.p.resolve(this.root, word);
-    let realRoot = this.root;
-    try {
-      realRoot = fs.realpathSync(this.root);
-    } catch {
-      // compared as written
-    }
-    if (!this.under(abs, this.root) && !this.under(abs, realRoot)) return false;
-    return this.under(this.followed(abs), this.followed(this.p.resolve(this.root)));
+  // isSettings says target is in the home folder's hidden files, or where
+  // programs start from (editapply.OutsideWriteRefusal) -- and not in a project
+  // that lies inside the home folder.
+  isSettings(target: string): boolean {
+    const home = this.followed(this.p.resolve(this.home));
+    const abs = this.followed(this.p.resolve(this.root, this.expand(target)));
+    const root = this.followed(this.p.resolve(this.root));
+    if (!this.under(abs, home) || (this.under(abs, root) && !this.under(home, root))) return false;
+    const parts = this.p.relative(this.fold(home), this.fold(abs)).split(/[/\\]/);
+    return parts.some((part) => part.startsWith('.')) || ['bin', 'library', 'appdata'].includes(parts[0].toLowerCase()) ||
+      abs.toLowerCase().endsWith('.desktop');
   }
 
   // isTopFile says target is the file named rel at the project's top, in any case.

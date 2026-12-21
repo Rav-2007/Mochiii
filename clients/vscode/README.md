@@ -13,9 +13,10 @@ your code, fix bugs, write tests, and review the changes Mochiii makes.
   Apply, or to Plan for a plan with no edits.
 - **An agent, with your say.** With a provider's model that supports tools,
   Mochiii reads and searches the project, makes edits, and runs commands and
-  tests. In Auto, after a warning the first time, it reads, searches and edits
-  the project without asking, and asks before it runs a command, reaches outside
-  the project, uses another program's tool, or changes MOCHIII.md. The terminal's
+  tests. In Auto, after a warning the first time, it does all of that without
+  asking. It stops for a credential or secret file, for one of your accounts or
+  keys (ssh, gh, npm publish), before deleting a file, a branch or anything else, and
+  before changing MOCHIII.md. git push, sudo and curl run without asking. The terminal's
   auto-approve follows the same rule, which Mochiii's service decides.
   Web search and page fetching ask in Manual and run without asking in Auto;
   a model on your computer gets neither.

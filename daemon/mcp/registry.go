@@ -60,6 +60,10 @@ type Builtin struct {
 	// Only a tool that declares ExecutesCode may set it, and like InPlace it
 	// may prepare (make the turn's working copy) but must not touch the project.
 	Place func(args json.RawMessage) (inPlace bool, refusal string)
+
+	// WorkDir is the private copy this tool's calls run in, "" when the turn has
+	// none: where a command's own files are, for whoever judges the command.
+	WorkDir func() string
 }
 
 // LaunchPlan is what one call would start, determined before it runs.
@@ -550,6 +554,22 @@ func (r *Registry) Placement(qualified string, args json.RawMessage) (inPlace bo
 		return builtin.Place(args)
 	}
 	return builtin.InPlace != nil && builtin.InPlace(), ""
+}
+
+// WorkDir is the folder a built-in's calls run in (Builtin.WorkDir), "" for a
+// tool that does not say. Asked after Placement, which may have made it.
+func (r *Registry) WorkDir(qualified string) string {
+	server, name, err := SplitQualifiedName(qualified)
+	if err != nil || server != BuiltinServerName {
+		return ""
+	}
+	r.mu.RLock()
+	builtin, ok := r.builtins[name]
+	r.mu.RUnlock()
+	if !ok || builtin.WorkDir == nil {
+		return ""
+	}
+	return builtin.WorkDir()
 }
 
 // Call dispatches an APPROVED tool call. It never consults consent -- the
