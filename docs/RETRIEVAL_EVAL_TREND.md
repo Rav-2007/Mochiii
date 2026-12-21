@@ -628,3 +628,20 @@ What else the run shows. None of these changes the verdict, and none is acted on
   - turnwriter-48: the failing test drives a daemon process, so the broken line is reached across a process boundary, not through calls. 6 declarations were followed, none of them the right one.
   - pathhazard-94: the failure names `confinement_conformance_test.go`, a file name that exists in more than one directory, so no reference resolved and nothing was followed.
 - **The cost.** Followed declarations take direct-span slots that similarity hits used to fill. The delivered context shrank by more than 4,000 characters in 6 of the 20 cases. The worst was refused-key-no-fallback: 8 declarations followed, and 31,070 characters became 10,341.
+
+## Pre-registered 2026-12-21: word-start keyword matches
+
+Written before any run of what it describes.
+
+**The diagnosis.** On `main` after #226 and #235, gated question 14 misses: `daemon/turnwriter.go` is outside the fused top ten. On #226's own run, two chunks of a fixture file took places 9 and 10. The fixture's keyword score came mostly from "turn" matching inside every "return". The keyword index is trigram-tokenized, so a quoted term matches any substring. That is wanted for identifiers (`maxTurnIterations`) and unwanted inside an unrelated lowercase word.
+
+**The lever.** `lexicalPolicy.WordStart`. The keyword tier reads three times as many rows as it returns. It multiplies each row's BM25 score by the share of its query-term matches that begin a word (start of text, after a non-alphanumeric character, a camelCase or acronym part, a letter after a digit), then keeps the best. Path matches count as word starts. Off until this rule passes.
+
+**The arms,** in `TestKeywordAndPackingSweep`, one index build: `path8+wordstart` (the shipped keyword policy plus the lever, the candidate) and `wordstart` alone (reference only), each under every packing arm as before.
+
+**The rule.** `path8+wordstart | shipped` ships only if, against `SHIPPED | shipped` in the same build:
+1. DELIVERED on the gated set rises by at least 1, and no gated question is lost.
+2. No held-out question is lost.
+3. No gated shape falls.
+
+This bar is lower than the 2026-10-03 round's +2. The lever was designed from one gated question (14), so a gain of exactly that one question is fitted. Bar 2 is the only part that was not chosen on, and it allows no loss at all. If 1 fails, or 2 fails, the change is not shipped and the code is reverted.
