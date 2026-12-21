@@ -1,33 +1,36 @@
-<p align="center">
-  <img src="clients/vscode/media/icon.png" alt="Mochiii" width="128">
-</p>
-
-<h1 align="center">Mochiii</h1>
+# Mochiii 🪷 — Your coding agent, in your editor and your terminal
 
 <p align="center">
-  An AI coding agent that knows your codebase, in VS Code and in your terminal.
+  <a href="https://www.mochiii.in/"><img src="docs/assets/mochiii-banner.png" alt="Mochiii. Hands of love by India. Your AI coding agent, in VS Code and in your terminal." width="100%"></a>
 </p>
 
 <p align="center">
+  <a href="https://github.com/Rav-2007/Mochiii/actions/workflows/build.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/Rav-2007/Mochiii/build.yml?branch=main&label=ci" alt="CI status"></a>
+  <a href="https://www.npmjs.com/package/mochiii"><img src="https://img.shields.io/npm/v/mochiii?label=npm&color=e86a92" alt="npm version"></a>
   <a href="https://marketplace.visualstudio.com/items?itemName=MochiiiAIAgent.mochiii-vscode"><img src="https://img.shields.io/badge/VS%20Code-Marketplace-e86a92?logo=visualstudiocode&logoColor=white" alt="Get it on the VS Code Marketplace"></a>
-  <a href="https://www.npmjs.com/package/mochiii"><img src="https://img.shields.io/npm/v/mochiii?label=npm&color=e86a92" alt="npm version"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/Rav-2007/codeterminal-core?color=555" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D18-3c873a" alt="Node.js 18 or later">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-555" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-555" alt="Platforms: Linux, macOS and Windows">
+  <a href="https://www.mochiii.in/"><img src="https://img.shields.io/badge/website-mochiii.in-e86a92" alt="Website: mochiii.in"></a>
 </p>
 
 <p align="center">
   <a href="https://www.mochiii.in/">Website</a> ·
   <a href="https://marketplace.visualstudio.com/items?itemName=MochiiiAIAgent.mochiii-vscode">Install for VS Code</a> ·
   <a href="docs/REFERENCE.md">Docs</a> ·
-  <a href="https://github.com/Rav-2007/codeterminal-core/issues">Report a bug</a>
+  <a href="https://github.com/Rav-2007/Mochiii/issues">Report a bug</a>
 </p>
 
----
+**Mochiii** is an open-source AI coding agent that knows your codebase. It reads
+your project, answers questions about it, writes and fixes code, runs your
+tests, and works through long tasks, in VS Code and in your terminal, on Linux,
+macOS and Windows.
 
-Mochiii reads your project, answers questions about it, writes and fixes code,
-runs your tests, and works through long tasks. You choose how much it does
-without asking, and every edit it applies is backed up and can be undone. Your
-code is indexed on your own machine, and you choose the model provider that
-answers.
+**Yours, on your machine.** Your code is indexed on your own machine, and you
+choose the model provider that answers: paste a key from the provider you
+already use, or point it at a model server on your own computer. You choose how
+much it does without asking, and every edit it applies is backed up and can be
+undone.
 
 ## Install
 
