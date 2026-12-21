@@ -346,6 +346,57 @@ func buildEvalCorpus(repoRoot string, keep func(relPath string) bool) (*evalCorp
 // that is a judgement, so it is a list.
 var evalInstrumentFiles = map[string]bool{
 	"docs/RETRIEVAL_EVAL_TREND.md": true,
+
+	// The small eval's own corpus (eval_test.go indexes testdata/evalset and
+	// nothing else). These eight files are planted code written to be found
+	// by testdata/queries.json, not part of the product, and in the
+	// whole-repository corpus they compete with real answers: on PR #226
+	// stats.go took places 9 and 10 for "how does the daemon notice the
+	// client disappeared in the middle of a turn" (the trigram tokenizer
+	// matches "turn" inside every "return") and pushed turnwriter.go out.
+	// TestEvalsetFixturesAreAllInstrumentFiles keeps this list whole.
+	"testdata/evalset/auth/authcheck.go":    true,
+	"testdata/evalset/cache/lru.go":         true,
+	"testdata/evalset/config/config.go":     true,
+	"testdata/evalset/httpapi/handler.go":   true,
+	"testdata/evalset/logging/logger.go":    true,
+	"testdata/evalset/mathutil/stats.go":    true,
+	"testdata/evalset/retry/retry.go":       true,
+	"testdata/evalset/validate/validate.go": true,
+}
+
+// TestEvalsetFixturesAreAllInstrumentFiles fails when a file is added under
+// testdata/evalset without being listed in evalInstrumentFiles, so a new
+// fixture cannot quietly join the whole-repository corpus. The list stays a
+// list, as the comment above asks; this only checks that it is complete.
+func TestEvalsetFixturesAreAllInstrumentFiles(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	err = filepath.WalkDir(filepath.Join(root, "testdata", "evalset"), func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		found++
+		if !evalInstrumentFiles[rel] {
+			t.Errorf("%s is an eval fixture but is not in evalInstrumentFiles, so the "+
+				"whole-repository eval indexes it as if it were product code", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == 0 {
+		t.Fatal("found no files under testdata/evalset: this check would pass vacuously")
+	}
 }
 
 // TestSharedCorpusExclusionsAreNotAnswerFiles is the guard on the decision to
