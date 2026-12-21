@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,9 +21,14 @@ import (
 // picture and, when it does, writes it to a private file that becomes a chip.
 //
 // ONLY WITH WHAT THE SYSTEM HAS. macOS: osascript, always there. Windows:
-// PowerShell, always there. Linux: wl-paste or xclip, only when installed --
-// and with neither, nothing happens and nothing is said (the owner's rule of
-// 2026-10-25: no note, no new clipboard programs).
+// PowerShell, always there. Linux: wl-paste or xclip when installed, and
+// otherwise Mochiii's own small X11 client (xclipboard.go), which reads the
+// clipboard of any desktop with an X display -- Xwayland included, so a stock
+// Ubuntu needs nothing installed (owner, 2026-12-18). With no way at all, or
+// no picture, nothing happens and nothing is said (the owner's rule of
+// 2026-10-25: no note, no new clipboard programs). A picture that IS there
+// but cannot be read is said, in one line: silence then looks like a broken
+// key.
 //
 // The file goes in the user's own cache folder, made 0700, never a shared
 // /tmp name another user could have put a link at; files there older than a
@@ -45,19 +51,35 @@ var clipImageDir = func() (string, error) {
 	return filepath.Join(base, "mochiii", "clipboard"), nil
 }
 
+// clipImageAvailable reports whether ctrl+v has any way to ask for a picture.
+// A var so tests can pin it.
+var clipImageAvailable = func() bool {
+	return clipboardToolAvailable() || (runtime.GOOS != "darwin" && runtime.GOOS != "windows" && xClipboardReachable())
+}
+
+// clipReadError is a picture on the clipboard that could not be read: the one
+// failure that is said (handleClipImage), not kept quiet.
+type clipReadError struct{ err error }
+
+func (e *clipReadError) Error() string { return e.err.Error() }
+
 // clipImageReader runs the system's way of reading a clipboard picture into
 // path, or reports that there is none. A var so tests can stand in for it.
 var clipImageReader = readClipImage
 
 // probeClipImage is the command ctrl+v starts beside its text paste.
 func (m *chatModel) probeClipImage() tea.Cmd {
-	if !m.mentionOpen() {
+	if !m.composeOpen() {
 		return nil
 	}
 	m.images.clipSeq++
 	seq := m.images.clipSeq
 	return func() tea.Msg {
 		path, err := saveClipImage()
+		var cre *clipReadError
+		if errors.As(err, &cre) {
+			return clipImageMsg{seq: seq, err: cre.Error()}
+		}
 		if err != nil {
 			return clipImageMsg{seq: seq}
 		}
@@ -90,7 +112,43 @@ func saveClipImage() (string, error) {
 		_ = os.Remove(path)
 		return "", fmt.Errorf("no picture on the clipboard")
 	}
-	return path, nil
+	return nameByContent(path)
+}
+
+// nameByContent gives the file the extension its first bytes say -- the
+// clipboard may hold a JPEG or WebP, not only PNG -- and refuses bytes that
+// are no picture the daemon reads.
+func nameByContent(path string) (string, error) {
+	head := make([]byte, 16)
+	f, err := os.Open(path) //nolint:gosec // the file saveClipImage just wrote, in the private folder
+	if err != nil {
+		return "", err
+	}
+	n, _ := io.ReadFull(f, head)
+	_ = f.Close()
+	head = head[:n]
+	ext := ""
+	switch {
+	case bytes.HasPrefix(head, []byte("\x89PNG\r\n\x1a\n")):
+		ext = ".png"
+	case bytes.HasPrefix(head, []byte("\xff\xd8\xff")):
+		ext = ".jpg"
+	case bytes.HasPrefix(head, []byte("GIF8")):
+		ext = ".gif"
+	case len(head) >= 12 && string(head[:4]) == "RIFF" && string(head[8:12]) == "WEBP":
+		ext = ".webp"
+	default:
+		_ = os.Remove(path)
+		return "", &clipReadError{errors.New("the clipboard's picture is in a format Mochiii does not read (PNG, JPEG, WebP or GIF)")}
+	}
+	if filepath.Ext(path) == ext {
+		return path, nil
+	}
+	named := strings.TrimSuffix(path, filepath.Ext(path)) + ext
+	if err := os.Rename(path, named); err != nil {
+		return path, nil //nolint:nilerr // the daemon reads the bytes, not the name
+	}
+	return named, nil
 }
 
 // pruneClipImages removes clipboard pictures older than a day.
@@ -131,7 +189,19 @@ func readClipImage(ctx context.Context, path string) error {
 		cmd.Env = append(os.Environ(), "MOCHIII_CLIP_PATH="+path)
 		return cmd.Run()
 	}
-	// Linux and the rest: an installed program, or nothing.
+	// Linux and the rest: an installed program, then the X11 client.
+	err := readClipImageProgram(ctx, path)
+	var cre *clipReadError
+	if err == nil || errors.As(err, &cre) {
+		return err
+	}
+	_ = os.Remove(path)
+	return readXClipboardImage(ctx, path)
+}
+
+// readClipImageProgram reads the picture with wl-paste or xclip, when one is
+// installed.
+func readClipImageProgram(ctx context.Context, path string) error {
 	var list, read []string
 	if _, err := exec.LookPath("wl-paste"); err == nil && os.Getenv("WAYLAND_DISPLAY") != "" {
 		list, read = []string{"wl-paste", "--list-types"}, []string{"wl-paste", "--no-newline", "--type", "image/png"}
@@ -145,7 +215,10 @@ func readClipImage(ctx context.Context, path string) error {
 	if err != nil || !bytes.Contains(types, []byte("image/png")) {
 		return fmt.Errorf("no picture on the clipboard")
 	}
-	return copyCommandOutput(ctx, read, path)
+	if err := copyCommandOutput(ctx, read, path); err != nil {
+		return &clipReadError{err} // it said it holds one
+	}
+	return nil
 }
 
 // copyCommandOutput writes a command's output to a new 0600 file, bounded.

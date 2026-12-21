@@ -61,6 +61,9 @@ func (s *Server) webSearchDescription() string {
 	b.WriteString("Search the live web and read the top results. Use it for anything that may have " +
 		"changed since training — current events, today's facts, a library's present API, who " +
 		"currently holds an office — rather than answering from memory.")
+	if s.cfg.MCP.Web.Endpoint == "" {
+		b.WriteString(" Name the company, product or project meant: its official site's pages are searched too.")
+	}
 	if hosts := s.cfg.MCP.Web.AllowHosts; len(hosts) > 0 {
 		// A CONFIGURED BOUND IS PART OF THE DESCRIPTION, resolved from the same
 		// config the handler enforces. A user who restricted the agent to their
@@ -73,14 +76,13 @@ func (s *Server) webSearchDescription() string {
 
 // Same split as webSearchDescription: the "it leaves your machine" half belongs
 // to the panel, not here. What survives is what the MODEL cannot work out for
-// itself -- that JavaScript is not run, so a client-rendered page comes back
-// near-empty, and that private addresses are refused, so proposing one wastes
-// an iteration.
+// itself -- when to ask for the browser, and that private addresses are
+// refused, so proposing one wastes an iteration.
 func (s *Server) webFetchDescription() string {
 	var b strings.Builder
 	b.WriteString("Fetch one http(s) URL and return its readable text — documentation, a changelog, " +
-		"an issue, a URL the user gave you. JavaScript is not run, so a page that renders " +
-		"client-side may return little. Private and local addresses are refused.")
+		"an issue, a URL the user gave you. A page that comes back nearly empty is opened again " +
+		"in the installed browser, which runs its JavaScript. Private and local addresses are refused.")
 	if hosts := s.cfg.MCP.Web.AllowHosts; len(hosts) > 0 {
 		b.WriteString(fmt.Sprintf(" Only these hosts may be read: %s.", strings.Join(hosts, ", ")))
 	}
@@ -92,7 +94,7 @@ func (s *Server) webTools() []mcp.Builtin {
 	if !s.webToolsEnabled() {
 		return nil
 	}
-	return []mcp.Builtin{
+	tools := []mcp.Builtin{
 		{
 			Tool: mcp.Tool{
 				Name:        "web_search",
@@ -121,7 +123,8 @@ func (s *Server) webTools() []mcp.Builtin {
 				Schema: schema(`{
 					"type":"object",
 					"properties":{
-						"url":{"type":"string","description":"The full http(s) URL to fetch."}
+						"url":{"type":"string","description":"The full http(s) URL to fetch."},
+						"javascript":{"type":"boolean","description":"Open it in the browser straight away. Slower; set it when the text came back without the part you need."}
 					},
 					"required":["url"],
 					"additionalProperties":false
@@ -132,6 +135,12 @@ func (s *Server) webTools() []mcp.Builtin {
 			Handler: s.builtinWebFetch,
 		},
 	}
+	if !s.cfg.MCP.Web.NoBrowser {
+		for i := range tools { // they can open the installed browser (webbrowser.go)
+			tools[i].Tool.LaunchesSubprocess, tools[i].Launch = true, webLaunch
+		}
+	}
+	return tools
 }
 
 func (s *Server) webHTTPClient() *http.Client {
@@ -174,6 +183,7 @@ func (s *Server) builtinWebSearch(ctx context.Context, raw json.RawMessage) (mcp
 	}
 
 	client := s.webHTTPClient()
+	ctx = withPageRanker(ctx, s.embedder)
 	results, servedBy, notes, err := searchWeb(ctx, client, cfg, query, cfg.resolvedMaxResults())
 	for _, n := range notes {
 		// EVERY FALLBACK IS SAID OUT LOUD. A search that degrades but still
@@ -234,6 +244,7 @@ func (s *Server) builtinWebSearch(ctx context.Context, raw json.RawMessage) (mcp
 	// Nothing about them is ordered -- three independent GETs to three
 	// unrelated hosts -- so the cost is now search + the SLOWEST page.
 	pages := s.fetchPagesConcurrently(ctx, client, cfg, results)
+	s.renderIfNothingRead(ctx, client, pages)
 
 	fetched := 0
 	for _, p := range pages {
@@ -312,6 +323,24 @@ func (s *Server) fetchPagesConcurrently(ctx context.Context, client *http.Client
 	return out
 }
 
+// renderIfNothingRead opens one page in the browser when a search would
+// otherwise come back with no page text at all. Only then, and only one: it
+// costs seconds, and web_fetch can open any of the others.
+func (s *Server) renderIfNothingRead(ctx context.Context, client *http.Client, pages []fetchedOrNot) {
+	first := -1
+	for i, p := range pages {
+		if p.err == nil {
+			return
+		}
+		if first < 0 && errors.Is(p.err, errPageNeedsBrowser) {
+			first = i
+		}
+	}
+	if first >= 0 {
+		pages[first].page, pages[first].err = s.readPage(ctx, client, pages[first].url, true)
+	}
+}
+
 // chooseDiverseResults picks which results to open, preferring one page per
 // site before taking a second from any.
 //
@@ -329,12 +358,25 @@ func chooseDiverseResults(cfg MCPWebConfig, results []searchResult, n int) []sea
 	var chosen []searchResult
 	seenSite := map[string]bool{}
 	var seconds []searchResult
+	official := 0
 
 	for _, r := range results {
 		if !hostOfURLAllowed(cfg, r.URL) {
 			continue
 		}
 		site := registrableDomain(r.URL)
+		if seenSite[site] && r.Official && official < 2 {
+			// The official site is the source, not one voice among several:
+			// its best page is often the second by rank.
+			official++
+			if chosen = append(chosen, r); len(chosen) >= n {
+				return chosen
+			}
+			continue
+		}
+		if r.Official {
+			official++
+		}
 		if seenSite[site] {
 			// Kept as a fallback rather than discarded: a second page from an
 			// already-seen site still beats fetching nothing when the results
@@ -378,7 +420,8 @@ func registrableDomain(raw string) string {
 // builtinWebFetch retrieves one URL.
 func (s *Server) builtinWebFetch(ctx context.Context, raw json.RawMessage) (mcp.Result, error) {
 	var args struct {
-		URL string `json:"url"`
+		URL        string `json:"url"`
+		JavaScript bool   `json:"javascript"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return toolError("the arguments were not a valid JSON object: %v", err)
@@ -412,9 +455,13 @@ func (s *Server) builtinWebFetch(ctx context.Context, raw json.RawMessage) (mcp.
 	if res, stop := webLookupStop(ctx, false); stop {
 		return res, nil
 	}
-	page, err := fetchURL(ctx, s.webHTTPClient(), args.URL, maxWebFetchBytes)
+	page, err := s.readPage(ctx, s.webHTTPClient(), args.URL, args.JavaScript)
 	if err != nil {
 		noteWebMiss(ctx)
+		if errors.Is(err, errPageMissing) {
+			// Not a dead end: the pages that site does have (websearchsite.go).
+			return toolError("%v%s", err, nearestPages(withPageRanker(ctx, s.embedder), s.webHTTPClient(), args.URL))
+		}
 		return toolError("%v", err)
 	}
 	notePageRead(ctx, page.URL)

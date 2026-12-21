@@ -120,6 +120,10 @@ func (m chatModel) keyOrCopyView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if msg.Type == tea.KeyCtrlAt && !msg.Alt {
 			return m.toggleAutoApprove() // ctrl+space, in every state (autoapprove.go)
 		}
+		// Enter while a turn runs queues the question; a stop gives it back (queue.go).
+		if next, cmd, done := m.queueKey(msg); done {
+			return next, cmd
+		}
 		if next, cmd, done := m.rewindKey(msg); done { // /rewind's list, esc esc (rewind.go)
 			return next, cmd
 		}
@@ -135,7 +139,7 @@ func (m chatModel) keyOrCopyView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// ctrl+v pastes text as ever, and also asks whether the clipboard
 		// holds a picture (clipimage.go).
 		var clip tea.Cmd
-		if msg.Type == tea.KeyCtrlV && !msg.Alt && clipboardToolAvailable() {
+		if msg.Type == tea.KeyCtrlV && !msg.Alt && clipImageAvailable() {
 			clip = m.probeClipImage()
 		}
 		next, cmd := mentionFollow(m.labelImages(msg).handleKey(msg))

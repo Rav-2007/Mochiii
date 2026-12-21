@@ -142,9 +142,10 @@ func TestTheMouseToggleIsDiscoverable(t *testing.T) {
 // note visible nowhere (2026-10-25). Not even a paste attempt is made -- the
 // input's own paste would look for the same missing programs.
 func TestCtrlVWithoutAClipboardToolLeavesNoMark(t *testing.T) {
-	prev := clipboardToolAvailable
+	prev, prevImg := clipboardToolAvailable, clipImageAvailable
 	clipboardToolAvailable = func() bool { return false }
-	t.Cleanup(func() { clipboardToolAvailable = prev })
+	clipImageAvailable = func() bool { return false } // no X display either
+	t.Cleanup(func() { clipboardToolAvailable, clipImageAvailable = prev, prevImg })
 
 	m := newTestModel()
 	turns, view := len(m.turns), m.View()

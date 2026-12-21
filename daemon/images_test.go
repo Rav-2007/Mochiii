@@ -537,3 +537,48 @@ func TestAPhotoTooBigAsPNGGoesAsJPEG(t *testing.T) {
 		t.Errorf("a %d-byte PNG photo went as %s, %d bytes (%s)", b.Len(), part.Mime, len(part.Data), why)
 	}
 }
+
+// A MODEL THAT SAYS IT TAKES NO IMAGES INSIDE THE STREAM (NVIDIA, 2026-12-18:
+// HTTP 200, then an error chunk "code 400: Received multimodal data but
+// multimodal processing is not enabled") is the same refusal as one before
+// the stream: the model is remembered as blind, the picture is not sent
+// again, and the person gets the no-vision line -- not "the provider is
+// unreachable", three times, with the same picture.
+//
+// Neuter checks: drop refusedImages in inStreamError; drop the
+// noVisionModels.Store in failedEmpty.
+func TestAModelThatRefusesThePictureMidStreamIsKnownBlind(t *testing.T) {
+	withImage := 0
+	saved := providerHTTP
+	t.Cleanup(func() { providerHTTP = saved })
+	providerHTTP = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		sse := "data: {\"choices\":[{\"delta\":{\"content\":\"fine\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+		if bytes.Contains(body, []byte(`"image_url"`)) {
+			withImage++
+			sse = "data: {\"error\":{\"code\":400,\"message\":\"Received multimodal data but multimodal processing is not enabled. Use --enable-multimodal flag to enable multimodal processing.\"}}\n\ndata: [DONE]\n\n"
+		}
+		return &http.Response{StatusCode: 200, Status: "200 OK", Header: http.Header{"Content-Type": {"text/event-stream"}},
+			Body: io.NopCloser(strings.NewReader(sse))}, nil
+	})}
+	base, model := "https://nvidia.example/v1", "text-only-"+t.Name()
+	t.Cleanup(func() { noVisionModels.Delete(noVisionKey(base, model)) })
+	pic := []chatMessage{{Role: "user", Content: "what is this cake?", Images: []imagePart{{Mime: "image/png", Data: []byte("x"), W: 1, H: 1}}}}
+	noop := func(string) error { return nil }
+
+	_, err := streamWithRetryOn(context.Background(), base, "k", model, pic, nil, providerRouting{}, noop, nil, nil, nil, nil)
+	var me *ModelError
+	if !errors.As(err, &me) || me.Class != ClassNoVision {
+		t.Fatalf("got %v, want the no-vision line", err)
+	}
+	if withImage != 1 {
+		t.Errorf("the picture was sent %d times; once is how it is learned", withImage)
+	}
+	if _, blind := noVisionModels.Load(noVisionKey(base, model)); !blind {
+		t.Error("the model is not remembered as taking no images")
+	}
+	// The same refusal with no picture sent is not about pictures.
+	if _, err := streamWithRetryOn(context.Background(), base, "k", model, []chatMessage{{Role: "user", Content: "hi"}}, nil, providerRouting{}, noop, nil, nil, nil, nil); err != nil {
+		t.Errorf("a question without a picture to the same model: %v", err)
+	}
+}

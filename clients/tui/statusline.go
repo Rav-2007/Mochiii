@@ -96,6 +96,8 @@ type chatExtras struct {
 	rewind rewindUI
 	// images are the pictures waiting for the next question (images.go).
 	images imageState
+	// queue is the questions typed while a turn ran (queue.go, 2026-12-18).
+	queue questionQueue
 }
 
 // connInfo is what the daemon last said it is sending to.

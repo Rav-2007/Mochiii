@@ -278,6 +278,11 @@ type MCPWebConfig struct {
 	// user actually controls. A team that wants the agent reading only its own
 	// docs site writes one line here.
 	AllowHosts []string `json:"allow_hosts,omitempty"`
+
+	// NoBrowser stops web_fetch opening pages that need JavaScript in the
+	// browser installed on this computer (webbrowser.go). A switch and not a
+	// path: a setting that names a program is a setting that runs one.
+	NoBrowser bool `json:"no_browser,omitempty"`
 }
 
 // resolvedMaxResults, resolvedFetchTop and resolvedTimeout apply the defaults

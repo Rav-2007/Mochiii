@@ -95,16 +95,18 @@ func orNoResults(err error) error {
 
 // keylessServedBy is what the model is told the results came from -- and what
 // they are not.
-const keylessServedBy = "Wikipedia, DuckDuckGo's instant answers, Hacker News, Stack Overflow and GitHub; " +
+const keylessServedBy = "Wikipedia, DuckDuckGo's instant answers, Hacker News, Stack Overflow and GitHub, " +
+	"the page lists of the official site of what the query names, and for a weather question that names its place, MET Norway's forecast; " +
 	"this is not a full web search -- for a current fact, open the page that states it (an official site, " +
 	"its docs, a news site) with web_fetch. The user is shown a link that runs this search in their browser"
 
 // searchKeyless asks every keyless source at once and lists what they found:
 // instant answers (the abstract's own source, then the topic's official
 // links) then Wikipedia's hits, taking turns (interleave) with Stack
-// Overflow, Hacker News and GitHub. pagesErr is why the results pages gave
+// Overflow, Hacker News and GitHub. Pages of the official site of what the
+// query names, when they match it, come before all of them. pagesErr is why the results pages gave
 // nothing.
-func searchKeyless(ctx context.Context, client *http.Client, query string, n int, notes []string, pagesErr error) ([]searchResult, string, []string, error) {
+func searchKeyless(ctx context.Context, client *http.Client, cfg MCPWebConfig, query string, n int, notes []string, pagesErr error) ([]searchResult, string, []string, error) {
 	sources := []struct {
 		name   string
 		search func(context.Context, *http.Client, string, int) ([]searchResult, error)
@@ -114,6 +116,10 @@ func searchKeyless(ctx context.Context, client *http.Client, query string, n int
 		{"stackoverflow", searchStackExchange},
 		{"hackernews", searchHackerNews},
 		{"github", searchGitHub},
+		{"official site", func(ctx context.Context, c *http.Client, q string, n int) ([]searchResult, error) {
+			return searchOfficialSite(ctx, c, cfg, q, n) // websearchsite.go
+		}},
+		{"weather", searchWeather}, // a forecast, for a weather query only (websearchweather.go)
 	}
 	found := make([][]searchResult, len(sources))
 	errs := make([]error, len(sources))
@@ -132,9 +138,17 @@ func searchKeyless(ctx context.Context, client *http.Client, query string, n int
 	var out []searchResult
 	seen := map[string]bool{}
 	// Instant answers then Wikipedia, as before, as one list; the other three
-	// take turns with it.
-	lists := append([][]searchResult{append(found[0], found[1]...)}, found[2:]...)
-	for _, r := range interleave(lists) {
+	// take turns with it. A forecast is the answer to its question: first.
+	last := len(found) - 1
+	site := found[last-1]
+	lists := append([][]searchResult{append(append(found[last], found[0]...), found[1]...)}, found[2:last-1]...)
+	var ordered []searchResult
+	if len(site) > 0 && site[0].Official {
+		ordered = append(site, interleave(lists)...)
+	} else {
+		ordered = interleave(append(lists, site))
+	}
+	for _, r := range ordered {
 		if len(out) >= n {
 			break
 		}
@@ -159,15 +173,21 @@ func searchKeyless(ctx context.Context, client *http.Client, query string, n int
 		why = "DuckDuckGo blocks automated searches"
 	}
 	return nil, "", notes, fmt.Errorf("nothing found: %s, and Wikipedia, Hacker News, Stack Overflow and GitHub "+
-		"had no match. Open a page you know instead with web_fetch (an official site, its docs, a news site); "+
+		"had no match, nor had an official site's own list of pages. Open a page you know instead with web_fetch (an official site, its docs, a news site); "+
 		"the user is shown a link that runs this search in their browser", why)
 }
 
 // getJSON GETs endpoint?params and decodes the body into v.
 func getJSON(ctx context.Context, client *http.Client, endpoint string, params url.Values, v any) error {
+	_, err := getJSONHeader(ctx, client, endpoint, params, v)
+	return err
+}
+
+// getJSONHeader is getJSON, with the answer's headers.
+func getJSONHeader(ctx context.Context, client *http.Client, endpoint string, params url.Values, v any) (http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+params.Encode(), nil)
 	if err != nil {
-		return fmt.Errorf("the search could not be prepared")
+		return nil, fmt.Errorf("the search could not be prepared")
 	}
 	req.Header.Set("User-Agent", webUserAgent) // Wikimedia asks for one that names the program; it does
 	req.Header.Set("Accept", "application/json")
@@ -179,21 +199,21 @@ func getJSON(ctx context.Context, client *http.Client, endpoint string, params u
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return fmt.Errorf("the search service could not be reached: %v", err)
+		return nil, fmt.Errorf("the search service could not be reached: %v", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	// 2xx, not 200: the Instant Answer API answers 202 with a full body.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("the search service returned HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("the search service returned HTTP %d", resp.StatusCode)
 	}
 	body, err := readCapped(resp.Body, maxWebFetchBytes)
 	if err != nil {
-		return fmt.Errorf("the search response could not be read")
+		return nil, fmt.Errorf("the search response could not be read")
 	}
 	if err := json.Unmarshal([]byte(body), v); err != nil {
-		return errSearchParse
+		return nil, errSearchParse
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // searchInstantAnswers asks DuckDuckGo's Instant Answer API.

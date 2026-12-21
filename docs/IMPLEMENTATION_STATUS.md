@@ -228,8 +228,8 @@ explicit `/team` command; `/team` in its default shape (researcher, then coder) 
 
 ## F. Browser automation — through a server the user adds; none built in
 
-- No browser engine, DOM access or screenshots. `web_fetch` is a plain GET turned into
-  text without running JavaScript (`daemon/webfetch.go`, `daemon/webtext.go`).
+- No clicking, typing or screenshots. `web_fetch` is a plain GET turned into text; a page that
+  needs JavaScript is read through the installed browser (`daemon/webfetch.go`, `daemon/webbrowser.go`).
   `web_search` reads DuckDuckGo's HTML results (`daemon/websearch.go`); when they refuse it
   (a bot check, since 2026-12-10), Wikipedia's search API and DuckDuckGo's Instant Answer API
   (`daemon/websearchkeyless.go`). No key; not a full web search, so no news.

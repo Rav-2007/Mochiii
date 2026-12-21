@@ -98,6 +98,12 @@ mochiii/proxy               85.0
 # that introduced it; floored at 86.0 to leave ordinary run-to-run variance.
 mochiii/daemon/mcp          91.0
 
+# The proxy a headless browser is made to use when web_fetch reads a page that
+# needs JavaScript (daemon/webbrowser.go, 2026-12-19): every request the page
+# makes goes through the same dial guard as web_fetch's own. Measured 88.3 x3
+# uncached; floored a few tenths below.
+mochiii/daemon/guardproxy   88.0
+
 # The execution trace (daemon/trace). Measured in a DEFAULT build, which is all
 # this ratchet runs: the enums, their validators and the no-op stub (97.0), and
 # the strict line checker the tests share (91.5). The recorder itself is behind
