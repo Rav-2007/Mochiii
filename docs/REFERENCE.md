@@ -2132,3 +2132,48 @@ the daemon reads (`--config`, or one beside the binary):
 Helpers share the task's budget and never ask for approval. If your settings ask before a read
 tool runs, the questions are answered one after another instead, as they are for a model on this
 machine. Design: [`PARALLEL_HELPERS_DESIGN.md`](PARALLEL_HELPERS_DESIGN.md).
+
+## Weather questions
+
+A search that asks about the weather and names its place ("weather in Chennai",
+"will it rain in London tomorrow") comes back with a forecast: the conditions now
+and the next days. It needs no key and nothing to set up
+(`daemon/websearchweather.go`).
+
+- **Where the place is** comes from Wikipedia, which the search asks anyway. Old
+  and short names work: Bangalore, Trichy, Bombay.
+- **The forecast** comes from [MET Norway](https://api.met.no/) and covers the
+  whole world. MET Norway sees this computer's address and the place's
+  coordinates, rounded to about a kilometre. A forecast is kept in memory until
+  it expires and is not asked for again before then.
+- **The credit** goes under the answer, as the data's
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) licence asks, with a
+  link to the same forecast as a page.
+
+A forecast is for one point. For a state or a country it is one place inside it,
+so name a city for that city's weather. Days and times are in this computer's
+time zone. With `mcp.web.endpoint` set, searches go to that address only and
+no forecast is fetched.
+
+## Questions about one company or product
+
+When a search names a company, product or project, `web_search` also looks through its official site. The site's address comes from Wikidata; the pages come from the lists the site publishes for programs (`llms.txt`, `sitemap.xml`). The pages that match the question are listed first, and the best two are opened.
+
+When `web_fetch` opens an address that does not exist (HTTP 404), the answer names the nearest pages that site lists, so the model does not have to guess again.
+
+- No key and nothing to install. Wikidata receives the name looked up, and the site sees ordinary requests from Mochiii.
+- The choice between pages is made on your computer, with the same small model that searches your code when it is installed.
+- A site that publishes no list, or refuses programs, is not covered.
+- `mcp.web.allow_hosts` applies: a site outside it is not read. With `mcp.web.endpoint` set, only that endpoint is searched.
+
+## Pages that need JavaScript
+
+Some pages are empty until their scripts have run. When `web_fetch` gets such a page it opens it again in the browser installed on this computer, out of sight, and reads the text once the page has stopped changing (`daemon/webbrowser.go`). It takes a few seconds, 25 at most. The model can also ask for the browser directly, when a page came back without the part it needs. `web_search` does it for one page, and only when none of the pages it opened had any text.
+
+- **Which browser:** Chrome, Chromium, Edge or Brave, whichever is found first. Firefox cannot be used. With none of them installed, such a page is reported as unreadable, as before.
+- **Not your browser session:** each page gets a new, empty profile that is deleted afterwards. It has none of your logins, cookies or history, so a page behind a login is not read.
+- **Where a page can go:** all its traffic passes through a proxy inside the daemon that refuses this computer and the local network, as `web_fetch` does. Its scripts do contact other public sites, as in any browser. With `mcp.web.allow_hosts` set, only those hosts are reachable, and a page whose scripts live elsewhere may stay empty.
+- **What the site sees:** a headless browser whose name ends in `Mochiii`. A site that refuses Mochiii's plain request is not tried again with the browser.
+- **Limits:** one page at a time, 40 MB of traffic, no downloads, no pictures. PDFs are not read.
+
+To switch it off, set `"no_browser": true` under `mcp.web` in `config.json`.
