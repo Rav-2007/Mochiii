@@ -17,7 +17,7 @@ import (
 // LAID OUT LIKE A WINDOW SINCE 2026-12-20 (owner, with a picture): a bar along
 // the top, the prompt and the row under it along the bottom, where it stays
 // once the chat starts, and between them the lotus, the greeting and the recent
-// chats (home.go), in one column as wide as the prompt. It was all in the middle
+// chats (home.go), in one column as wide as the prompt. It was all at the centre
 // until then.
 //
 // The notes the chat opened with -- another install answering, the folder not
@@ -33,7 +33,7 @@ const (
 	// four fifths, up to welcomeMaxWidth.
 	welcomeMinWidth = 76
 	welcomeMaxWidth = 88
-	// lotusAir is the rows left empty round the middle for the lotus to be drawn.
+	// lotusAir is the rows left empty round the centre for the lotus to be drawn.
 	lotusAir = 2
 )
 
@@ -67,21 +67,21 @@ func (m chatModel) welcomeScreen(bottomLine, status string) string {
 	}
 	room := m.height - len(bar) - len(bottom)
 	w := m.welcomeWidth()
-	middle := centreRows(m.welcomeMiddle(w, room), w, m.width)
+	body := centreRows(m.welcomeBody(w, room), w, m.width)
 
 	rows := append(make([]string, 0, m.height), bar...)
-	above := (room - len(middle)) / 2
+	above := (room - len(body)) / 2
 	rows = append(rows, make([]string, above)...)
-	rows = append(rows, middle...)
-	rows = append(rows, make([]string, room-above-len(middle))...)
+	rows = append(rows, body...)
+	rows = append(rows, make([]string, room-above-len(body))...)
 	return strings.Join(append(rows, bottom...), "\n")
 }
 
-// welcomeMiddle is what goes between the bar and the prompt, in at most room
+// welcomeBody is what goes between the bar and the prompt, in at most room
 // rows w columns wide: the most of it that fits. What always stays is the
 // greeting and the notes -- news, which a small window must not lose -- and of
 // those the last rows, if even they are too many.
-func (m chatModel) welcomeMiddle(w, room int) []string {
+func (m chatModel) welcomeBody(w, room int) []string {
 	greeting := m.homeGreeting(w)
 	var notes []string
 	for _, t := range m.turns {
@@ -125,7 +125,7 @@ func (m chatModel) welcomeMiddle(w, room int) []string {
 	return rows[len(rows)-max(room, 0):]
 }
 
-// centreRows puts rows, each made w columns wide, in the middle of a window
+// centreRows puts rows, each made w columns wide, at the centre of a window
 // width columns wide, as one piece.
 func centreRows(rows []string, w, width int) []string {
 	margin := strings.Repeat(" ", max((width-w)/2, 0))

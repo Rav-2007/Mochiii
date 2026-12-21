@@ -37,7 +37,7 @@ var homeKeys = homeHints[0]
 // the recent chats, the prompt, and one row under it, in that order and with
 // nothing else on it.
 //
-// Neuter checks: drop a part from welcomeMiddle's first arrangement, or the bar
+// Neuter checks: drop a part from welcomeBody's first arrangement, or the bar
 // from welcomeScreen -- its row is not found. Return the chat's rows from
 // withStatusLine -- there is a row too many.
 func TestTheFirstScreenIsLaidOutLikeAWindow(t *testing.T) {
@@ -65,7 +65,7 @@ func TestTheFirstScreenIsLaidOutLikeAWindow(t *testing.T) {
 // One column: the chats start and end where the prompt's box does, whatever the
 // window's width.
 //
-// Neuter check: lay welcomeScreen's middle out in 76 columns -- the chats are inside the box.
+// Neuter check: lay welcomeScreen's centre out in 76 columns -- the chats are inside the box.
 func TestTheFirstScreenIsOneColumn(t *testing.T) {
 	for _, w := range []int{60, 80, 100, 120, 184} {
 		m := homeModel(t, w, 40)
@@ -118,7 +118,7 @@ func TestTheRowUnderTheFirstPrompt(t *testing.T) {
 // EXACTLY THE WINDOW, WHATEVER ITS SIZE: a row too many scrolls the top away, a
 // column too many wraps. With the notes, the command list, and a long prompt.
 //
-// Neuter check: drop the room test in welcomeMiddle -- 24 rows come out as 40.
+// Neuter check: drop the room test in welcomeBody -- 24 rows come out as 40.
 func TestTheFirstScreenIsTheSizeOfTheWindow(t *testing.T) {
 	for _, typed := range []string{"", "/", strings.Repeat("a long question ", 40)} {
 		for h := 6; h <= 50; h += 2 {

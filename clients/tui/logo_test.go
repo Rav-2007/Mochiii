@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// lotusMark is the middle of the lotus, to tell a screen that has it.
+// lotusMark is the centre of the lotus, to tell a screen that has it.
 var lotusMark = strings.TrimSpace(strings.Split(lotusLogo, "\n")[2])
 
 // mirrorChar returns c's left-right mirror image for the glyph set used in

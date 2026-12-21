@@ -88,23 +88,23 @@ func shownTurns(turns []turn, writing, run int) (shown []turn, at int) {
 		return turns, writing // the same list: nothing to allocate for a plain chat
 	}
 	shown, at = make([]turn, 0, len(turns)+2), -1
-	answer, done := -1, 0 // the answer the turns after it belong to, and how much of it is in shown
-	part := func(to int) {
-		if answer < 0 {
+	reply, cut := -1, 0 // the reply being split around its calls, and the bytes of it already listed
+	emit := func(to int) {
+		if reply < 0 {
 			return
 		}
-		t := turns[answer]
-		if to = min(to, len(t.text)); to <= done || strings.TrimSpace(t.text[done:to]) == "" {
+		t := turns[reply]
+		if to = min(to, len(t.text)); to <= cut || strings.TrimSpace(t.text[cut:to]) == "" {
 			return
 		}
 		n := len(shown)
-		t.panel = panelPart{continued: done > 0 || n > 0 && shown[n-1].role == roleSteps}
-		t.text, done = t.text[done:to], to
+		t.panel = panelPart{continued: cut > 0 || n > 0 && shown[n-1].role == roleSteps}
+		t.text, cut = t.text[cut:to], to
 		shown = append(shown, t)
 	}
-	rest := func() {
-		if n := len(shown); answer >= 0 {
-			if part(len(turns[answer].text)); answer == writing && len(shown) > n {
+	flush := func() {
+		if n := len(shown); reply >= 0 {
+			if emit(len(turns[reply].text)); reply == writing && len(shown) > n {
 				at = n
 			}
 		}
@@ -112,16 +112,16 @@ func shownTurns(turns []turn, writing, run int) (shown []turn, at int) {
 	for i, t := range turns {
 		switch {
 		case t.role == roleAssistant && !t.plainAnswer():
-			rest()
-			answer, done = i, 0
+			flush()
+			reply, cut = i, 0
 			continue
 		case t.role == roleUser:
-			rest()
-			answer = -1
+			flush()
+			reply = -1
 		case t.panel.said > 0:
-			part(t.panel.said)
+			emit(t.panel.said)
 		default:
-			rest()
+			flush()
 		}
 		if t.role != roleActivity || t.act == nil {
 			if turnShown(t) {
@@ -142,7 +142,7 @@ func shownTurns(turns []turn, writing, run int) (shown []turn, at int) {
 		shown = append(shown, turn{role: roleSteps, panel: panelPart{run: t.panel.run,
 			from: t.panel.from, steps: []activityView{step}, spent: t.panel.till - t.panel.from}})
 	}
-	rest()
+	flush()
 	return shown, at
 }
 

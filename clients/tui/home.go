@@ -160,7 +160,7 @@ func (m chatModel) homeRow(help string) string {
 	return indent + auto
 }
 
-// centred is a row w columns wide with s in the middle.
+// centred is a row w columns wide with s at its centre.
 func centred(s string, w int) string {
 	return padToWidth(lipgloss.PlaceHorizontal(w, lipgloss.Center, s), w)
 }
