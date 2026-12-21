@@ -69,10 +69,10 @@ text that looks like an API key is masked before a prompt is sent.
   glibc 2.27 or newer.
 - A trusted workspace on this computer. Remote SSH, WSL and Dev Containers are
   not supported yet.
-- Using the terminal app too? VS Code extension 1.0.3 works with terminal app
-  1.6.2 or later. Update the terminal app first.
+- Using the terminal app too? VS Code extension 1.0.4 works with terminal app
+  1.6.4 or later. Update the terminal app first.
 - Installed a Mochiii `.vsix` numbered 1.1.0 to 1.6.1 by hand? Uninstall it
-  first: VS Code will not replace it with 1.0.3.
+  first: VS Code will not replace it with 1.0.4.
 
 ## Report a problem
 
