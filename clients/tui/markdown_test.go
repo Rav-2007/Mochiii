@@ -65,55 +65,55 @@ func TestAnAnswersMarkdownIsDrawnNotPrinted(t *testing.T) {
 		want     string
 	}{
 		{"strong and emphasis lose their marks", "This is **important** and *subtle*, ***both***.", 80,
-			"↬ This is important and subtle, both."},
+			"✦ Mochiii\nThis is important and subtle, both."},
 		{"a heading that opens the answer sits under the label", "## Skills\ntext", 80,
-			"↬\nSkills\ntext"},
+			"✦ Mochiii\nSkills\ntext"},
 		{"a heading stands apart from what is above it", "intro\n## Skills\nmore", 80,
-			"↬ intro\n\nSkills\nmore"},
+			"✦ Mochiii\nintro\n\nSkills\nmore"},
 		{"a closing run of hashes is not part of the title", "# Title ##", 80,
-			"↬\nTitle"},
+			"✦ Mochiii\nTitle"},
 		{"every bullet character is one bullet", "Steps:\n- one\n* two\n+ three", 80,
-			"↬ Steps:\n• one\n• two\n• three"},
+			"✦ Mochiii\nSteps:\n• one\n• two\n• three"},
 		{"a number is drawn as written", "7. seventh\n8) eighth", 80,
-			"↬\n7. seventh\n8) eighth"},
+			"✦ Mochiii\n7. seventh\n8) eighth"},
 		{"a nested item keeps its indent", "- a\n  - b\n    1. c", 80,
-			"↬\n• a\n  • b\n    1. c"},
+			"✦ Mochiii\n• a\n  • b\n    1. c"},
 		{"an item that wraps hangs under its text", "- one two three four five six", 14,
-			"↬\n• one two\n  three four\n  five six"},
+			"✦ Mochiii\n• one two\n  three four\n  five six"},
 		{"code loses its backticks and nothing else", "run `go test ./...` and ``a ` b`` now", 80,
-			"↬ run go test ./... and a ` b now"},
+			"✦ Mochiii\nrun go test ./... and a ` b now"},
 		{"a link shows where it goes", "see [the docs](https://x.dev/a \"title\") here", 80,
-			"↬ see the docs (https://x.dev/a) here"},
+			"✦ Mochiii\nsee the docs (https://x.dev/a) here"},
 		{"an address that is its own text is shown once", "[https://x.dev](https://x.dev) and <https://y.dev>", 80,
-			"↬ https://x.dev and https://y.dev"},
+			"✦ Mochiii\nhttps://x.dev and https://y.dev"},
 		{"an image is its description and its address", "![a chart](img/c.png)", 80,
-			"↬ a chart (img/c.png)"},
+			"✦ Mochiii\na chart (img/c.png)"},
 		{"a rule is a line across the width", "a\n\n---\n\nb", 12,
-			"↬ a\n\n────────────\n\nb"},
+			"✦ Mochiii\na\n\n────────────\n\nb"},
 		{"a quote has a bar", "> quoted **text**\n>> deeper", 80,
-			"↬\n│ quoted text\n│ │ deeper"},
+			"✦ Mochiii\n│ quoted text\n│ │ deeper"},
 		{"a task list shows its boxes", "- [x] done\n- [ ] todo", 80,
-			"↬\n☑ done\n☐ todo"},
+			"✦ Mochiii\n☑ done\n☐ todo"},
 		{"a break and an entity", "a &amp; b<br>c &lt;d&gt;", 80,
-			"↬ a & b\nc <d>"},
+			"✦ Mochiii\na & b\nc <d>"},
 		{"struck text", "~~old~~ new", 80,
-			"↬ old new"},
+			"✦ Mochiii\nold new"},
 		{"an escaped mark is the mark", `\*not emphasis\* and \# not a heading`, 80,
-			"↬ *not emphasis* and # not a heading"},
+			"✦ Mochiii\n*not emphasis* and # not a heading"},
 		{"emphasis nests", "*a **b** c* and **d *e* f**", 80,
-			"↬ a b c and d e f"},
+			"✦ Mochiii\na b c and d e f"},
 		{"emphasis works without spaces to stand on", "这是**重点**内容", 80,
-			"↬ 这是重点内容"},
+			"✦ Mochiii\n这是重点内容"},
 		{"blank lines collapse to one, and none lead or trail", "\n\na\n\n\n\nb\n\n\n", 80,
-			"↬ a\n\nb"},
+			"✦ Mochiii\na\n\nb"},
 		{"a paragraph's own line breaks are kept", "step one\nstep two", 80,
-			"↬ step one\nstep two"},
+			"✦ Mochiii\nstep one\nstep two"},
 		{"an indented line keeps its indent, and so do its wraps", "x\n    one two three four", 14,
-			"↬ x\n    one two\n    three four"},
+			"✦ Mochiii\nx\n    one two\n    three four"},
 		{"nothing at all is still the label", "", 80,
-			"↬ "},
+			"✦ Mochiii"},
 		{"nothing but blank lines is still the label", "\n \n", 80,
-			"↬ "},
+			"✦ Mochiii"},
 	}
 	for _, c := range cases {
 		if got := renderAnswer(c.in, c.width); got != c.want {
@@ -156,9 +156,9 @@ func TestWhatIsNotMarkdownIsLeftAsWritten(t *testing.T) {
 		"=======",
 		"price: $5_000 to $10_000",
 	} {
-		want := assistantLabel + in
+		want := assistantLabel + "\n" + in
 		if in == "- " {
-			want = assistantLabel + "-" // a trailing space is not content
+			want = assistantLabel + "\n-" // a trailing space is not content
 		}
 		if got := renderAnswer(in, 200); got != want {
 			t.Errorf("changed text that is not markdown:\n   in: %q\n  got: %q", in, got)
@@ -186,35 +186,35 @@ func TestCodeAndEditBlocksAreDrawnCharacterForCharacter(t *testing.T) {
 	}
 	for _, fence := range []string{"```", "~~~", "````"} {
 		in := "before\n\n" + fence + "go\n" + strings.Join(code, "\n") + "\n" + fence + "\n\n**after**"
-		want := "↬ before\n\n" + fence + "go\n" + strings.Join(code, "\n") + "\n" + fence + "\n\nafter"
+		want := "✦ Mochiii\nbefore\n\n" + fence + "go\n" + strings.Join(code, "\n") + "\n" + fence + "\n\nafter"
 		if got := renderAnswer(in, 200); got != want {
 			t.Errorf("a %s fence was not drawn as written:\n  got: %q\n want: %q", fence, got, want)
 		}
 	}
 
 	// A tab is four spaces, as it was when Lip Gloss drew the answer.
-	if got := renderAnswer("```\nif x {\n\treturn\n}\n```", 80); got != "↬\n```\nif x {\n    return\n}\n```" {
+	if got := renderAnswer("```\nif x {\n\treturn\n}\n```", 80); got != "✦ Mochiii\n```\nif x {\n    return\n}\n```" {
 		t.Errorf("a tab inside code: %q", got)
 	}
 	// A fence still open (the answer is still arriving) is code to the end.
-	if got := renderAnswer("```\n**a**\n# b", 80); got != "↬\n```\n**a**\n# b" {
+	if got := renderAnswer("```\n**a**\n# b", 80); got != "✦ Mochiii\n```\n**a**\n# b" {
 		t.Errorf("an unclosed fence: %q", got)
 	}
 	// A fence under a list item is indented, by whatever the model chose.
-	if got := renderAnswer("1. run it:\n   ```sh\n   make **all**\n   ```", 80); got != "↬\n1. run it:\n   ```sh\n   make **all**\n   ```" {
+	if got := renderAnswer("1. run it:\n   ```sh\n   make **all**\n   ```", 80); got != "✦ Mochiii\n1. run it:\n   ```sh\n   make **all**\n   ```" {
 		t.Errorf("an indented fence: %q", got)
 	}
 	// "```x```" on one line is inline code, not a fence that never closes.
-	if got := renderAnswer("```x```\n**b**", 80); got != "↬ x\nb" {
+	if got := renderAnswer("```x```\n**b**", 80); got != "✦ Mochiii\nx\nb" {
 		t.Errorf("a one-line triple backtick: %q", got)
 	}
 
 	edit := "path: daemon/x.go\n<<<<<<< SEARCH\n# old **line**\n- item\n=======\n# new _line_\n\n| a | b |\n>>>>>>> REPLACE"
-	if got := renderAnswer("**Here**:\n\n"+edit+"\n\n**done**", 200); got != "↬ Here:\n\n"+edit+"\n\ndone" {
+	if got := renderAnswer("**Here**:\n\n"+edit+"\n\n**done**", 200); got != "✦ Mochiii\nHere:\n\n"+edit+"\n\ndone" {
 		t.Errorf("an edit block was not drawn as written:\n  got: %q", got)
 	}
 	// Still arriving: everything after the SEARCH marker is the block.
-	if got := renderAnswer("<<<<<<< SEARCH\n**a**\n=======\n**b**", 80); got != "↬\n<<<<<<< SEARCH\n**a**\n=======\n**b**" {
+	if got := renderAnswer("<<<<<<< SEARCH\n**a**\n=======\n**b**", 80); got != "✦ Mochiii\n<<<<<<< SEARCH\n**a**\n=======\n**b**" {
 		t.Errorf("an unfinished edit block: %q", got)
 	}
 }
@@ -222,7 +222,7 @@ func TestCodeAndEditBlocksAreDrawnCharacterForCharacter(t *testing.T) {
 func TestATableIsBoxedToFitTheWidth(t *testing.T) {
 	const small = "| Name | Qty | Note |\n|:--|--:|:-:|\n| apple | 3 | ok |\n| kiwi | 12 | **best** |"
 	want := strings.Join([]string{
-		"↬",
+		"✦ Mochiii",
 		"┌───────┬─────┬──────┐",
 		"│ Name  │ Qty │ Note │",
 		"├───────┼─────┼──────┤",
@@ -239,7 +239,7 @@ func TestATableIsBoxedToFitTheWidth(t *testing.T) {
 	// their width.
 	const wide = "| Key | Meaning |\n|---|---|\n| a | one two three four five six seven eight nine ten |\n| bb | x |"
 	want = strings.Join([]string{
-		"↬",
+		"✦ Mochiii",
 		"┌─────┬──────────────────────┐",
 		"│ Key │ Meaning              │",
 		"├─────┼──────────────────────┤",
@@ -257,7 +257,7 @@ func TestATableIsBoxedToFitTheWidth(t *testing.T) {
 	// A break inside a cell, a short row and a long one.
 	const ragged = "| a | b |\n|---|---|\n| one<br>two |\n| x | y | dropped |"
 	want = strings.Join([]string{
-		"↬",
+		"✦ Mochiii",
 		"┌─────┬───┐",
 		"│ a   │ b │",
 		"├─────┼───┤",
@@ -272,7 +272,7 @@ func TestATableIsBoxedToFitTheWidth(t *testing.T) {
 	}
 
 	// Too narrow to box: each row as "header: value", nothing dropped.
-	want = "↬\nName: apple\nQty: 3\nNote: ok\n\nName: kiwi\nQty: 12\nNote: best"
+	want = "✦ Mochiii\nName: apple\nQty: 3\nNote: ok\n\nName: kiwi\nQty: 12\nNote: best"
 	if got := renderAnswer(small, 14); got != want {
 		t.Errorf("a table at width 14 should be listed by row:\n got: %q\nwant: %q", got, want)
 	}
@@ -446,13 +446,15 @@ func TestEveryPrefixOfAnAnswerDraws(t *testing.T) {
 // else, and what the model marked as mattering is the blue.
 func TestAnAnswerIsDrawnInBlueAndGreyOnly(t *testing.T) {
 	palette := map[string]string{}
-	for _, c := range []lipgloss.Color{colorBlue, colorSteel, colorGray, colorDim, colorChip} {
+	for _, c := range []lipgloss.Color{colorBlue, colorSteel, colorGray, colorDim} {
 		palette[string(c)] = ""
 	}
+	const chip = "235" // the ground behind `code`: the question bar's (userBarShade)
+	palette[chip] = ""
 	colour := regexp.MustCompile(`[34]8;5;(\d+)`)
 
 	withColorProfile(t, termenv.ANSI256, func() {
-		out := renderAnswer(answerSample, 100)
+		_, out, _ := strings.Cut(renderAnswer(answerSample, 100), "\n") // under the header, in the brand's pink
 		seen := map[string]bool{}
 		for _, m := range colour.FindAllStringSubmatch(out, -1) {
 			seen[m[1]] = true
@@ -462,7 +464,7 @@ func TestAnAnswerIsDrawnInBlueAndGreyOnly(t *testing.T) {
 		}
 		// ANTI-VACUITY: the sample really exercises both blues and both greys.
 		for c := range palette {
-			if c != string(colorChip) && !seen[c] {
+			if c != chip && !seen[c] {
 				t.Errorf("colour %s is in the palette and the sample never used it; the test would not notice it changing", c)
 			}
 		}

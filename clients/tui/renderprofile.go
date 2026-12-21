@@ -96,9 +96,11 @@ import (
 //	  terminal background  Bubble Tea's init() calls lipgloss.HasDarkBackground,
 //	                       which queries the terminal (OSC 11, 5s timeout).
 //	                       Consumed only by AdaptiveColor and CompleteColor.
-//	                       We use neither, and neither does bubbles' viewport or
-//	                       textinput. Adding one would make output depend on the
-//	                       terminal's background colour;
+//	                       One style uses it, the shade behind a question
+//	                       (userbar.go), and it is settled before the first frame:
+//	                       ground.go says "dark" once it has made it so. Adding one
+//	                       to the transcript probe's turns would make its output
+//	                       depend on the terminal's background colour;
 //	                       TestTranscriptRenderIsByteIdenticalAcrossEnvironments
 //	                       is what would catch that.
 //	  FORCE_COLOR          NOT READ. It is a colorprofile/v2 convention, and

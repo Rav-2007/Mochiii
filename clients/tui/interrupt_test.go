@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"mochiii/protocol"
 )
@@ -258,12 +259,12 @@ func TestMessagesFromAStoppedTurnAreIgnored(t *testing.T) {
 // where the key has to be named.
 func TestTheFooterNamesTheStopKeyWhileATurnRuns(t *testing.T) {
 	m, _ := startedTurn(t)
-	if view := m.View(); !strings.Contains(view, "stop") {
+	if view := m.View(); !strings.Contains(ansi.Strip(view), "esc to stop · "+autoOffText) {
 		t.Errorf("no stop hint in the footer while a turn is in flight:\n%s", view)
 	}
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	m = updated.(chatModel)
-	if view := m.View(); !strings.Contains(view, helpText) {
+	if view := m.View(); !strings.Contains(ansi.Strip(view), " · /help") || strings.Contains(view, "to stop") {
 		t.Errorf("the idle footer did not come back after the turn was stopped:\n%s", view)
 	}
 }

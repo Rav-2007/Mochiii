@@ -64,11 +64,11 @@ func (m chatModel) rateWaitLeft() time.Duration {
 // rateWaitShown reports whether there is a wait to draw.
 func (m chatModel) rateWaitShown() bool { return m.rateWaitLeft() > 0 }
 
-// indicatorLine is what is drawn under the chat while a turn is working: the
-// wait, counting down, or the "thinking" it stands in for.
-func (m chatModel) indicatorLine() string {
-	if line, ok := m.foldIndicator(); ok { // a summary the question waits for (fold.go)
-		return line
+// waitText is what a turn is waiting for, if it is: a summary, or the provider,
+// counting down. The panel says it in place of its next step (agentpanel.go).
+func (m chatModel) waitText() string {
+	if text, ok := m.foldIndicator(); ok { // a summary the question waits for (fold.go)
+		return text
 	}
 	if left := m.rateWaitLeft(); left > 0 {
 		secs := int((left + time.Second - 1) / time.Second)
@@ -76,9 +76,9 @@ func (m chatModel) indicatorLine() string {
 		if m.rateWait.silent {
 			why = "the model provider is not answering"
 		}
-		return helpStyle.Render(fmt.Sprintf("⏳ %s — trying again in %ds", why, secs))
+		return fmt.Sprintf("%s — trying again in %ds", why, secs)
 	}
-	return m.thinkingLine()
+	return ""
 }
 
 // handleRateWaitTick redraws the countdown, and once more when it runs out.

@@ -214,6 +214,7 @@ func runChat(workspace string, launch launchOptions) {
 	// THE CHAT IS PRINTED INTO THE TERMINAL'S SCROLLBACK (inline.go, owner
 	// 2026-11-21), so the terminal's scrollbar, wheel and selection reach all of
 	// it. --fullscreen keeps the alternate screen, as before.
+	giveBack := darkGround() // ground.go: the terminal's own colours come back below
 	model.inline.on = !launch.fullscreen
 	helpInline = model.inline.on
 	if model.inline.on {
@@ -230,6 +231,7 @@ func runChat(workspace string, launch launchOptions) {
 	// check below -- see exitsignals_unix.go.
 	finish := installExitSignals(p.Quit)
 	_, err = p.Run()
+	giveBack() // before finish, which does not return after a SIGQUIT
 	finish()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)

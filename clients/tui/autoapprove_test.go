@@ -242,8 +242,8 @@ func finalTurnText(turns []turn) string {
 	return turns[len(turns)-1].text
 }
 
-// THE ROWS UNDER THE PROMPT (after Cline's): the model line, auto-approve,
-// then the keys -- fewer as the window gets shorter. In the bottom right corner
+// THE ROWS UNDER THE PROMPT: the model line, then auto-approve and what can be
+// typed, both starting and ending where the prompt's text does. In the bottom right corner
 // (owner, 2026-11-21) the project's folder name -- never a git branch -- and
 // under it who is running the client. Auto-approve on is said above the prompt too, in every
 // window.
@@ -257,7 +257,7 @@ func TestTheRowsUnderThePrompt(t *testing.T) {
 	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = next.(chatModel)
 	rows := bottomRows(m, 3)
-	if !strings.HasPrefix(rows[1], autoMarkOff+" auto-approve off (ctrl+space)") || !strings.HasPrefix(rows[2], helpText) {
+	if !strings.HasPrefix(rows[2], "  "+autoOffText+" · "+chatHints[1]) {
 		t.Errorf("the rows under the prompt:\n%s", strings.Join(rows, "\n"))
 	}
 	if !strings.HasSuffix(rows[1], "  english_bot") || !strings.HasSuffix(rows[2], "  "+who) || strings.Contains(rows[0], "english_bot") {
@@ -270,8 +270,8 @@ func TestTheRowsUnderThePrompt(t *testing.T) {
 		t.Errorf("the last row reaches the window's last column, which a real terminal loses: %q", rows[2])
 	}
 	for i, r := range rows[1:] {
-		if w := lipgloss.Width(r); w != m.width-rightEdgeGap {
-			t.Errorf("row %d is %d columns wide, want %d", i+1, w, m.width-rightEdgeGap)
+		if w := lipgloss.Width(r); w != m.width-promptBoxSides/2 {
+			t.Errorf("row %d is %d columns wide, want %d", i+1, w, m.width-promptBoxSides/2)
 		}
 	}
 	if got := len(strings.Split(m.View(), "\n")); got != m.height {
@@ -280,10 +280,10 @@ func TestTheRowsUnderThePrompt(t *testing.T) {
 
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyCtrlAt})
 	m = next.(chatModel)
-	if row := bottomRows(m, 2)[0]; !strings.HasPrefix(row, autoMarkOn+" auto-approve on") {
+	if row := bottomRows(m, 1)[0]; !strings.HasPrefix(row, "  "+autoMarkOn+" auto-approve on") {
 		t.Errorf("on, the row says %q", row)
 	}
-	for _, h := range []int{30, statusAutoMinHeight, statusLineMinHeight, statusLineMinHeight - 1} {
+	for _, h := range []int{30, 14, statusLineMinHeight, statusLineMinHeight - 1} {
 		next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: h})
 		v := ansi.Strip(next.(chatModel).View())
 		if !strings.Contains(v, autoMarkOn+" auto") {

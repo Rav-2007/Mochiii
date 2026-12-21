@@ -23,18 +23,39 @@ func promptBetweenRules(t *testing.T, m chatModel) []string {
 	if len(at) < 2 {
 		t.Fatalf("no prompt rules on screen:\n%s", strings.Join(lines, "\n"))
 	}
-	return lines[at[len(at)-2]+1 : at[len(at)-1]]
+	rows := lines[at[len(at)-2]+1 : at[len(at)-1]]
+	for i, r := range rows {
+		rows[i] = inBox(r)
+	}
+	return rows
 }
 
-// isPromptRule reports whether a screen line is one of the prompt's rules: all
-// rule, or rule with a count of hidden rows near its end (promptselect.go).
+// isPromptRule reports whether a screen line is one of the prompt's edges: all
+// line between two corners, or line with a count of hidden rows near its end (promptselect.go).
 func isPromptRule(line string, width int) bool {
 	l := strings.TrimSpace(line)
-	if l == strings.Repeat(promptRule, width) {
-		return true
+	if lipgloss.Width(l) != width {
+		return false
 	}
-	return lipgloss.Width(l) == width && strings.HasPrefix(l, strings.Repeat(promptRule, 4)) &&
-		strings.HasSuffix(l, " "+strings.Repeat(promptRule, 2)) && strings.Contains(l, " more row")
+	for _, c := range [][2]string{{"╭", "╮"}, {"╰", "╯"}} {
+		in, left := strings.CutPrefix(l, c[0])
+		in, right := strings.CutSuffix(in, c[1])
+		if left && right && (in == strings.Repeat(promptRule, width-2) ||
+			strings.HasPrefix(in, strings.Repeat(promptRule, 2)) && strings.HasSuffix(in, " "+strings.Repeat(promptRule, 2)) && strings.Contains(in, " more row")) {
+			return true
+		}
+	}
+	return false
+}
+
+// inBox is a row of the prompt's box as it reads inside it: without the sides
+// and the space beside them.
+func inBox(row string) string {
+	rs := []rune(strings.TrimRight(row, " "))
+	if len(rs) < 2 || string(rs[0]) != promptSide && rs[0] != ' ' {
+		return row
+	}
+	return strings.TrimRight(strings.TrimSuffix(string(rs[2:]), promptSide), " ")
 }
 
 // A LONG PROMPT GROWS DOWNWARDS (owner, 2026-11-21: "the prompt is in single

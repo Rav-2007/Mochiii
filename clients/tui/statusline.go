@@ -96,6 +96,12 @@ type chatExtras struct {
 	rewind rewindUI
 	// images are the pictures waiting for the next question (images.go).
 	images imageState
+	// home is what the first screen shows besides the prompt (home.go).
+	home homeState
+	// elapsed is how long the turn in flight has been running (working.go).
+	elapsed turnClock
+	// liveSteps are the calls the panel lists (takeLiveSteps, agentpanel.go).
+	liveSteps []activityView
 }
 
 // connInfo is what the daemon last said it is sending to.
@@ -265,6 +271,8 @@ func (m chatModel) handleSideAnswer(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleAttachedReport(msg)
 	case clipImageMsg: // a picture the clipboard held (clipimage.go)
 		return m.handleClipImage(msg)
+	case recentChatsMsg: // the saved chats the first screen lists (home.go)
+		return m.handleRecentChats(msg)
 	case mentionsNotSentMsg: // a daemon that predates @files
 		return m.handleMentionsNotSent(msg)
 	}
@@ -276,12 +284,7 @@ const (
 	// it every row is transcript: the line says what /account says, and the
 	// answer being read does not.
 	statusLineMinHeight = 8
-	// statusAutoMinHeight is the shortest terminal the auto-approve row is
-	// drawn in (2026-11-21, after Cline's). Auto-approve being on is said above
-	// the prompt as well, in every window.
-	statusAutoMinHeight = 14
-
-	statusNoProvider = "no provider connected · /connect connects one"
+	statusNoProvider    = "○ No provider · /connect"
 )
 
 var (
@@ -289,15 +292,13 @@ var (
 	statusModelStyle = lipgloss.NewStyle().Foreground(colorSteel)
 )
 
-// statusRows is how many rows go under the prompt above the keys: the model
-// line and auto-approve -- fewer, or none, in a terminal too short for them. It depends on the terminal's height ALONE, so the viewport -- sized
-// when the terminal is -- and the frame drawn afterwards always agree about how
-// many rows are there.
+// statusRows is how many rows go under the prompt above the last one: the model
+// line, or none in a terminal too short for it. It depends on the terminal's
+// height ALONE, so the viewport -- sized when the terminal is -- and the frame
+// drawn afterwards always agree about how many rows are there. Auto-approve had
+// a row of its own between the two until 2026-12-20 (actionRow).
 func (m chatModel) statusRows() int {
-	switch {
-	case m.height >= statusAutoMinHeight:
-		return 2
-	case m.height >= statusLineMinHeight:
+	if m.height >= statusLineMinHeight {
 		return 1
 	}
 	return 0
@@ -355,14 +356,11 @@ func (m chatModel) statusLine() string {
 		// IS in force, and this client cannot tell what. "No provider" would
 		// be a guess, and a wrong one.
 	case provider == "":
-		plain(statusNoProvider)
-	default:
+		parts = append(parts, m.homeConnection())
+	default: // who, then which model, as the first screen's bar has them (home.go)
+		parts = append(parts, m.homeConnection())
 		if model := sanitizeText(m.statusModel()); model != "" {
 			parts = append(parts, statusModelStyle.Render(model))
-		}
-		plain(sanitizeText(provider))
-		if label := localModeLabel(m.conn.connectedBase()); label != "" {
-			plain(label)
 		}
 	}
 	if t := m.sessionUsage; t.turns > 0 {
@@ -400,24 +398,65 @@ func statusCost(t usageTotals) string {
 	return amount
 }
 
-// withStatusLine is everything under the prompt, as many rows as the terminal
-// has room for (statusRows): the model line, auto-approve (autoapprove.go),
-// then the keys. THE BOTTOM RIGHT CORNER (owner, 2026-11-21) is the project's
-// folder name, at the right end of the row above the keys -- of the model
-// line when that row is not drawn -- and under it, at the right end of the keys,
-// who is running the client (whoami.go).
+// withStatusLine is everything under the prompt: the model line, where the window
+// is tall enough for it (statusRows), then what can be done now (actionRow). THE
+// BOTTOM RIGHT CORNER (owner, 2026-11-21) is the project's folder name, at the
+// right end of the model line, and under it who is running the client (whoami.go).
+//
+// AS ON THE FIRST SCREEN SINCE 2026-12-20 (owner, with a picture of the session: it
+// "must be formal and minimalist same as the opening of mochiii now"). The rows
+// start and end where the text in the prompt's box does, and there are two of them;
+// there were three, from edge to edge.
 func (m chatModel) withStatusLine(help string) string {
-	if w := m.welcomeWidth(); m.welcoming() && m.width > w {
-		narrow := m // the first screen: the rows end where its prompt does (welcome.go)
-		narrow.width = w
-		return narrow.withStatusLine(help)
+	bar := m.welcoming() && m.homeBarShown() // asked of the window's own width
+	if m.welcoming() {
+		m.width = m.welcomeWidth() // the first screen: the rows end where its prompt does (welcome.go)
 	}
-	keys := m.keysRow(help)
-	switch m.statusRows() {
-	case 0:
-		return keys
-	case 1:
-		return m.withRightEnd(m.statusLine(), m.repoLabel()) + "\n" + keys
+	if bar {
+		return m.homeRow(help) // the bar at the top says the rest (home.go)
 	}
-	return m.statusLine() + "\n" + m.withRightEnd(m.autoRow(), m.repoLabel()) + "\n" + keys
+	indent := ""
+	if m.promptBoxed() {
+		const in = promptBoxSides / 2
+		indent, m.width = strings.Repeat(" ", in), m.width-2*in+rightEdgeGap
+	}
+	last := indent + m.keysRow(m.actionRow(help))
+	if m.statusRows() == 0 {
+		return last
+	}
+	return indent + m.withRightEnd(m.statusLine(), m.repoLabel()) + "\n" + last
+}
+
+// chatHints are what can be typed, on the row under a chat's prompt: the first
+// that fits beside what else that row says. The copy key is the one the owner
+// could not find (keyhints.go); every key is in /help.
+var chatHints = [...]string{helpText, copyKey() + " copy · /help", "/help"}
+
+// actionRow is the last row of the screen, less the name at its end: what stops
+// the turn while one runs, whether auto-approve is on, and what can be typed. A
+// question that brought its own keys (help) has the row to itself; one whose keys
+// are in the box leaves it to auto-approve, which says why it was asked.
+func (m chatModel) actionRow(help string) string {
+	m.width = max(m.width-rightEdgeGap, 1) // where the name at the end stops, too
+	dot := statusLineStyle.Render(" · ")
+	switch help {
+	case "":
+		return m.autoRow()
+	case renderKeys(interruptHelpText):
+		return ansi.Truncate(help+dot+m.autoRow(), m.width, "…")
+	case renderKeys(helpText):
+	default:
+		return help
+	}
+	auto := m.autoRow()
+	room := m.width - lipgloss.Width(auto+dot)
+	if m.whoami != "" {
+		room -= whoamiGap + lipgloss.Width(m.whoami)
+	}
+	for _, hint := range chatHints {
+		if lipgloss.Width(hint) <= room {
+			return auto + dot + renderKeys(hint)
+		}
+	}
+	return auto
 }

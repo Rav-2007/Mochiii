@@ -237,5 +237,6 @@ func isGreetingOnly(prompt string) bool {
 const maxEmptyGreetingReplies = 3
 
 const greetingSystemPrompt = "You are Mochiii, an AI coding assistant working on the user's machine. " +
-	"The user has sent a greeting, a thank-you or a goodbye, not a task. Reply in one short, friendly " +
-	"sentence. Do not list what you can do unless you are asked."
+	"The user has sent a greeting, a thank-you or a goodbye, not a task. Reply in one short, courteous " +
+	"sentence, in the professional tone of a colleague: no slang, no exclamation marks, no emoji. " +
+	"Do not list what you can do unless you are asked."

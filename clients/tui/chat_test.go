@@ -1526,7 +1526,7 @@ func TestChat_ViewRendersAllStates(t *testing.T) {
 	m.state = stateEditReview
 	m.reviewPrepared = &editapply.PreparedEdit{Block: editapply.EditBlock{FilePath: "main.go"}}
 	m.reviewIndex, m.reviewBlocks = 0, []editapply.EditBlock{{FilePath: "main.go"}}
-	if v := m.View(); !strings.Contains(v, "edit 1/1") {
+	if v := m.View(); !strings.Contains(v, "Apply edit 1 of 1 to main.go ?") {
 		t.Fatalf("expected review View, got: %s", v)
 	}
 

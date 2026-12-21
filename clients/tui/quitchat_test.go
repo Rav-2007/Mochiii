@@ -57,7 +57,7 @@ func TestQuit_AnUnsavedChatIsAskedBeforeLeaving(t *testing.T) {
 		}
 	}
 	rows := promptAndBelow(m)
-	if !strings.HasPrefix(rows[1], quitChatQuestion) || !strings.HasPrefix(rows[0], promptRule) {
+	if !strings.HasPrefix(inBox(rows[1]), quitChatQuestion) || !isPromptRule(rows[0], m.width) {
 		t.Errorf("the question is not in the prompt's place:\n%s", strings.Join(rows, "\n"))
 	}
 	if len(m.turns) != 2 {

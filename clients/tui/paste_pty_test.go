@@ -127,7 +127,7 @@ func startTUIRecording(t *testing.T) (*screen, *os.File, <-chan string) {
 		t.Fatalf("the client never drew. Screen:\n%s", sc.text())
 	}
 	_, _ = master.Write([]byte("x\x7f")) // past a splash, if there is one
-	if !sc.waitFor(helpText, 10*time.Second) {
+	if !sc.waitFor(homeKeys, 10*time.Second) {
 		t.Fatalf("the prompt never came up. Screen:\n%s", sc.text())
 	}
 	if !strings.Contains(sc.text(), "\x1b[?2004h") {

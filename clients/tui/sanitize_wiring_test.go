@@ -155,7 +155,7 @@ func TestApprovalPanelCannotBeRepainted(t *testing.T) {
 			Iteration:     1,
 			MaxIterations: 5,
 		}
-		if v := sanEscapeViolation(renderApprovalPanel(req)); v != "" {
+		if v := sanEscapeViolation(renderApprovalPanel(req, 0)); v != "" {
 			t.Errorf("approval panel, %s: %s", tc.name, v)
 		}
 	}
@@ -197,7 +197,7 @@ func TestReviewPanelIsFilteredButTheEditIsNot(t *testing.T) {
 		MatchNote:  hostile,
 		SyntaxNote: hostile,
 	}
-	if v := sanEscapeViolation(renderReviewPanel("", 0, 1, p)); v != "" {
+	if v := sanEscapeViolation(renderReviewPanel("", 0, 1, p, 80)); v != "" {
 		t.Fatalf("review panel: %s", v)
 	}
 	if p.Block.Replace != hostile {

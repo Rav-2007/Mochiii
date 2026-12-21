@@ -132,7 +132,7 @@ func TestInlineAnAnswerIsPrintedAParagraphAtATime(t *testing.T) {
 		}
 	}
 	feed("First paragraph, which is done.\n\nSecond para")
-	if len(prints) != 1 || !strings.Contains(plain(prints[0]), "↬ First paragraph") || strings.Contains(prints[0], "Second") {
+	if len(prints) != 1 || !strings.Contains(plain(prints[0]), "✦ Mochiii\nFirst paragraph") || strings.Contains(prints[0], "Second") {
 		t.Fatalf("after one finished paragraph, printed %q", prints)
 	}
 	if v := plain(m.View()); !strings.Contains(v, "Second para") || strings.Contains(v, "First paragraph") {
@@ -197,6 +197,7 @@ func TestInlinePrintsWaitForTheOneBefore(t *testing.T) {
 // A CALL STILL RUNNING STAYS ON SCREEN; its line changes when it ends.
 func TestInlineARunningCallIsPrintedWhenItEnds(t *testing.T) {
 	m := inlineModel(t)
+	m.state, m.streamCh = stateStreaming, make(chan tea.Msg) // a call runs in a turn
 	m.appendTurn(turn{role: roleActivity, act: &activityView{state: activityRunning, verb: "Read", target: "bot.py"}})
 	m.refreshViewport()
 	m, out := ack(t, m)
@@ -204,6 +205,7 @@ func TestInlineARunningCallIsPrintedWhenItEnds(t *testing.T) {
 		t.Fatalf("a running call was printed: %q", out)
 	}
 	m.turns[0] = turn{role: roleActivity, act: &activityView{state: activityDone, verb: "Read", target: "bot.py", meta: "8 KB"}}
+	m.state, m.streamCh = stateIdle, nil // and the turn ends: the card has all its steps
 	m.refreshViewport()
 	if _, out = ack(t, m); !strings.Contains(plain(out), "bot.py · 8 KB") {
 		t.Errorf("the finished call printed %q", plain(out))
@@ -427,7 +429,7 @@ func TestInlineHelpSaysTheTerminalScrollsTheChat(t *testing.T) {
 }
 
 // THE ANSWER BEING WRITTEN COMES STRAIGHT UNDER THE PRINTED CHAT, and the
-// header after it, above the prompt box: a status line between two paragraphs
+// working panel after it, above the prompt box: a status line between two paragraphs
 // of one answer cut it in two (first live run, 2026-11-21).
 func TestInlineTheLivePartComesBeforeTheHeader(t *testing.T) {
 	m := inlineModel(t)
@@ -440,9 +442,9 @@ func TestInlineTheLivePartComesBeforeTheHeader(t *testing.T) {
 		switch {
 		case strings.Contains(l, "still being written") && live < 0:
 			live = i
-		case strings.Contains(l, brandName) && header < 0:
+		case strings.Contains(l, "Working…") && header < 0: // the panel (agentpanel.go)
 			header = i
-		case strings.HasPrefix(l, promptRule) && box < 0:
+		case isPromptRule(l, m.width) && header >= 0 && box < 0: // the prompt box, under the panel
 			box = i
 		}
 	}
@@ -538,20 +540,20 @@ func TestInlineTheFirstScreenIsTheLotusAndThePrompt(t *testing.T) {
 		return -1
 	}
 	lotus := find(strings.TrimSpace(strings.Split(lotusLogo, "\n")[0]))
-	name, title, notes, prompt := find(brandName), find(welcomeTitle), find("another install"), find(promptMark+" ")
-	if !(lotus >= 0 && lotus < name && name < title && title < notes && notes < prompt) {
-		t.Errorf("want the lotus, the name, the words, the note, the prompt; got rows %d %d %d %d %d:\n%s",
-			lotus, name, title, notes, prompt, strings.Join(lines, "\n"))
+	name, notes, prompt := find("Welcome back"), find("another install"), find(promptMark+" ")
+	if !(lotus >= 0 && lotus < name && name < notes && notes < prompt) {
+		t.Errorf("want the lotus, the greeting, the note, the prompt; got rows %d %d %d %d:\n%s",
+			lotus, name, notes, prompt, strings.Join(lines, "\n"))
 	}
 	w := m.welcomeWidth()
-	if rule := strings.Repeat(promptRule, w); prompt < 1 || strings.TrimSpace(lines[prompt-1]) != rule {
-		t.Errorf("the prompt's rules are not %d columns wide:\n%s", w, strings.Join(lines, "\n"))
+	if prompt < 1 || !isPromptRule(lines[prompt-1], w) {
+		t.Errorf("the prompt's box is not %d columns wide:\n%s", w, strings.Join(lines, "\n"))
 	}
-	if left := strings.Index(lines[prompt], promptMark); left != (m.width-w)/2 {
+	if left := strings.Index(lines[prompt], promptSide); left != (m.width-w)/2 {
 		t.Errorf("the prompt starts at column %d, not in the middle (%d)", left, (m.width-w)/2)
 	}
-	if m.input.Width != inputWidthFor(w, m.input.Prompt) {
-		t.Errorf("the input is %d wide, want the first screen's prompt's %d", m.input.Width, inputWidthFor(w, m.input.Prompt))
+	if m.input.Width != inputWidthFor(w-promptBoxSides, m.input.Prompt) {
+		t.Errorf("the input is %d wide, want the first screen's prompt's %d", m.input.Width, inputWidthFor(w-promptBoxSides, m.input.Prompt))
 	}
 
 	// Typing is typing, and still prints nothing.
@@ -568,11 +570,11 @@ func TestInlineTheFirstScreenIsTheLotusAndThePrompt(t *testing.T) {
 	if n, h := strings.Index(out, "another install"), strings.Index(out, "/account"); n < 0 || h < 0 || n > h {
 		t.Errorf("want the note printed, then /help; got:\n%s", out)
 	}
-	if v := plain(m.View()); strings.Contains(v, welcomeTitle) {
+	if v := plain(m.View()); strings.Contains(v, "Welcome back") {
 		t.Errorf("the first screen is still drawn:\n%s", v)
 	}
-	if m.input.Width != inputWidthFor(m.width, m.input.Prompt) {
-		t.Errorf("the input is %d wide after the first screen, want the window's %d", m.input.Width, inputWidthFor(m.width, m.input.Prompt))
+	if m.input.Width != inputWidthFor(m.width-promptBoxSides, m.input.Prompt) {
+		t.Errorf("the input is %d wide after the first screen, want the window's %d", m.input.Width, inputWidthFor(m.width-promptBoxSides, m.input.Prompt))
 	}
 }
 
@@ -591,12 +593,12 @@ func TestInlineTheFirstScreenOnlyWhenNothingWasSaid(t *testing.T) {
 	small := newChatModel("test-client", "/workspace", "/workspace", nil)
 	small.inline.on = true
 	openInline(&small, &strings.Builder{}, false)
-	small, _ = step(t, small, tea.WindowSizeMsg{Width: 80, Height: 14})
+	small, _ = step(t, small, tea.WindowSizeMsg{Width: 80, Height: 13})
 	v := plain(small.View())
 	if strings.Contains(v, strings.TrimSpace(strings.Split(lotusLogo, "\n")[0])) {
 		t.Errorf("the lotus was drawn in a window too small for it:\n%s", v)
 	}
-	if !strings.Contains(v, welcomeTitle) || !strings.Contains(v, promptMark+" ") || len(strings.Split(v, "\n")) > small.height {
+	if !strings.Contains(v, "Welcome back") || !strings.Contains(v, promptMark+" ") || len(strings.Split(v, "\n")) > small.height {
 		t.Errorf("the small first screen lost its words or prompt, or is too tall:\n%s", v)
 	}
 }
@@ -623,7 +625,7 @@ func TestInlineThePromptIsAtTheBottomOfTheWindow(t *testing.T) {
 	if got := m.inline.rows + len(view); got != m.height {
 		t.Errorf("printed rows %d + the program's %d = %d, want the window's %d:\n%s", m.inline.rows, len(view), got, m.height, strings.Join(view, "\n"))
 	}
-	if rows := promptAndBelow(m); rows[0] != strings.Repeat(promptRule, m.width) || !strings.HasPrefix(rows[1], promptMark+" ") {
+	if rows := promptAndBelow(m); !isPromptRule(rows[0], m.width) || !strings.HasPrefix(inBox(rows[1]), promptMark+" ") {
 		t.Errorf("the prompt is not at the bottom:\n%s", strings.Join(rows, "\n"))
 	}
 
@@ -652,33 +654,31 @@ func TestInlineRowsTaken(t *testing.T) {
 	}
 }
 
-// THE FIRST SCREEN'S BOTTOM RIGHT CORNER is the chat's: the project, and under it
-// who is running the client at the end of the keys line -- the column is made
-// wide enough for that, and no wider than the window.
-//
-// Neuter check: welcomeWidth ignoring the name drops it from the keys line.
+// THE FIRST SCREEN SAYS WHERE AND WHO ONCE: the project in the bar, the user in
+// the greeting. In a window too short for the bar, the bottom right corner is the
+// chat's, in the same column -- which is never wider than the window.
 func TestInlineTheFirstScreenKeepsTheBottomRightCorner(t *testing.T) {
 	const who = "ravi-kiran@SCARX"
 	m := newChatModel("test-client", "/p/Neww", "/p/Neww", nil)
 	m.inline.on, m.whoami = true, who
 	openInline(&m, &strings.Builder{}, false)
 	m, _ = step(t, m, tea.WindowSizeMsg{Width: 140, Height: 40})
-	lines := strings.Split(plain(m.View()), "\n")
-	keys, auto := "", ""
-	for i, l := range lines {
-		if strings.Contains(l, helpText) {
-			keys, auto = strings.TrimRight(l, " "), strings.TrimRight(lines[i-1], " ")
-		}
+	if v := plain(m.View()); strings.Count(v, "Neww") != 1 || strings.Count(v, "ravi-kiran") != 1 {
+		t.Errorf("the project or the user is not said once:\n%s", v)
 	}
-	if !strings.HasSuffix(keys, "  "+who) || !strings.HasSuffix(auto, "  Neww") {
-		t.Errorf("the first screen's corner:\n%s\n%s", auto, keys)
-	}
-	if w := m.welcomeWidth(); w != len([]rune(helpText))+whoamiGap+len(who)+rightEdgeGap {
+	if w := m.welcomeWidth(); w != welcomeMaxWidth {
 		t.Errorf("the column is %d wide", w)
 	}
 	m, _ = step(t, m, tea.WindowSizeMsg{Width: 60, Height: 40})
 	if m.welcomeWidth() != 60 {
 		t.Errorf("in a 60-column window the column is %d wide", m.welcomeWidth())
+	}
+
+	m, _ = step(t, m, tea.WindowSizeMsg{Width: 140, Height: homeBarMinHeight - 1})
+	lines := strings.Split(plain(m.View()), "\n")
+	keys, auto := strings.TrimRight(lines[len(lines)-1], " "), strings.TrimRight(lines[len(lines)-2], " ")
+	if !strings.Contains(keys, autoOffText+" · "+chatHints[1]) || !strings.HasSuffix(keys, "  "+who) || !strings.HasSuffix(auto, "  Neww") {
+		t.Errorf("the short first screen's corner:\n%s\n%s", auto, keys)
 	}
 }
 

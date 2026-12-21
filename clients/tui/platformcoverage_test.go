@@ -42,6 +42,7 @@ var linuxOnlySuites = map[string]string{
 	"ptysmoke_test.go":          "the real binary in a real terminal on a real socket",
 	"exitsignals_pty_test.go":   "terminal restored on every exit path, and the SIGHUP gap (R1.1)",
 	"brokenpipe_pty_test.go":    "an early reader closing the pipe under it",
+	"ground_pty_test.go":        "the terminal's own colours given back on every way out, and left alone when they must be",
 	"sanitize_pty_test.go":      "escape filtering measured at an actual terminal",
 	"renderprofile_pty_test.go": "the 14-environment x 4-profile determinism matrix (2.4)",
 	"paste_pty_test.go":         "a bracketed paste written as a terminal writes it: one question, cut with a notice",

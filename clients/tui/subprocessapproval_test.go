@@ -29,7 +29,7 @@ func TestSubprocessApprovalSaysWhatItStarts(t *testing.T) {
 		MaxIterations:      8,
 	}
 
-	panel := renderApprovalPanel(req)
+	panel := renderApprovalPanel(req, 0)
 
 	if !strings.Contains(panel, "STARTS ANOTHER PROGRAM") {
 		t.Fatalf("the panel does not say a program is started:\n%s", panel)
@@ -57,21 +57,21 @@ func TestSubprocessBranchDoesNotShadowTheOthers(t *testing.T) {
 	network := protocol.ToolApprovalRequest{
 		Tool: "web_search", Lane: protocol.LaneFirstParty, ReachesNetwork: true,
 	}
-	if p := renderApprovalPanel(network); !strings.Contains(p, "LEAVES YOUR MACHINE") {
+	if p := renderApprovalPanel(network, 0); !strings.Contains(p, "LEAVES YOUR MACHINE") {
 		t.Errorf("a network call lost its warning:\n%s", p)
 	}
 
 	confined := protocol.ToolApprovalRequest{
 		Tool: "read_file", Lane: protocol.LaneFirstParty, Confined: true,
 	}
-	if p := renderApprovalPanel(confined); strings.Contains(p, "NOT SANDBOXED") || strings.Contains(p, "STARTS") {
+	if p := renderApprovalPanel(confined, 0); strings.Contains(p, "NOT SANDBOXED") || strings.Contains(p, "STARTS") {
 		t.Errorf("a confined call picked up another branch's warning:\n%s", p)
 	}
 
 	laneB := protocol.ToolApprovalRequest{
 		Tool: "whatever", Server: "some-server", Lane: protocol.LaneThirdParty,
 	}
-	if p := renderApprovalPanel(laneB); !strings.Contains(p, "NOT SANDBOXED") {
+	if p := renderApprovalPanel(laneB, 0); !strings.Contains(p, "NOT SANDBOXED") {
 		t.Errorf("a third-party call lost its warning:\n%s", p)
 	}
 }
@@ -85,7 +85,7 @@ func TestTheLaunchPromptNamesTheProgramItStarts(t *testing.T) {
 	panel := renderApprovalPanel(protocol.ToolApprovalRequest{
 		Tool: "query_compiler_definition", Lane: protocol.LaneFirstParty,
 		LaunchesSubprocess: true, Program: "gopls", Iteration: 1, MaxIterations: 8,
-	})
+	}, 0)
 	if !strings.Contains(panel, "STARTS gopls") {
 		t.Errorf("the launch prompt does not say it starts gopls by name:\n%s", panel)
 	}
@@ -105,7 +105,7 @@ func TestARunningServerPromptSaysNothingNewStarts(t *testing.T) {
 	panel := renderApprovalPanel(protocol.ToolApprovalRequest{
 		Tool: "query_compiler_definition", Lane: protocol.LaneFirstParty, Confined: false,
 		LaunchesSubprocess: false, Program: "gopls", Iteration: 2, MaxIterations: 8,
-	})
+	}, 0)
 	if !strings.Contains(panel, "ASKS gopls, WHICH IS ALREADY RUNNING") {
 		t.Fatalf("the prompt for a running server does not say so:\n%s", panel)
 	}
@@ -131,7 +131,7 @@ func TestTheProgramNameCannotRepaintTheConsentScreen(t *testing.T) {
 		panel := renderApprovalPanel(protocol.ToolApprovalRequest{
 			Tool: "query_compiler_definition", Lane: protocol.LaneFirstParty,
 			LaunchesSubprocess: launches, Program: "gopls\x1b[2J\x1b[H", Iteration: 1, MaxIterations: 8,
-		})
+		}, 0)
 		if strings.Contains(panel, "\x1b[2J") || strings.Contains(panel, "\x1b[H") {
 			t.Errorf("launches=%t: a control sequence in Program reached the consent screen", launches)
 		}

@@ -105,7 +105,7 @@ func TestCopyPrintsTheWholeChatOnTheNormalScreenUncut(t *testing.T) {
 	if exit < 0 || print < 0 || exit > print {
 		t.Fatalf("want the alternate screen left, then the chat printed; got %v", msgNames(msgs))
 	}
-	for _, want := range []string{promptMark + " Did you understand", "point 01 of the answer", "point 60 of the answer"} {
+	for _, want := range []string{"  Did you understand", "point 01 of the answer", "point 60 of the answer"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the printed chat is missing %q: a selection still cannot reach it", want)
 		}

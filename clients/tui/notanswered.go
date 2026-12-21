@@ -1,11 +1,5 @@
 package tui
 
-import (
-	"strings"
-
-	"github.com/charmbracelet/lipgloss"
-)
-
 // A PROMPT THE PROVIDER DID NOT ANSWER IS NOT A SEVERED LINK (2026-12-11).
 //
 // A user on Gemini's free tier reported "linking failed" and replaced a key
@@ -30,8 +24,7 @@ const (
 	roleDaemonRefused
 )
 
-// notAnsweredLabel is as wide as severedLabel, so the rail is the same length.
-const notAnsweredLabel = "▚▚ NOT ANSWERED "
+const notAnsweredLabel = "▲ NOT ANSWERED"
 
 // providerClasses are the daemon's classes (protocol's ErrorClass) for a
 // failure of the model provider.
@@ -41,8 +34,8 @@ var providerClasses = map[string]bool{
 }
 
 const (
-	providerRefusedNote = "↳ the model provider did not answer this prompt; Mochiii's own connection is fine"
-	daemonRefusedNote   = "↳ Mochiii did not send this prompt on; its connection is fine"
+	providerRefusedNote = "the model provider did not answer this prompt; Mochiii's own connection is fine"
+	daemonRefusedNote   = "Mochiii did not send this prompt on; its connection is fine"
 )
 
 // unansweredRole is the role of a prompt the daemon received and did not
@@ -67,16 +60,5 @@ func renderUnanswered(t turn, width int) string {
 	case roleDaemonRefused:
 		note = daemonRefusedNote
 	}
-	var b strings.Builder
-	if remaining := width - lipgloss.Width(notAnsweredLabel); remaining > 8 {
-		dense, sparse := severedRail(remaining)
-		b.WriteString(severedStyle.Render(notAnsweredLabel))
-		b.WriteString(errorStyle.Render(dense))
-		b.WriteString(helpStyle.Render(sparse))
-	} else {
-		b.WriteString(severedStyle.Render(strings.TrimRight(notAnsweredLabel, " ")))
-	}
-	b.WriteString("\n" + errorStyle.Render("  "+t.text))
-	b.WriteString("\n" + helpStyle.Render("  "+note))
-	return b.String()
+	return renderFailure(notAnsweredLabel, t.text, note, width)
 }

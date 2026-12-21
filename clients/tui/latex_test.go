@@ -115,12 +115,12 @@ func TestADollarThatIsNotMathsIsLeftAsWritten(t *testing.T) {
 		"$ npm install",
 		`an escaped \$x\$ stays`,
 	} {
-		want := assistantLabel + in
+		want := assistantLabel + "\n" + in
 		if in == `an escaped \$x\$ stays` {
-			want = assistantLabel + "an escaped $x$ stays"
+			want = assistantLabel + "\nan escaped $x$ stays"
 		}
 		if strings.HasPrefix(in, "run `") {
-			want = assistantLabel + "run echo $x_1$ and $$a_b$$"
+			want = assistantLabel + "\nrun echo $x_1$ and $$a_b$$"
 		}
 		if got := renderAnswer(in, 200); got != want {
 			t.Errorf("changed a dollar that is not maths:\n   in: %q\n  got: %q\n want: %q", in, got, want)
@@ -128,7 +128,7 @@ func TestADollarThatIsNotMathsIsLeftAsWritten(t *testing.T) {
 	}
 
 	fence := "```sh\necho $HOME\n$$\n\\frac{a}{b}\n$$\n```"
-	if got, want := renderAnswer(fence, 80), strings.TrimSpace(assistantLabel)+"\n"+fence; got != want {
+	if got, want := renderAnswer(fence, 80), assistantLabel+"\n"+fence; got != want {
 		t.Errorf("a formula was looked for inside a code block:\n%s", got)
 	}
 }
@@ -167,7 +167,7 @@ func TestASubscriptIsNotEmphasis(t *testing.T) {
 		if italic := regexp.MustCompile(`\x1b\[(3|[0-9;]*;3)(;[0-9;]*)?m`); italic.MatchString(out) {
 			t.Errorf("part of a formula is in italics: %q", out)
 		}
-		if got, want := ansi.Strip(out), assistantLabel+"Pairwise: Fᵢⱼ = -Fⱼᵢ for all i,j."; got != want {
+		if got, want := ansi.Strip(out), assistantLabel+"\nPairwise: Fᵢⱼ = -Fⱼᵢ for all i,j."; got != want {
 			t.Errorf("got %q\nwant %q", got, want)
 		}
 		// The vector in bold steel, its subscript and the rest in steel.

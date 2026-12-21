@@ -135,7 +135,7 @@ func TestOnlyALiteralYesApprovesAToolCall(t *testing.T) {
 // would be the single most damaging sentence here.
 func TestTheApprovalPanelIsCompleteAndHonestAboutTheLane(t *testing.T) {
 	req := laneBRequest()
-	panel := renderApprovalPanel(req)
+	panel := renderApprovalPanel(req, 0)
 
 	if !strings.Contains(panel, req.Arguments) {
 		t.Errorf("the panel does not show the arguments that will run:\n%s", panel)
@@ -151,7 +151,7 @@ func TestTheApprovalPanelIsCompleteAndHonestAboutTheLane(t *testing.T) {
 	// an alarm on nothing.
 	confined := req
 	confined.Lane, confined.Confined, confined.Server = protocol.LaneFirstParty, true, "builtin"
-	if got := renderApprovalPanel(confined); strings.Contains(got, "NOT SANDBOXED") {
+	if got := renderApprovalPanel(confined, 0); strings.Contains(got, "NOT SANDBOXED") {
 		t.Errorf("a confined built-in was labelled unsandboxed:\n%s", got)
 	}
 }
@@ -419,10 +419,10 @@ func TestTokensAfterAToolNoticeStayInTheAssistantTurn(t *testing.T) {
 // approve that?" is a question worth being able to answer by scrolling up.
 func TestTheDecisionIsRecordedInTheTranscript(t *testing.T) {
 	for decision, want := range map[string]string{
-		protocol.ApprovalApprove:        "approved",
+		protocol.ApprovalApprove:        "Approved",
 		protocol.ApprovalApproveForTurn: "rest of this task",
-		protocol.ApprovalDeny:           "denied",
-		protocol.ApprovalCancelTurn:     "stopped",
+		protocol.ApprovalDeny:           "Denied",
+		protocol.ApprovalCancelTurn:     "Stopped",
 	} {
 		m, _ := pendingApprovalModel(t, laneBRequest())
 		next, _ := m.answerApproval(decision)
@@ -443,7 +443,7 @@ func TestApprovalPanelNamesAnOutsideRead(t *testing.T) {
 	out := ansi.Strip(renderApprovalPanel(protocol.ToolApprovalRequest{
 		Server: "builtin", Tool: "list_directory", Arguments: `{"path":"~/Desktop"}`,
 		OutsidePath: "/home/u/Desktop", ReadOnlyHint: true,
-	}))
+	}, 0))
 	if !strings.Contains(out, "Read outside this project: /home/u/Desktop") {
 		t.Errorf("panel does not name the outside path:\n%s", out)
 	}
@@ -462,9 +462,9 @@ func TestACommandPromptIsOneLine(t *testing.T) {
 		Server: "builtin", Tool: "sandbox_exec", Arguments: `{"command": "mkdir -p Go_chii"}`,
 		Lane: protocol.LaneFirstParty, Confined: true,
 		Detail: "Run a build or test command (go, npm, make, cargo) in the workspace root, with a 30s timeout.",
-	}))
-	if panel != "Run command: mkdir -p Go_chii ?" {
-		t.Errorf("panel = %q, want the one question line", panel)
+	}, 0))
+	if panel != approvalTitle+"\nRun command: mkdir -p Go_chii ?" {
+		t.Errorf("panel = %q, want the title and the one question line", panel)
 	}
 }
 
@@ -474,7 +474,7 @@ func TestTheShortFormNeverHidesAnArgument(t *testing.T) {
 	panel := ansi.Strip(renderApprovalPanel(protocol.ToolApprovalRequest{
 		Server: "builtin", Tool: "sandbox_exec", Confined: true,
 		Arguments: `{"command":"ls","env":{"LD_PRELOAD":"/tmp/x.so"}}`,
-	}))
+	}, 0))
 	if !strings.Contains(panel, "LD_PRELOAD") {
 		t.Errorf("an extra argument was hidden behind the short form: %q", panel)
 	}

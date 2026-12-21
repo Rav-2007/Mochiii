@@ -230,7 +230,7 @@ func TestTheLostAnswerHeadlineIsInTheErrorColour(t *testing.T) {
 	withColorProfile(t, termenv.ANSI256, func() {
 		head := "✗ approval expired — the edit was not made (builtin__propose_edit did not run)"
 		got := renderTranscript([]turn{{role: roleApprovalLost, text: head + "\nwhy"}}, 120)
-		if want := errorStyle.Render(head); !strings.Contains(got, want) {
+		if want := severedStyle.Render(head); !strings.Contains(got, want) {
 			t.Errorf("the headline is not drawn in the error colour:\n got %q\nwant it to contain %q", got, want)
 		}
 		if faint := helpStyle.Render(head); strings.Contains(got, faint) {

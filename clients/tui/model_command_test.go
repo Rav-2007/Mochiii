@@ -243,13 +243,13 @@ func TestToolActivityLine_RendersEveryPhase(t *testing.T) {
 
 	running := base
 	running.Phase = protocol.ToolPhaseRunning
-	if got := toolActivityLine(running); got != "○ Read   notes/todo.txt …" {
+	if got := toolActivityLine(running); got != "● Read   notes/todo.txt …" {
 		t.Errorf("running = %q", got)
 	}
 
 	ok := base
 	ok.Phase, ok.ResultBytes, ok.DurationMS = protocol.ToolPhaseSucceeded, 1234, 56
-	if got := toolActivityLine(ok); got != "● Read   notes/todo.txt · 1 KB" {
+	if got := toolActivityLine(ok); got != "✓ Read   notes/todo.txt · 1 KB" {
 		t.Errorf("succeeded = %q, want the verb, the target and the bytes to the model", got)
 	}
 	ok.DurationMS = 2500

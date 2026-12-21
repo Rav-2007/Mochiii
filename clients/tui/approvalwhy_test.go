@@ -30,7 +30,7 @@ func TestAWebPromptCarriesNoEgressLine(t *testing.T) {
 		webRequest("web_fetch", `{"url":"`+url+`"}`),
 		webRequest("web_search", `{"query":"what is PLANTED-NOTE-777"}`),
 	} {
-		panel := renderApprovalPanel(req)
+		panel := renderApprovalPanel(req, 0)
 		if !strings.Contains(panel, "LEAVES YOUR MACHINE") {
 			t.Errorf("an asked-about web call no longer says it leaves the machine:\n%s", panel)
 		}
@@ -56,7 +56,7 @@ func TestTheApprovalPanelSaysWhenACommandRunsInTheRealProject(t *testing.T) {
 		CallID: "c1", Server: "builtin", Tool: "sandbox_exec", Arguments: `{"command":"go test ./..."}`,
 		Lane: protocol.LaneFirstParty, Confined: true, InPlace: true, Iteration: 1, MaxIterations: 8,
 	}
-	panel := renderApprovalPanel(req)
+	panel := renderApprovalPanel(req, 0)
 	for _, want := range []string{"Run command: go test ./...", "RUNS IN YOUR REAL PROJECT", ".git/hooks"} {
 		if !strings.Contains(panel, want) {
 			t.Errorf("the panel for a command with no working copy does not say %q:\n%s", want, panel)
@@ -64,7 +64,7 @@ func TestTheApprovalPanelSaysWhenACommandRunsInTheRealProject(t *testing.T) {
 	}
 	// In a working copy the prompt is the one line it was.
 	req.InPlace = false
-	if panel = renderApprovalPanel(req); strings.Contains(panel, "REAL PROJECT") || strings.Contains(panel, "\n") {
+	if panel = renderApprovalPanel(req, 0); strings.Contains(panel, "REAL PROJECT") || strings.Count(panel, "\n") != 1 {
 		t.Errorf("a command in a working copy gained a warning:\n%s", panel)
 	}
 }

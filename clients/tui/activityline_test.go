@@ -30,12 +30,12 @@ func TestARunOfToolCallsIsStackedAndSaysWhatItDid(t *testing.T) {
 	m.noteToolActivity(call("c3", "sandbox_exec", "go test ./...", protocol.ToolPhaseRunning, 0))
 	m.appendTurn(turn{role: roleAssistant, text: "done"})
 
-	got := ansi.Strip(renderTranscript(m.turns, 80))
-	want := "● Read   clients/tui/chat.go · 17 KB\n" +
-		"● List   clients/tui · 2 KB\n" +
-		"○ Run    go test ./... …"
+	got := ansi.Strip(renderTranscript(m.turns, 80)) // the turns as they are, not as a card (agentpanel.go)
+	want := "✓ Read   clients/tui/chat.go · 17 KB\n" +
+		"✓ List   clients/tui · 2 KB\n" +
+		"● Run    go test ./... …"
 	// The question is a bar the width of the window (userbar.go), then a blank line.
-	bar := promptMark + " show me" + strings.Repeat(" ", 80-len("show me")-2)
+	bar := "  show me" + strings.Repeat(" ", 80-len("show me")-2)
 	if !strings.Contains(got, bar+"\n\n"+want+"\n\n") {
 		t.Errorf("the run of calls is not three stacked lines between blank lines:\n%s", got)
 	}
@@ -44,7 +44,7 @@ func TestARunOfToolCallsIsStackedAndSaysWhatItDid(t *testing.T) {
 	}
 }
 
-// The thing acted on is picked out in its own colour, the verb is bold, and
+// The thing acted on is picked out in its own colour, the verb is plain, and
 // the colours change nothing about the text.
 func TestTheTargetIsPickedOut(t *testing.T) {
 	withColorProfile(t, termenv.ANSI256, func() {
@@ -54,7 +54,7 @@ func TestTheTargetIsPickedOut(t *testing.T) {
 			t.Errorf("the target is not drawn in the target colour: %q", line)
 		}
 		if !strings.Contains(line, activityVerbStyle.Render("Read  ")) {
-			t.Errorf("the verb is not drawn bold: %q", line)
+			t.Errorf("the verb is not drawn in its own style: %q", line)
 		}
 		if ansi.Strip(line) != v.plain() {
 			t.Errorf("drawn as %q, want the plain line %q", ansi.Strip(line), v.plain())
@@ -140,7 +140,7 @@ const missingFileReason = "cannot read missing.txt: no such file. No file named 
 func TestAFailedCallKeepsItsTargetOnOneRow(t *testing.T) {
 	failed := call("c1", "read_file", "missing.txt", protocol.ToolPhaseFailed, 0)
 	failed.Detail = missingFileReason
-	if got := toolActivityLine(failed); got != "● Read   missing.txt · failed: no such file" {
+	if got := toolActivityLine(failed); got != "✗ Read   missing.txt · failed: no such file" {
 		t.Errorf("a missing file reads %q", got)
 	}
 
@@ -204,10 +204,10 @@ func TestEveryKindOfCallReadsRight(t *testing.T) {
 		a    protocol.ToolActivity
 		want string
 	}{
-		{protocol.ToolActivity{Server: "notes", Tool: "search", Phase: protocol.ToolPhaseSucceeded, ResultBytes: 10}, "● notes__search · 10 bytes"},
-		{call("", "read_file", "a.go", protocol.ToolPhaseFailed, 0), "● Read   a.go · failed"},
+		{protocol.ToolActivity{Server: "notes", Tool: "search", Phase: protocol.ToolPhaseSucceeded, ResultBytes: 10}, "✓ notes__search · 10 bytes"},
+		{call("", "read_file", "a.go", protocol.ToolPhaseFailed, 0), "✗ Read   a.go · failed"},
 		{protocol.ToolActivity{Server: "builtin", Tool: "read_file", Target: "/etc/shadow", Phase: protocol.ToolPhaseDenied, Detail: "refused"}, "✗ Read   /etc/shadow · not run: refused"},
-		{call("", "repo_map", "", protocol.ToolPhaseSucceeded, 900), "● Repo map · 900 bytes"},
+		{call("", "repo_map", "", protocol.ToolPhaseSucceeded, 900), "✓ Repo map · 900 bytes"},
 	} {
 		if got := toolActivityLine(tc.a); got != tc.want {
 			t.Errorf("%s %s: %q, want %q", tc.a.Tool, tc.a.Phase, got, tc.want)
@@ -220,10 +220,10 @@ func TestEveryKindOfCallReadsRight(t *testing.T) {
 func TestAWriteReadsAsAWrite(t *testing.T) {
 	create := call("c1", "propose_edit", "login.html", protocol.ToolPhaseSucceeded, 120)
 	create.Creates = true
-	if got := toolActivityLine(create); got != "● Write  login.html · 120 bytes" {
+	if got := toolActivityLine(create); got != "✓ Write  login.html · 120 bytes" {
 		t.Errorf("a new file reads %q", got)
 	}
-	if got := toolActivityLine(call("c2", "propose_edit", "login.html", protocol.ToolPhaseSucceeded, 80)); got != "● Edit   login.html · 80 bytes" {
+	if got := toolActivityLine(call("c2", "propose_edit", "login.html", protocol.ToolPhaseSucceeded, 80)); got != "✓ Edit   login.html · 80 bytes" {
 		t.Errorf("an edit reads %q", got)
 	}
 }
@@ -252,7 +252,7 @@ func TestAPipelineStepStaysItsOwnLine(t *testing.T) {
 	if m.turns[len(m.turns)-2].role != roleSystem {
 		t.Errorf("a step was recorded as %v, want roleSystem", m.turns[len(m.turns)-2].role)
 	}
-	if got := ansi.Strip(renderTranscript(m.turns[len(m.turns)-2:], 80)); !strings.Contains(got, "Researcher\n\n● Read") {
+	if got := ansi.Strip(renderTranscript(m.turns[len(m.turns)-2:], 80)); !strings.Contains(got, "Researcher\n\n✓ Read") {
 		t.Errorf("a step and the call after it are not a blank line apart:\n%s", got)
 	}
 }
@@ -262,7 +262,7 @@ func TestAPipelineStepStaysItsOwnLine(t *testing.T) {
 // runplace.go), not a tool to be named by its internal name.
 func TestARunCommandReadsAsARun(t *testing.T) {
 	v, _ := activityFor(call("c1", "run_command", "cd build && ctest", protocol.ToolPhaseSucceeded, 130))
-	if got := v.plain(); !strings.HasPrefix(got, "● Run    cd build && ctest") {
+	if got := v.plain(); !strings.HasPrefix(got, "✓ Run    cd build && ctest") {
 		t.Errorf("run_command is drawn as %q", got)
 	}
 }

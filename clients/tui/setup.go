@@ -242,6 +242,7 @@ func (m chatModel) withFirstRunSetup() chatModel {
 		picker: m.providerPicker(),
 	}
 	m.state = stateSetup
+	m.home.firstTime = true // nothing to welcome anybody back to (home.go)
 	return m
 }
 

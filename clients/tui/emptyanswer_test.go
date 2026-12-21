@@ -18,7 +18,7 @@ func TestAnAnswerThatNeverCameLeavesNoThinkingBehind(t *testing.T) {
 	m := newTestModel()
 	m = typeText(m, "what does this project do")
 	m, _ = pressEnter(m)
-	if !strings.Contains(m.View(), "thinking… (esc to stop)") {
+	if !strings.Contains(m.View(), "Thinking…") {
 		t.Fatal("precondition: a turn in flight shows the thinking line")
 	}
 	const said = "the model sent back an empty answer. Ask again, or pick another model with /model."

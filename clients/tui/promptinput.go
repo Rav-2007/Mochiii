@@ -52,7 +52,7 @@ func (m chatModel) inputLayout() (rows [][2]int, cursorRow int) {
 		return oneInputRow, 0
 	}
 	rs := []rune(m.input.Value())
-	cols := m.promptWidth() - runewidth.StringWidth(m.input.Prompt)
+	cols := m.promptCols() - runewidth.StringWidth(m.input.Prompt)
 	if cols < 4 {
 		return [][2]int{{0, len(rs)}}, 0
 	}
@@ -117,6 +117,9 @@ func (m chatModel) inputRows() int {
 // fits, else its wrapped rows -- the prompt's mark on the first, two spaces in
 // front of the rest, the cursor where it is.
 func (m chatModel) inputView() string {
+	if m.promptQuiet() {
+		m.input.PromptStyle = promptQuietStyle // promptbox.go: whose turn it is
+	}
 	rows, cur := m.inputLayout()
 	rs := []rune(m.input.Value())
 	selStart, selEnd, sel := m.selRange()

@@ -143,7 +143,7 @@ func TestHostileAnswerNeverReachesARealTerminal(t *testing.T) {
 		t.Fatalf("the client never drew. Screen:\n%q", sc.text())
 	}
 	_, _ = master.Write([]byte("x\x7f"))
-	if !sc.waitFor(helpText, 15*time.Second) {
+	if !sc.waitFor(homeKeys, 15*time.Second) {
 		t.Fatalf("never reached idle. Screen:\n%q", sc.text())
 	}
 	_, _ = master.Write([]byte("say something"))

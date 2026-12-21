@@ -8,6 +8,9 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// lotusMark is the middle of the lotus, to tell a screen that has it.
+var lotusMark = strings.TrimSpace(strings.Split(lotusLogo, "\n")[2])
+
 // mirrorChar returns c's left-right mirror image for the glyph set used in
 // lotusLogo (diagonal/bracket characters swap sides; everything else,
 // including ':' and '.', is visually the same either way).
@@ -25,9 +28,8 @@ func mirrorChar(c rune) rune {
 		return ')'
 	case ')':
 		return '('
-	default:
-		return c
 	}
+	return c
 }
 
 // isHorizontallySymmetric checks the palindrome-under-mirroring property
@@ -62,6 +64,20 @@ func TestLotusLogo_RowsAreSymmetric(t *testing.T) {
 		if !isHorizontallySymmetric(line) {
 			t.Errorf("lotusLogo line %d is not left-right symmetric: %q", i+1, line)
 		}
+	}
+}
+
+// THE PETALS ARE SOLID IN ANY FONT: every mark fills its cell to the edges. The
+// braille dots this was drawn in for a day came out in bands in the owner's
+// font ("it doesn't look even", 2026-12-20).
+func TestLotusLogo_IsDrawnInWholeBlocks(t *testing.T) {
+	if rest := strings.Trim(strings.Map(func(r rune) rune {
+		if strings.ContainsRune("▀▄█ \n", r) {
+			return -1
+		}
+		return r
+	}, lotusLogo), ""); rest != "" {
+		t.Errorf("lotusLogo has marks whose shape is the font's to decide: %q", rest)
 	}
 }
 

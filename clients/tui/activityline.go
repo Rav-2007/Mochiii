@@ -26,6 +26,14 @@ import (
 //	● List   clients/tui · 2 KB
 //	○ Run    go test ./... …
 //
+// A STEP THAT IS DONE HAS A TICK SINCE 2026-12-20 (owner, with a picture of the
+// session, its steps ticked off and the one being done in blue): ✓ in the brand's
+// pink, ● in blue while it runs, ✗ in red when it failed or was not run. Until
+// then ● done and ○ running, which had to be learnt.
+//
+//	✓ Read   clients/tui/chat.go · 17 KB
+//	● Run    go test ./... …
+//
 // The size stays, small, at the end: it is what went back to the model after
 // scrubbing and truncation -- in agent mode the quantity that leaves the
 // machine, which a privacy-positioned product lets the user watch. The time
@@ -108,6 +116,28 @@ func activityTurn(a protocol.ToolActivity, line string) turn {
 	return turn{role: roleSystem, text: line}
 }
 
+// approvalTurn is the line that records what the person answered
+// (approvalOutcomeLine), as a step among the calls it was asked about: it used to
+// stand between them with a blank line on each side. Red, like a call that did not
+// happen, when the answer was no.
+func approvalTurn(line string) turn {
+	mark, said, _ := strings.Cut(oneCleanLine(line), " ")
+	verb, about, _ := strings.Cut(said, " ")
+	v := activityView{state: activityDone, verb: capitalised(verb), target: about}
+	if mark == "✗" {
+		v.state = activityRefused
+	}
+	return turn{role: roleActivity, text: line, act: &v}
+}
+
+// capitalised is an ASCII word with its first letter in upper case.
+func capitalised(word string) string {
+	if word == "" {
+		return ""
+	}
+	return strings.ToUpper(word[:1]) + word[1:]
+}
+
 // activity is the turn's call parts, or the zero view for any other turn.
 func (t turn) activity() activityView {
 	if t.act == nil {
@@ -148,11 +178,11 @@ const verbColumn = 6
 func (v activityView) glyph() string {
 	switch v.state {
 	case activityRunning:
-		return "○"
-	case activityRefused:
+		return "●"
+	case activityFailed, activityRefused:
 		return "✗"
 	}
-	return "●"
+	return "✓"
 }
 
 // verbCell is the verb, padded to verbColumn when a target follows it.
@@ -185,10 +215,10 @@ func (v activityView) plain() string {
 }
 
 var (
-	activityDoneStyle   = lipgloss.NewStyle().Foreground(colorTeal)
+	activityDoneStyle   = lipgloss.NewStyle().Foreground(colorPink)
 	activityFailStyle   = lipgloss.NewStyle().Foreground(colorRed)
 	activityDimStyle    = lipgloss.NewStyle().Foreground(colorDim)
-	activityVerbStyle   = lipgloss.NewStyle().Foreground(colorGray).Bold(true)
+	activityVerbStyle   = lipgloss.NewStyle().Foreground(colorGray)
 	activityTargetStyle = lipgloss.NewStyle().Foreground(colorBlue)
 )
 
@@ -204,7 +234,7 @@ func renderActivity(v activityView, width int) string {
 	glyphStyle, targetStyle, metaStyle := activityDoneStyle, activityTargetStyle, activityDimStyle
 	switch v.state {
 	case activityRunning:
-		glyphStyle = activityDimStyle
+		glyphStyle = activityTargetStyle
 	case activityFailed, activityRefused:
 		glyphStyle, targetStyle, metaStyle = activityFailStyle, activityFailStyle, activityFailStyle
 	}
@@ -259,7 +289,10 @@ func renderSystemTurn(t turn, width int) string {
 		return renderActivity(*t.act, width)
 	}
 	if t.role == roleApprovalLost {
-		return renderApprovalLost(t.text) // approvallost.go
+		return renderApprovalLost(t.text, width) // approvallost.go
+	}
+	if strings.HasPrefix(t.text, noteOpening) {
+		return renderNote(t.text, width) // replyink.go
 	}
 	return inkReply(t.text, helpStyle) // replyink.go
 }

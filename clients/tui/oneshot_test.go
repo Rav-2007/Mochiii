@@ -179,7 +179,7 @@ func TestOneShotActivityLine(t *testing.T) {
 	act := protocol.ToolActivity{
 		Server: "srv", Tool: "tool", Phase: protocol.ToolPhaseRunning,
 	}
-	if line := oneShotActivityLine(act); line != "○ srv__tool …" {
+	if line := oneShotActivityLine(act); line != "● srv__tool …" {
 		t.Errorf("unexpected running line: %s", line)
 	}
 
@@ -216,7 +216,7 @@ func TestTheOneShotPromptMatchesTheChatPanel(t *testing.T) {
 	} {
 		var out strings.Builder
 		askOneShotApproval(req, bufio.NewReader(strings.NewReader("n\n")), &out)
-		panel := ansi.Strip(renderApprovalPanel(req))
+		panel := strings.TrimPrefix(ansi.Strip(renderApprovalPanel(req, 0)), approvalTitle+"\n")
 		if !strings.Contains(out.String(), panel) {
 			t.Errorf("%s: one-shot prompt differs from the chat panel\n panel:    %q\n one-shot: %q",
 				req.Tool, panel, out.String())

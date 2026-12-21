@@ -143,16 +143,9 @@ func waitText(d time.Duration) string {
 	return d.Round(time.Second).String()
 }
 
-// renderApprovalLost draws the headline in the error colour, where the eye
-// looks for what went wrong, and the detail under it in the quiet colour.
-func renderApprovalLost(text string) string {
+// renderApprovalLost draws the headline as the title of an error's card, where
+// the eye looks for what went wrong, and the detail under it.
+func renderApprovalLost(text string, width int) string {
 	head, rest, _ := strings.Cut(text, "\n")
-	var b strings.Builder
-	b.WriteString(errorStyle.Render(head))
-	for _, line := range strings.Split(rest, "\n") {
-		if line != "" {
-			b.WriteString("\n" + helpStyle.Render("  "+line))
-		}
-	}
-	return b.String()
+	return renderCard(errorStyle, cardText{text: head, style: severedStyle}, []cardText{{text: rest, style: assistantStyle}}, width)
 }

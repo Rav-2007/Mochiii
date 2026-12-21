@@ -26,7 +26,7 @@ func TestAnAnswerThatBeganAsWhitespaceIsDrawnBelowItsCalls(t *testing.T) {
 	m = activityStep(m, call("c1", "read_file", "a.go", protocol.ToolPhaseSucceeded, 10))
 
 	got := ansi.Strip(renderTranscript(m.turns, 100))
-	callAt, answerAt := strings.Index(got, "● Read   a.go · 10 bytes"), strings.Index(got, "Done: it reads one line.")
+	callAt, answerAt := strings.Index(got, "✓ Read   a.go · 10 bytes"), strings.Index(got, "Done: it reads one line.")
 	if callAt < 0 || answerAt < 0 || callAt > answerAt {
 		t.Errorf("want the call, finished, above the answer:\n%s", got[max(0, len(got)-300):])
 	}
@@ -47,7 +47,7 @@ func TestAnAnswerThatSaidSomethingFirstStaysPut(t *testing.T) {
 	m = activityStep(m, call("c1", "read_file", "a.go", protocol.ToolPhaseSucceeded, 10))
 	m = deliverToken(m, "Done.")
 	got := ansi.Strip(renderTranscript(m.turns, 100))
-	if strings.Index(got, "Let me look.") > strings.Index(got, "● Read   a.go") {
+	if strings.Index(got, "Let me look.") > strings.Index(got, "✓ Read   a.go") {
 		t.Errorf("an answer that had already begun was moved:\n%s", got[max(0, len(got)-300):])
 	}
 }
@@ -67,7 +67,7 @@ func TestAnAnswerOfOnlyWhitespaceDrawsNothing(t *testing.T) {
 	if strings.Contains(got, assistantLabel) {
 		t.Errorf("an answer of only whitespace drew its label:\n%s", got)
 	}
-	want := promptMark + " create a login page" + strings.Repeat(" ", 80-21) + "\n\n● List   /home/u/proj · 487 bytes\n\n■ stopped — you interrupted this turn"
+	want := promptMark + " " + userLabel + strings.Repeat(" ", 80-5) + "\n  create a login page" + strings.Repeat(" ", 80-21) + "\n\n✓ List   /home/u/proj · 487 bytes\n\n■ stopped — you interrupted this turn"
 	if got != want {
 		t.Errorf("transcript:\n%q\nwant:\n%q", got, want)
 	}
@@ -84,7 +84,7 @@ func TestWhitespaceIsNotYetAnAnswer(t *testing.T) {
 	if !m.awaitingAnswer() {
 		t.Error("two newlines counted as the answer having started")
 	}
-	if view := ansi.Strip(m.View()); !strings.Contains(view, "thinking") {
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "Thinking") {
 		t.Errorf("no thinking indicator while only whitespace has arrived:\n%s", view)
 	}
 }
@@ -101,7 +101,7 @@ func TestAHiddenTurnLeavesNoGap(t *testing.T) {
 		{role: roleActivity, text: b.plain(), act: &b},
 	}
 	got := ansi.Strip(renderTranscript(turns, 80))
-	if want := "● Read   a.go · 10 bytes\n● Read   b.go · 20 bytes"; got != want {
+	if want := "✓ Read   a.go · 10 bytes\n✓ Read   b.go · 20 bytes"; got != want {
 		t.Errorf("transcript:\n%q\nwant:\n%q", got, want)
 	}
 }

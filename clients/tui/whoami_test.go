@@ -41,21 +41,16 @@ func TestTheRowUnderThePromptSaysWhoIsAtWhichMachine(t *testing.T) {
 	const who = "ravi-kiran@SCARX"
 	m := modelRunBy(t, who, 100, 24)
 
-	row := keysRowText(m)
-	if !strings.HasPrefix(row, helpText+"  ") || !strings.HasSuffix(row, "  "+who) {
-		t.Errorf("the row reads %q, want the keys, then %q at its right end", row, who)
-	}
-	if w := lipgloss.Width(row); w != 100-rightEdgeGap {
-		t.Errorf("the row is %d columns wide in a 100-column terminal: the name does not end one column in from the edge", w)
-	}
-
-	// It is this row the screen draws, last.
 	lines := strings.Split(ansi.Strip(m.View()), "\n")
-	if last := lines[len(lines)-1]; last != row {
-		t.Errorf("the last row is %q, want %q", last, row)
+	row := lines[len(lines)-1] // the last one
+	if !strings.HasPrefix(row, "  "+autoOffText+" · "+chatHints[1]+"  ") || !strings.HasSuffix(row, "  "+who) {
+		t.Errorf("the row reads %q, want what can be done, then %q at its right end", row, who)
+	}
+	if w := lipgloss.Width(row); w != 100-promptBoxSides/2 {
+		t.Errorf("the row is %d columns wide in a 100-column terminal: the name does not end where the prompt's text does", w)
 	}
 	// And the line itself says exactly what it said before.
-	if got := statusText(m); got != "z-ai/glm-5.3 · NVIDIA" {
+	if got := statusText(m); got != "● NVIDIA · z-ai/glm-5.3" {
 		t.Errorf("the line reads %q", got)
 	}
 }
@@ -209,9 +204,10 @@ func TestTheNameIsDrawnAndNothingElse(t *testing.T) {
 	reviewed := map[string]bool{
 		"keysRow": true, // draws it at the right end of the keys line (was statusRow, the model line)
 		"runChat": true, // stores what lookupWhoami found, before anything is drawn
-		// Measures it, to make the first screen's column wide enough to draw it
-		// at the right end of the keys line, as under the chat. Sends nothing.
-		"welcomeWidth": true,
+		// Measures it, so that the keys beside it leave it whole. Sends nothing.
+		"actionRow": true,
+		// The first screen's "Welcome back, ravi!" (2026-12-20). Draws it.
+		"homeGreeting": true,
 	}
 	fset, files := parsePackageSource(t)
 	var novel []string
