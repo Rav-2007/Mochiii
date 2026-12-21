@@ -294,6 +294,7 @@ func formatSlashHelp() string {
 	// the one they most need mid-turn is the one they cannot go looking for once a turn is running.
 	b.WriteString("\nkeys:\n")
 	b.WriteString("  esc            stop the turn in flight; the transcript is kept\n")
+	b.WriteString("  enter, in a turn  queue the next question: sent when the answer ends; a stop or a failure pauses the queue\n")
 	b.WriteString("  ctrl+c         stop the turn in flight, or quit when nothing is running (asks first if this chat is not saved)\n")
 	b.WriteString("  ctrl+n         start a new chat (same as /clear); /save first to keep this one\n")
 	b.WriteString("  ctrl+space     auto-approve on or off (same as /auto); off at every start\n")

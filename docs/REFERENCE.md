@@ -811,9 +811,9 @@ is answering, indexing failed — is shown on the first screen and printed as th
 chat's first line.
 
 - **`ctrl+↑` / `ctrl+↓`** (or `alt+↑` / `alt+↓`) go back through the prompts you
-  sent, as in a shell.
-- **`ctrl+shift+v`** (`cmd+v` on a Mac) pastes. `ctrl+v` pastes only where a
-  clipboard program is installed, and attaches a picture the clipboard holds.
+  sent, as in a shell. `enter` while an answer runs [queues the question](#questions-typed-while-an-answer-runs-terminal).
+- **`ctrl+shift+v`** (`cmd+v` on a Mac) pastes. `ctrl+v` attaches a picture the
+  clipboard holds, and pastes text only where a clipboard program is installed.
 - **`/copy`** prints the whole chat again with no line cut at the window's edge,
   so a copied paragraph stays one line.
 - **`mochiii --fullscreen`** (or `MOCHIII_FULLSCREEN=1`) draws the chat on the
@@ -2070,11 +2070,22 @@ Questions from before this window opened (a chat resumed from `/history`) rewind
 the conversation only, and nothing before a summary of earlier messages can be
 rewound. See [`REWIND.md`](REWIND.md).
 
+## Questions typed while an answer runs (terminal)
+
+`enter` while an answer runs queues the question, with any picture chips (they
+can be added then too). It is drawn above the prompt as `queued 1: …`, and each
+is sent as the answer before it ends, one turn at a time. At most 8 wait at once.
+Backspace on an empty prompt takes the last queued question back to edit.
+
+A stop (esc, ctrl+c) or a failed turn sends nothing more: the queue pauses, the
+first question comes back into the prompt, and the rest go on after you send
+something yourself.
+
 ## Images with a question (terminal)
 
 Drag a picture onto the terminal (or paste its path), name one in the project with `@shot.png`,
-or press ctrl+v with a picture on the clipboard (macOS and Windows always; Linux with `wl-paste`
-or `xclip` installed). Each shows as a chip above the prompt, at most 4; backspace on an empty
+or press ctrl+v with a picture on the clipboard (macOS and Windows always; Linux through `wl-paste`
+or `xclip` when installed, else Mochiii's own X11 client, so a stock desktop works too). Each shows as a chip above the prompt, at most 4; backspace on an empty
 prompt removes the last. The question is sent as `[image 1: error.png] …`, and the line under it
 says what went or why not.
 

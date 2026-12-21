@@ -759,6 +759,19 @@ func streamCompletion(ctx context.Context, apiBase, apiKey, model string, messag
 		if streamErr == nil || delivered || len(accumulator.order) > 0 {
 			return nil
 		}
+		// A MODEL THAT TAKES NO IMAGES CAN SAY SO INSIDE THE STREAM (NVIDIA,
+		// 2026-12-18: HTTP 200, then "code 400: Received multimodal data but
+		// multimodal processing is not enabled"). openCompletion only saw the
+		// 200, so this was "the provider is unreachable", retried three times
+		// with the same picture. Now it is the same refusal as before the
+		// stream: the model is remembered as blind, and the retry (at once:
+		// the class is retryable) goes through openCompletion's blind path --
+		// the picture's text by OCR, or "this model can't see images".
+		if streamErr.refusedImages && hasImages(messages) {
+			noVisionModels.Store(noVisionKey(apiBase, model), true)
+			streamErr.Class = ClassUpstreamUnavailable
+			streamErr.detail = "the model refused the picture inside its answer (it takes no images), so it is asked again without it: " + streamErr.detail
+		}
 		return streamErr
 	}
 	for scanner.Scan() {
@@ -906,6 +919,7 @@ func inStreamError(raw json.RawMessage) *ModelError {
 	if e.Class == ClassUnknown {
 		e.Class = ClassUpstreamUnavailable
 	}
+	e.refusedImages = refusesImages(status, message) // acted on only when pictures were sent (failedEmpty)
 	return e
 }
 

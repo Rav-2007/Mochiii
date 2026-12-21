@@ -121,6 +121,9 @@ type ModelError struct {
 	// provider said it resets (quotawindow.go).
 	perDay  bool
 	resetIn time.Duration
+	// refusedImages marks an in-stream refusal that says the model takes no
+	// images (refusesImages): streamCompletion remembers the model as blind.
+	refusedImages bool
 }
 
 func (e *ModelError) Error() string {
