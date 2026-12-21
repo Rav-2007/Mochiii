@@ -47,7 +47,7 @@ does not.
 
 **What happens when it fires.**
 1. The loop logs "a question about current facts was answered without a lookup".
-2. It streams `[checking the web rather than answering from memory…]` to the user and adds the
+2. It streams `*Checking current sources on the web…*` to the user and adds the
    same text to the answer.
 3. It appends the model's own answer, plus a user-role message (`uncheckedNudge`, 514 bytes)
    telling it "Call web_search now…".

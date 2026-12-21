@@ -52,13 +52,43 @@ app, and is removed. Typed from habit, it says to use `/connect`. And in the
 list that opens when you type `/`, the highlighted command is now always the
 one Enter runs: `/pr` used to highlight `/provider` and then run `/pr`.
 
+### A new look for the terminal app
+
+**What changed.** The terminal app opens on a new, quieter screen: one line with the
+version, the project, the provider and the model, a new lotus, a greeting, your
+newest saved chats if there are any, and the prompt at the bottom of the window in a
+rounded box from pink to blue. The box turns grey while an answer is being written.
+
+The chat reads as an agent at work. Your questions are headed `➤ You` and
+Mochiii's answers `✦ Mochiii`. While Mochiii works, the chat ends in a panel that
+says what it is doing and for how long (`✦ Mochiii  Working…  12s`), lists its
+steps as they happen — `✓` done, `✗` failed or not run, the one running with a
+spinner — and what comes next. When it is done the steps stay as a card
+(`✦ Mochiii  5 steps`) and the answer follows under it. Mochiii's reply to a
+greeting is now one courteous sentence, and when it checks the web after
+answering from memory it says *Checking current sources on the web…* instead of
+a line in square brackets. Under the prompt are two rows instead of three;
+`enter` and `ctrl+c` are no longer listed there, and `/help` has every key.
+
+An edit Mochiii asks to make is shown as code, not as a line of escaped text: the card
+says what it will do (`Create trail/login.html · 20 lines ?`), and under it the lines
+taken out are on red and the lines put in are on green, numbered. The edit review
+draws its lines the same way.
+
+A tool call waiting for your yes, a note, a prompt that got no answer and a key to
+paste are each drawn as a card with a title. A drag over several rows of a card
+copies its sides too;
+`/copy` gives the words alone. Answers are not in cards and copy as before.
+
+While the chat is open the terminal's background is dark navy; your own colours come
+back when it ends. `MOCHIII_COLORS=terminal` keeps them throughout.
+
 ### The terminal app is easier to read
 
 **What changed.** In what Mochiii says itself, commands are now blue, notes
 start in amber and headings stand out; it was one flat grey. The keys under the
 prompt and the list that opens when you type `/` are coloured the same way. The
-report after `/connect` is shorter, with one fact to a line, and the first
-screen says what you can type. Only colours were added to the other replies:
+report after `/connect` is shorter, with one fact to a line. Only colours were added to the other replies:
 their words are the same, and so is what you copy.
 
 ### Read-only helpers in long tasks, off by default
@@ -244,7 +274,7 @@ the chat instead.
   window. A long prompt grows downwards over up to six rows instead of
   scrolling sideways out of sight.
 - **Your questions** are shaded bars starting with `➤`; **answers** start with
-  `↬` instead of "Mochiii:".
+  `↬` instead of "Mochiii:" (since replaced by a `✦ Mochiii` header).
 - **While Mochiii works**, the chat ends in a spinner line — "thinking…", then
   "working…" — for the whole turn, with the key that stops it.
 - **Under the prompt**: the model, how full its context is, what the session

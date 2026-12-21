@@ -7,6 +7,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/muesli/termenv"
 
 	"mochiii/protocol"
 )
@@ -27,33 +28,35 @@ func bottomRows(m chatModel, n int) []string {
 
 // THE REQUEST THIS ANSWERS (OWNER, 2026-10-12): "highlight the prompt like the
 // images I added"; and since 2026-11-21, showing Cline's screen, "the prompt
-// section should change like that". The prompt is the line between two rules
-// the whole width of the terminal, after a ➤, directly above the line that
-// names the model.
+// section should change like that"; and since 2026-12-20, with a picture, a
+// rounded box again. The prompt is the line in a box the whole width of the
+// terminal, after a ➤, directly above the line that names the model.
 //
-// Neuter check: return content unchanged from promptBox -- there are no rules,
-// and the first assertion fails.
-func TestThePromptIsBetweenTwoRules(t *testing.T) {
+// Neuter check: return content unchanged from promptBox -- there is no box, and
+// the first assertion fails.
+func TestThePromptIsInItsBox(t *testing.T) {
 	m := connectedModel(t, nvidiaInForce(t))
 	rows := promptAndBelow(m)
 	top, prompt, bottom, status, help := rows[0], rows[1], rows[2], rows[3], rows[len(rows)-1]
 
-	rule := strings.Repeat(promptRule, m.width)
-	if top != rule || bottom != rule {
-		t.Fatalf("the prompt is not between two rules:\n%s", strings.Join(rows, "\n"))
+	if !isPromptRule(top, m.width) || !isPromptRule(bottom, m.width) || top[:3] != "╭" || bottom[:3] != "╰" {
+		t.Fatalf("the prompt is not in a box:\n%s", strings.Join(rows, "\n"))
 	}
 	if w := lipgloss.Width(prompt); w != m.width {
 		t.Errorf("the prompt's row is %d columns wide, want the terminal's %d", w, m.width)
 	}
-	if !strings.HasPrefix(prompt, promptMark+" ") || !strings.Contains(prompt, defaultInputPlaceholder) {
+	if !strings.HasPrefix(prompt, promptSide+" ") || !strings.HasSuffix(prompt, " "+promptSide) {
+		t.Errorf("the prompt's row has no sides: %q", prompt)
+	}
+	if prompt = inBox(prompt); !strings.HasPrefix(prompt, promptMark+" ") || !strings.Contains(prompt, defaultInputPlaceholder) {
 		t.Errorf("the prompt is not the ➤ line: %q", prompt)
 	}
-	if !strings.HasPrefix(status, "z-ai/glm-5.3 · NVIDIA") || help != helpText {
+	if !strings.HasPrefix(status, "  ● NVIDIA · z-ai/glm-5.3") || help != "  "+autoOffText+" · "+chatHints[1] {
 		t.Errorf("the lines under the box are not the model line and the help:\n%s\n%s", status, help)
 	}
 
 	// What is typed is typed inside it.
-	typed := promptAndBelow(typeText(m, "hello there"))[1]
+	typed := inBox(promptAndBelow(typeText(m, "hello there"))[1])
 	if !strings.HasPrefix(typed, "➤ hello there") {
 		t.Errorf("typed text is not on the prompt's line: %q", typed)
 	}
@@ -121,26 +124,34 @@ func TestASmallTerminalKeepsTheBarePrompt(t *testing.T) {
 	}
 	// And in a terminal with the rules, the input is sized for them.
 	m := newTestModel()
-	if want := inputWidthFor(m.width, m.input.Prompt); m.input.Width != want {
+	if want := inputWidthFor(m.width-promptBoxSides, m.input.Prompt); m.input.Width != want {
 		t.Errorf("the input is %d wide, want %d", m.input.Width, want)
 	}
 }
 
-// THE RULES SAY WHOSE TURN IT IS: blue while the user is waited for -- to
-// type, or to answer an approval -- and grey while a turn runs.
-func TestTheRulesAreBlueWhenTheUserIsWaitedFor(t *testing.T) {
-	blue, grey := promptRuleStyle.GetForeground(), promptRuleQuiet.GetForeground()
-	if blue == grey {
-		t.Fatal("the two rules are the same colour")
-	}
-	m := newTestModel()
-	for state, want := range map[chatState]lipgloss.TerminalColor{
-		stateIdle: blue, stateError: blue, stateToolApproval: blue, stateEditReview: blue,
-		stateSending: grey, stateStreaming: grey,
-	} {
-		m.state = state
-		if got := m.promptRuleFor().GetForeground(); got != want {
-			t.Errorf("in state %v the rules are %v, want %v", state, got, want)
+// THE EDGE AND THE ➤ SAY WHOSE TURN IT IS: the edge from pink to blue and the ➤
+// pink while the user is waited for, both grey while a turn runs -- for a prompt
+// of one row and of several.
+//
+// Neuter check: return false from promptQuiet -- a running turn's are in colour.
+func TestThePromptIsInColourWhenTheUserIsWaitedFor(t *testing.T) {
+	const pink, grey, first, last = "38;5;205m", "38;5;243m", "38;2;255;107;181m", "38;2;95;175;255m"
+	for state, quiet := range map[chatState]bool{stateIdle: false, stateError: false, stateSending: true, stateStreaming: true} {
+		for _, typed := range []string{"", "x", strings.Repeat("a long question ", 12)} {
+			withColorProfile(t, termenv.TrueColor, func() {
+				m := typeText(newTestModel(), typed)
+				m.state = state
+				rows := strings.Split(m.promptBoxInput(), "\n")
+				mark, _, found := strings.Cut(rows[1], promptMark)
+				if !found || strings.HasSuffix(mark, pink) == quiet || strings.HasSuffix(mark, grey) != quiet {
+					t.Errorf("state %v, typed %.5q: the ➤ is drawn after %q", state, typed, mark)
+				}
+				for _, edge := range []string{rows[0], rows[len(rows)-1]} {
+					if colour := strings.Contains(edge, first) && strings.Contains(edge, last); colour == quiet || strings.Contains(edge, grey) != quiet {
+						t.Errorf("state %v, typed %.5q: an edge is %q", state, typed, edge)
+					}
+				}
+			})
 		}
 	}
 }
@@ -153,7 +164,7 @@ func TestThePopupSitsOnThePrompt(t *testing.T) {
 	if !strings.Contains(rows[1], "> /account") || !strings.HasPrefix(rows[2], "╰") {
 		t.Errorf("the popup is not directly above the prompt:\n%s", strings.Join(rows, "\n"))
 	}
-	if !strings.HasPrefix(rows[3], promptRule) || !strings.HasPrefix(rows[4], promptMark+" /acc") || !strings.HasPrefix(rows[5], promptRule) {
+	if !isPromptRule(rows[3], m.width) || !strings.HasPrefix(inBox(rows[4]), promptMark+" /acc") || !isPromptRule(rows[5], m.width) {
 		t.Errorf("the prompt under the popup is broken:\n%s", strings.Join(rows, "\n"))
 	}
 }

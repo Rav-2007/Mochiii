@@ -311,7 +311,8 @@ func (m chatModel) handleRewindDone(msg rewindDoneMsg) (tea.Model, tea.Cmd) {
 			if m.inline.on && len(m.turns) == 0 {
 				m.inline.printed = m.inline.printed[:0]
 			} else if m.inline.on {
-				m.inlineBase()
+				shown, _ := m.shownNow()
+				m.inlineBase(shown)
 			}
 		} else {
 			m.turns, m.chatIDs, m.fold = turnsFromProtocol(msg.resp.Turns), nil, nil

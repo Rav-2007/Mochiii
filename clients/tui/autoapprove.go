@@ -38,7 +38,7 @@ import (
 //
 // OFF AT EVERY START (the owner's choice): it is never saved, so a session that
 // starts asks until it is told not to. The rows under the prompt say which it
-// is, and so does the line above the prompt, which every window has room for.
+// is; so does the line above it in the full-screen chat (autoHeaderBadge).
 
 const (
 	// autoApproveKey is what ctrl+space arrives as: the terminal sends NUL for
@@ -49,7 +49,7 @@ const (
 	autoDecisionPrefix  = "auto:"
 	autoApproveDecision = autoDecisionPrefix + protocol.ApprovalApprove
 	autoMarkOn          = "▸▸"
-	autoMarkOff         = "▹▹"
+	autoOffText         = "auto-approve off (ctrl+space)"
 )
 
 var (
@@ -192,7 +192,7 @@ func (m chatModel) autoAppliedLines() []string {
 	return lines
 }
 
-// autoHeaderBadge is what the line above the prompt carries while it is on.
+// autoHeaderBadge is what the full-screen chat's top line carries while it is on.
 func (m chatModel) autoHeaderBadge() string {
 	if !m.autoApprove {
 		return ""
@@ -205,7 +205,7 @@ func (m chatModel) autoRow() string {
 	var row string
 	switch {
 	case !m.autoApprove:
-		row = autoOffStyle.Render(autoMarkOff + " auto-approve off (ctrl+space)")
+		row = autoOffStyle.Render(autoOffText)
 	case m.state == stateToolApproval && m.pendingApproval != nil && autoSkips(*m.pendingApproval) != "":
 		row = autoOnStyle.Render(autoMarkOn+" auto-approve on") + autoOffStyle.Render(" · this one asks: "+autoSkips(*m.pendingApproval))
 	default:

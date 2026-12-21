@@ -5,6 +5,7 @@ import (
 	"hash/fnv"
 	"io"
 	"os"
+	"path"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -272,7 +273,8 @@ func (m *chatModel) takePrintable() (text string, changed bool) {
 	if !m.ready || m.state == stateSplash || m.setupActive() || m.welcoming() || m.viewport.Width <= 0 {
 		return "", false
 	}
-	base := m.inlineBase()
+	turns, writing := m.shownNow() // the chat as it is drawn (agentpanel.go)
+	base := m.inlineBase(turns)
 	w := m.viewport.Width
 	var b strings.Builder
 	add := func(sep, block string) {
@@ -297,14 +299,14 @@ func (m *chatModel) takePrintable() (text string, changed bool) {
 
 	// Whole turns, for as long as they are final.
 	k := base
-	for k < len(m.turns) && m.inlineFinal(k) {
-		t := m.turns[k]
+	for k < len(turns) && m.inlineFinal(turns, writing, k) {
+		t := turns[k]
 		if k == base && m.inline.partial > 0 {
 			if m.inline.partial <= len(t.text) {
 				add(turnSeparator, renderAnswerContinued(t.text[m.inline.partial:], w))
 			}
 		} else {
-			add(separatorBefore(m.turns, k), renderShownBlock(t, w))
+			add(separatorBefore(turns, k), renderShownBlock(t, w))
 		}
 		m.inline.printed = append(m.inline.printed, inlineFP(t))
 		k++
@@ -314,13 +316,13 @@ func (m *chatModel) takePrintable() (text string, changed bool) {
 	}
 
 	// The answer being written: its finished paragraphs.
-	if k < len(m.turns) && m.streamCh != nil && k == m.streamAssistant {
-		t := m.turns[k]
+	if k < len(turns) && m.streamCh != nil && k == writing {
+		t := turns[k]
 		from := m.inline.partial
 		if !t.plainAnswer() && strings.TrimSpace(t.text) != "" && from <= len(t.text) {
 			if split := answerSplit(t.text, from); split > from {
 				if from == 0 {
-					add(separatorBefore(m.turns, k), renderAnswer(t.text[:split], w))
+					add(separatorBefore(turns, k), renderReply(turn{text: t.text[:split], panel: t.panel}, w))
 				} else {
 					add(turnSeparator, renderAnswerContinued(t.text[from:split], w))
 				}
@@ -344,20 +346,17 @@ func (m *chatModel) takePrintable() (text string, changed bool) {
 	return out, changed
 }
 
-// inlineFinal reports whether turn i will not change any more.
-func (m chatModel) inlineFinal(i int) bool {
-	if m.streamCh != nil && i == m.streamAssistant {
-		return false // the answer being written
+// inlineFinal reports whether turn i of those drawn will not change any more.
+func (m chatModel) inlineFinal(turns []turn, writing, i int) bool {
+	if m.streamCh == nil {
+		return true
 	}
-	if t := m.turns[i]; t.role == roleActivity && t.act != nil && t.act.state == activityRunning {
-		return false // a call still running: its line changes when it ends
-	}
-	return true
+	return i != writing && !stepsOpen(turns, i) // the answer being written, or calls still being made
 }
 
-// inlineBase lines the record of what was printed up with the turns as they
-// are now, and returns how many of them are already in the terminal.
-func (m *chatModel) inlineBase() int {
+// inlineBase lines the record of what was printed up with the turns drawn as
+// they are now (shownNow), and returns how many of them are already in the terminal.
+func (m *chatModel) inlineBase(turns []turn) int {
 	p := m.inline.printed
 	n := len(p)
 	if n == 0 {
@@ -366,13 +365,13 @@ func (m *chatModel) inlineBase() int {
 	// Turn j is the last one printed, and the one before it agrees -- or is
 	// the transcript bound's marker, which takes the place of what it dropped.
 	at := func(j int) bool {
-		if j < 0 || j >= len(m.turns) || inlineFP(m.turns[j]) != p[n-1] {
+		if j < 0 || j >= len(turns) || inlineFP(turns[j]) != p[n-1] {
 			return false
 		}
-		if n < 2 || j < 1 || inlineFP(m.turns[j-1]) == p[n-2] {
+		if n < 2 || j < 1 || inlineFP(turns[j-1]) == p[n-2] {
 			return true
 		}
-		before := m.turns[j-1]
+		before := turns[j-1]
 		return j == 1 && before.role == roleSystem && strings.HasPrefix(before.text, evictionMarkerPrefix)
 	}
 	// Appended to, or not touched: the usual case, and the cheap one.
@@ -381,10 +380,10 @@ func (m *chatModel) inlineBase() int {
 	}
 	// Trimmed at the front (the transcript bound, /compact without a summary):
 	// the last turn printed has moved up.
-	for j := min(len(m.turns), n) - 1; j >= 0; j-- {
+	for j := min(len(turns), n) - 1; j >= 0; j-- {
 		if at(j) {
 			m.inline.printed = m.inline.printed[:0]
-			for _, t := range m.turns[:j+1] {
+			for _, t := range turns[:j+1] {
 				m.inline.printed = append(m.inline.printed, inlineFP(t))
 			}
 			return j + 1
@@ -393,17 +392,17 @@ func (m *chatModel) inlineBase() int {
 	// Trimmed at the end (a line taken back): what is left was all printed. It
 	// stays in the scrollback; the terminal's lines are not this program's to
 	// take back.
-	if len(m.turns) > 0 && len(m.turns) < n {
+	if len(turns) > 0 && len(turns) < n {
 		same := true
-		for j, t := range m.turns {
+		for j, t := range turns {
 			if inlineFP(t) != p[j] {
 				same = false
 				break
 			}
 		}
 		if same {
-			m.inline.printed = p[:len(m.turns)]
-			return len(m.turns)
+			m.inline.printed = p[:len(turns)]
+			return len(turns)
 		}
 	}
 	// Replaced: a new chat, a resumed one, a summary, another window's copy.
@@ -417,7 +416,7 @@ func (m *chatModel) inlineBase() int {
 // update.
 func inlineFP(t turn) uint64 {
 	h := fnv.New64a()
-	_, _ = fmt.Fprintf(h, "%d|%t|%t|%d|", t.role, t.local, t.verbatim, len(t.text)) // a hash's Write never fails, here and below
+	_, _ = fmt.Fprintf(h, "%d|%t|%t|%t|%d|", t.role, t.local, t.verbatim, t.card, len(t.text)) // a hash's Write never fails, here and below
 	if len(t.text) > 512 {
 		_, _ = io.WriteString(h, t.text[:256])
 		_, _ = io.WriteString(h, t.text[len(t.text)-256:])
@@ -426,6 +425,9 @@ func inlineFP(t turn) uint64 {
 	}
 	if t.act != nil {
 		_, _ = fmt.Fprintf(h, "|%+v", *t.act)
+	}
+	if t.role == roleSteps {
+		_, _ = fmt.Fprintf(h, "|%d|%+v", t.panel.spent, t.panel.steps)
 	}
 	return h.Sum64()
 }
@@ -520,6 +522,11 @@ func (m *chatModel) transcriptOf(turns []turn) string {
 // setLive gives the transcript part its content, and in inline mode its
 // height: as many rows as it has, up to what the terminal leaves it.
 func (m *chatModel) setLive(content string) {
+	if m.inline.on {
+		// A question with every turn above it printed starts with the blank lines
+		// that set it off from them; composeScreen leaves one of its own.
+		content = strings.TrimLeft(content, "\n")
+	}
 	m.viewport.SetContent(content)
 	if !m.inline.on {
 		return
@@ -595,6 +602,32 @@ func (m chatModel) composeScreen(header, transcript, bottomLine, status string) 
 	}
 	b.WriteString(rest)
 	return b.String()
+}
+
+// chatHeader is the row above an inline chat's prompt. It is blank unless there is
+// something to say there that nothing else on the screen says (owner, 2026-12-20:
+// the session as minimal as the opening). Until then it was "✿ Mochiii  ⠋
+// streaming…" under a chat whose last line said it was working; and a question,
+// an edit and a failed prompt each have a card or a title of their own.
+func (m chatModel) chatHeader() string {
+	var parts []string
+	if m.activeSpec != "" { // it changes what every prompt does
+		parts = append(parts, helpStyle.Render("spec: "+sanitizeText(strings.TrimSuffix(path.Base(m.activeSpec), ".md"))))
+	}
+	said := m.turnInFlight() || m.state == stateToolApproval || m.state == stateEditReview
+	if n := len(m.turns); m.state == stateError && n > 0 {
+		switch m.turns[n-1].role {
+		case roleSevered, roleUnanswered, roleProviderRefused, roleDaemonRefused:
+			said = true
+		}
+	}
+	if state := m.stateLabel(); state != "" && !said {
+		parts = append(parts, state)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return truncateToWidth("  "+strings.Join(parts, "  "), m.width)
 }
 
 // rowsTaken is how many rows of a terminal width columns wide text takes when

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // queueSend sends any message and returns the model.
@@ -216,5 +217,40 @@ func TestOverPathLengthMatchesThePathBound(t *testing.T) {
 	}
 	if !overPathLength([]rune(strings.Repeat("a", 4097))) || overPathLength([]rune(strings.Repeat("a", 4096))) {
 		t.Error("the bound is not pastedImagePath's 4096")
+	}
+}
+
+// WHILE A TURN RUNS THE LAST ROW SAYS WHAT ENTER DOES: it queues the next question
+// (queueHints). The hint comes after the stop key and auto-approve, and it is the
+// part a narrower window gives up: the long form, then the short one, then none.
+//
+// Neuter checks: drop the queueHints loop from actionRow -- 140 columns have no
+// hint; put the hint before auto-approve -- 60 columns lose auto-approve.
+func TestTheRunningRowSaysEnterQueuesWhenThereIsRoom(t *testing.T) {
+	sawLong, sawShort, sawNone := false, false, false
+	for w := 24; w <= 140; w += 4 {
+		m := inlineSession(t, w, 30)
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyCtrlAt})
+		m = next.(chatModel)
+		lines := strings.Split(ansi.Strip(m.View()), "\n")
+		last := lines[len(lines)-1]
+		long, short := strings.Contains(last, queueHints[0]), strings.Contains(last, queueHints[1])
+		switch {
+		case long:
+			sawLong = true
+		case short:
+			sawShort = true
+		default:
+			sawNone = true
+		}
+		if (long || short) && !strings.Contains(last, autoMarkOn+" auto") {
+			t.Errorf("at %d columns the queue hint took auto-approve's place: %q", w, last)
+		}
+		if (long || short) && strings.Index(last, "enter") < strings.Index(last, autoMarkOn) {
+			t.Errorf("at %d columns the queue hint comes before auto-approve: %q", w, last)
+		}
+	}
+	if !sawLong || !sawShort || !sawNone {
+		t.Errorf("long %v, short %v, none %v: every form should appear at some width from 24 to 140", sawLong, sawShort, sawNone)
 	}
 }

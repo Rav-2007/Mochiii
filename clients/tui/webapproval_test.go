@@ -29,7 +29,7 @@ func TestTheApprovalPanelSaysPlainlyWhenACallLeavesTheMachine(t *testing.T) {
 		MaxIterations:  8,
 	}
 
-	panel := renderApprovalPanel(req)
+	panel := renderApprovalPanel(req, 0)
 
 	if !strings.Contains(panel, "LEAVES YOUR MACHINE") {
 		t.Fatalf("the panel does not say the call leaves the machine:\n%s", panel)
@@ -59,14 +59,14 @@ func TestTheOtherApprovalBranchesAreUnchanged(t *testing.T) {
 	}
 	// A confined built-in carries no warning line at all -- and never the old
 	// "goes through the same review" line, which was false for a command.
-	if panel := renderApprovalPanel(local); strings.Contains(panel, "\n") || strings.Contains(panel, "same review") {
+	if panel := renderApprovalPanel(local, 0); strings.Count(panel, "\n") != 1 || strings.Contains(panel, "same review") {
 		t.Errorf("a confined built-in shows more than its question:\n%s", panel)
 	}
 
 	laneB := protocol.ToolApprovalRequest{
 		Server: "someserver", Tool: "do_thing", Lane: protocol.LaneThirdParty, Confined: false,
 	}
-	panel := renderApprovalPanel(laneB)
+	panel := renderApprovalPanel(laneB, 0)
 	if !strings.Contains(panel, "NOT SANDBOXED") {
 		t.Errorf("a Lane B tool lost its warning:\n%s", panel)
 	}

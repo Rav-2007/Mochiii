@@ -828,7 +828,7 @@ func TestTheMCPPanelIsDrawnInInlineModeWithNothingBeingWritten(t *testing.T) {
 	m.inline.welcome, m.inline.welcomeTurns = true, len(m.turns) // a fresh launch: the first screen
 	sized, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = sized.(chatModel)
-	if !strings.Contains(plainScreen(m), "What can I do for you?") {
+	if !strings.Contains(plainScreen(m), homeKeys) {
 		t.Fatalf("precondition: a fresh launch shows the first screen:\n%s", plainScreen(m))
 	}
 	if m.viewport.Height != 0 {
@@ -854,7 +854,7 @@ func TestTheMCPPanelIsDrawnInInlineModeWithNothingBeingWritten(t *testing.T) {
 	if m.viewport.Height != 0 {
 		t.Errorf("closing the panel left the transcript part %d rows high, with nothing in it", m.viewport.Height)
 	}
-	if screen := plainScreen(m); strings.Contains(screen, "MCP Servers") || !strings.Contains(screen, "What can I do for you?") {
+	if screen := plainScreen(m); strings.Contains(screen, "MCP Servers") || !strings.Contains(screen, homeKeys) {
 		t.Errorf("after esc the screen is not the first screen again:\n%s", screen)
 	}
 }

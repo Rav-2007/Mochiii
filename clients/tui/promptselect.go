@@ -21,7 +21,7 @@ import (
 //     moved the cursor between rows: ↑/↓ scrolled the chat, and the wheel of an
 //     inline chat scrolls the terminal's scrollback, where the prompt is not.
 //     Now ↑/↓ move the cursor a row up or down while the prompt has rows to go
-//     to, and the rules say how many rows are out of sight.
+//     to, and the box's edges say how many rows are out of sight.
 //
 //   - A drag selects in the TERMINAL, not here: with mouse capture off
 //     (ADR-001, the owner's choice) the program is never told a selection
@@ -228,8 +228,8 @@ func (m chatModel) inputHiddenRows() (above, below int) {
 	return first, len(rows) - first - show
 }
 
-// promptBoxInput is the prompt between its rules, and on a rule the count of
-// rows out of sight on that side, so a long prompt says there is more of it.
+// promptBoxInput is the prompt in its box, and on an edge the count of rows out
+// of sight on that side, so a long prompt says there is more of it.
 func (m chatModel) promptBoxInput() string {
 	box := m.promptBox(m.inputView())
 	above, below := m.inputHiddenRows()
@@ -237,24 +237,12 @@ func (m chatModel) promptBoxInput() string {
 		return box
 	}
 	lines := strings.Split(box, "\n")
-	w := m.promptWidth()
+	w, quiet := m.promptWidth(), m.promptQuiet()
 	if above > 0 {
-		lines[0] = m.labeledRule(w, fmt.Sprintf("↑ %d more row%s", above, plural(above)))
+		lines[0] = boxEdge(w, true, quiet, fmt.Sprintf("↑ %d more row%s", above, plural(above)))
 	}
 	if below > 0 {
-		lines[len(lines)-1] = m.labeledRule(w, fmt.Sprintf("↓ %d more row%s", below, plural(below)))
+		lines[len(lines)-1] = boxEdge(w, false, quiet, fmt.Sprintf("↓ %d more row%s", below, plural(below)))
 	}
 	return strings.Join(lines, "\n")
-}
-
-// labeledRule is a rule w columns wide with label near its right end, or the
-// plain rule when the label does not fit.
-func (m chatModel) labeledRule(w int, label string) string {
-	rule := m.promptRuleFor()
-	label = " " + label + " "
-	lw := runewidth.StringWidth(label)
-	if lw+4 > w {
-		return rule.Render(strings.Repeat(promptRule, w))
-	}
-	return rule.Render(strings.Repeat(promptRule, w-lw-2)) + helpStyle.Render(label) + rule.Render(strings.Repeat(promptRule, 2))
 }

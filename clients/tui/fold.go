@@ -279,8 +279,8 @@ func (m chatModel) foldIndicator() (string, bool) {
 	if m.foldPending <= 0 || !m.turnInFlight() {
 		return "", false
 	}
-	return helpStyle.Render(fmt.Sprintf("⏳ summarising %d earlier message%s so %s stay%s in the conversation…",
-		m.foldPending, plural(m.foldPending), itThey(m.foldPending), sIfOne(m.foldPending))), true
+	return fmt.Sprintf("summarising %d earlier message%s so %s stay%s in the conversation…",
+		m.foldPending, plural(m.foldPending), itThey(m.foldPending), sIfOne(m.foldPending)), true
 }
 
 func itThey(n int) string {

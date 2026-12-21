@@ -240,8 +240,10 @@ func nudgeTextFor(hedged bool) string {
 }
 
 // nudgeNotice is what the USER sees, because they have already watched the
-// hedge arrive and are owed an explanation for the text that follows it.
-const nudgeNotice = "\n\n[checking the web rather than answering from memory…]\n\n"
+// hedge arrive and are owed an explanation for the text that follows it. A plain
+// sentence in italics, not a line in brackets, which read as something that was
+// not meant to be shown (owner, 2026-12-20: "add it formal").
+const nudgeNotice = "\n\n*Checking current sources on the web…*\n\n"
 
 // mcpBuiltinQualified spells a built-in the way the model is shown it. Derived
 // from mcp.Tool.QualifiedName rather than written as a literal, so a change to

@@ -109,8 +109,8 @@ func TestHandleFold_PendingShowsTheWaitAndTheNextTurnEndsIt(t *testing.T) {
 	next, _ := m.Update(foldMsg{&protocol.FoldInfo{Pending: true, Folded: 8}})
 	m = next.(chatModel)
 	line, ok := m.foldIndicator()
-	if !ok || !strings.Contains(line, "summarising 8 earlier messages") || m.indicatorLine() != line {
-		t.Errorf("waiting for a summary shows %q (ok %v), indicator %q", line, ok, m.indicatorLine())
+	if !ok || !strings.Contains(line, "summarising 8 earlier messages") || m.waitText() != line {
+		t.Errorf("waiting for a summary shows %q (ok %v), indicator %q", line, ok, m.waitText())
 	}
 	if m.fold != nil {
 		t.Error("a pending notice is not a fold")

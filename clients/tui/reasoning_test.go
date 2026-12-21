@@ -58,8 +58,8 @@ func TestChat_ReasoningRendersSeparatelyAndNotInAnswer(t *testing.T) {
 	}
 }
 
-// While no answer text has arrived, the transcript ends in ONE line -- a
-// spinner and "thinking" (working.go) -- and never the reasoning itself.
+// While no answer text has arrived, the transcript ends in the panel -- "Thinking…"
+// and a spinner (agentpanel.go) -- and never the reasoning itself.
 func TestChat_WaitShowsOnlyTheThinkingIndicator(t *testing.T) {
 	m := newTestModel()
 	m = typeText(m, "what is today's date?")
@@ -69,13 +69,13 @@ func TestChat_WaitShowsOnlyTheThinkingIndicator(t *testing.T) {
 	m = updated.(chatModel)
 
 	view := ansi.Strip(m.viewport.View())
-	if !strings.Contains(view, "thinking… (esc to stop)") {
+	if !strings.Contains(view, "Mochiii  Thinking…") {
 		t.Fatalf("no thinking indicator while waiting:\n%s", view)
 	}
 	if strings.Contains(view, "Let me search") {
 		t.Errorf("the model's reasoning is on screen; want only the indicator:\n%s", view)
 	}
-	if strings.Contains(view, assistantLabel) {
+	if strings.Contains(view, "\n"+assistantLabel+" ") {
 		t.Errorf("an empty reply label is drawn above the indicator:\n%s", view)
 	}
 
@@ -84,8 +84,8 @@ func TestChat_WaitShowsOnlyTheThinkingIndicator(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		line := ""
 		for _, l := range strings.Split(ansi.Strip(m.viewport.View()), "\n") {
-			if strings.Contains(l, "thinking…") {
-				line = strings.TrimSpace(l)
+			if strings.Contains(l, panelNext) {
+				line = strings.Trim(l, "│ ")
 			}
 		}
 		seen = append(seen, strings.Fields(line + " ?")[0])
@@ -112,10 +112,10 @@ func TestChat_AnswerStreamsInPlaceOfTheIndicator(t *testing.T) {
 	m = updated.(chatModel)
 
 	view := ansi.Strip(m.viewport.View())
-	if strings.Contains(view, "thinking") || !strings.Contains(view, "working… (esc to stop)") {
+	if strings.Contains(view, "Thinking") || !strings.Contains(view, "Mochiii  Working…") {
 		t.Errorf("after the answer started the line should say working, not thinking:\n%s", view)
 	}
-	if !strings.Contains(view, "↬ Today is") {
+	if !strings.Contains(trimLineEnds(view), "✦ Mochiii\nToday is") {
 		t.Fatalf("partial answer not on screen mid-stream:\n%s", view)
 	}
 

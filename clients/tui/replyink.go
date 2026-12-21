@@ -32,11 +32,15 @@ var (
 )
 
 // renderCommandReply is a command's own reply: the label, then the text.
-func renderCommandReply(t turn) string {
+func renderCommandReply(t turn, width int) string {
 	if t.verbatim {
 		return renderPlainAnswer(t.text)
 	}
-	return mdStyles[penMarker].Render(assistantLabel) + inkReply(t.text, assistantStyle)
+	if t.card {
+		title, body, _ := strings.Cut(t.text, "\n")
+		return renderCard(promptEdgeStyle, cardText{text: title, style: mdStyles[penHeading]}, []cardText{{text: body, style: assistantStyle}}, width)
+	}
+	return mdStyles[penLabel].Render(assistantLabel) + "\n" + inkReply(t.text, assistantStyle)
 }
 
 // inkReply draws text in body's style, with its commands, its headings and the
@@ -53,6 +57,43 @@ func inkLine(line string, body lipgloss.Style) string {
 	if isReplyHeading(line) {
 		return mdStyles[penHeading].Render(line)
 	}
+	return inkMarked(line, body)
+}
+
+// renderNote draws notes as one card: the word is its title.
+func renderNote(text string, width int) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimPrefix(l, noteOpening)
+	}
+	return renderCard(promptEdgeStyle, cardText{text: "! Note", style: inkNoteStyle.Bold(true)},
+		[]cardText{{text: strings.Join(lines, "\n"), style: assistantStyle}}, width)
+}
+
+var inkEsc = regexp.MustCompile(`\bEsc\b`)
+
+// ink draws one row of a part of a card.
+func (c cardText) ink(row string) string {
+	if c.asIs {
+		return c.style.Render(row)
+	}
+	return inkCardRow(row, c.style)
+}
+
+// inkCardRow is a row of a card: its commands and the Esc key picked out. No
+// heading is looked for -- a row is wherever the text happened to wrap.
+func inkCardRow(row string, body lipgloss.Style) string {
+	var b strings.Builder
+	at := 0
+	for _, hit := range inkEsc.FindAllStringIndex(row, -1) {
+		b.WriteString(inkMarked(row[at:hit[0]], body) + inkCommandStyle.Render("Esc"))
+		at = hit[1]
+	}
+	return b.String() + inkMarked(row[at:], body)
+}
+
+// inkMarked is a line with its commands and its opening mark picked out.
+func inkMarked(line string, body lipgloss.Style) string {
 	var b strings.Builder
 	put := func(text string, style lipgloss.Style) {
 		if text != "" {
@@ -111,6 +152,3 @@ func renderKeys(text string) string {
 	}
 	return strings.Join(parts, statusLineStyle.Render(" · "))
 }
-
-// renderHint is the first screen's line of what can be typed (welcome.go).
-func renderHint(text string) string { return renderKeys(text) }

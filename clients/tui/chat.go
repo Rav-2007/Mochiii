@@ -96,17 +96,17 @@ type turn struct {
 	// model never wrote -- 3,543 bytes (~885 tokens) re-sent with every later
 	// prompt, the workspace's absolute path among them, and after /connect the
 	// last four characters of the API key. Assistant turns are not scrubbed
-	// (daemon/history.go, item 1c), so none of it was. The newer commands
-	// (/history, /usage) already kept their output out with roleSystem; this
-	// keeps the older ones looking exactly as they did and stops sending them.
+	// (daemon/history.go, item 1c), so none of it was. Newer commands (/history,
+	// /usage) keep their output out with roleSystem; this does it for the older.
 	local bool
 	// verbatim marks an assistant turn whose text is a COMMAND'S OUTPUT and not
 	// a model's markdown, so it is drawn as written (see plainAnswer). /git and
 	// /search need it and nothing else does: they are the two local commands
 	// whose output stays in the conversation, so `local` does not cover them,
 	// and `git status -sb` opens with "## branch" -- a heading, to markdown.
-	verbatim bool
-	act      *activityView // a tool call's line, for roleActivity (activityline.go)
+	verbatim, card bool          // card: its first line is a title, and it is drawn as a card (renderCard)
+	act            *activityView // a tool call's line, for roleActivity (activityline.go)
+	panel          panelPart     // where and when it was added, and how it is drawn (agentpanel.go)
 }
 
 // plainAnswer reports whether an assistant turn is drawn as written instead of
@@ -143,7 +143,7 @@ const newChatConfirmHelpText = "s save it, then a new chat · c clear without sa
 // changes because the available action does: an interrupt nobody can find is
 // the same as not having one, and this is the moment the user is looking at
 // the footer wondering how to make it stop.
-const interruptHelpText = "esc stops this turn · enter queues the next question" // queue.go
+const interruptHelpText = "esc to stop" // queueHints follow it when there is room (statusline.go)
 
 // approvalHelpText is shown while an agent turn is paused on a tool call.
 // Worded in the same shape as reviewHelpText because it is the same kind of
@@ -559,7 +559,7 @@ func inputWidthFor(terminalWidth int, prompt string) int {
 
 func (m chatModel) Init() tea.Cmd {
 	// The selection already made before the program started is not one to cut.
-	return tea.Batch(textinput.Blink, refreshConnCmd(m.clientName), m.snapshotPrimary())
+	return tea.Batch(textinput.Blink, refreshConnCmd(m.clientName), m.snapshotPrimary(), m.recentChatsCmd())
 }
 
 func (m chatModel) update(msg tea.Msg) (tea.Model, tea.Cmd) { // Update (inline.go) prints what became final after it
@@ -623,7 +623,7 @@ func (m chatModel) update(msg tea.Msg) (tea.Model, tea.Cmd) { // Update (inline.
 	case setupTiersMsg:
 		return m.handleSetupTiers(msg)
 
-	case modelChoiceMsg, connInfoMsg, accountMsg, rulesResultMsg, githubResultMsg, localServersMsg, localFitMsg, localCheckMsg, rateWaitTickMsg, approvalLostMsg, copyViewMsg, foldMsg, instructionsResultMsg, instructionsTurnMsg, taskReviewedMsg, skillDraftMsg, mentionLookupMsg, mentionFilesMsg, attachedReportMsg, mentionsNotSentMsg, rewindListMsg, rewindDoneMsg, clipImageMsg:
+	case modelChoiceMsg, connInfoMsg, accountMsg, rulesResultMsg, githubResultMsg, localServersMsg, localFitMsg, localCheckMsg, rateWaitTickMsg, approvalLostMsg, copyViewMsg, foldMsg, instructionsResultMsg, instructionsTurnMsg, taskReviewedMsg, skillDraftMsg, mentionLookupMsg, mentionFilesMsg, attachedReportMsg, mentionsNotSentMsg, rewindListMsg, rewindDoneMsg, clipImageMsg, recentChatsMsg:
 		return m.handleSideAnswer(msg)
 
 	case mcpResultMsg:
@@ -1286,7 +1286,7 @@ func thinkingTick(gen int) tea.Cmd {
 // startThinking begins a fresh indicator loop for the turn being started.
 func (m *chatModel) startThinking() tea.Cmd {
 	m.thinkingGen++
-	m.thinkingFrame = 0
+	m.thinkingFrame, m.elapsed = 0, turnClock{began: time.Now()} // working.go
 	return thinkingTick(m.thinkingGen)
 }
 
@@ -1299,9 +1299,9 @@ func (m chatModel) awaitingAnswer() bool {
 	return i < 0 || i >= len(m.turns) || strings.TrimSpace(m.turns[i].text) == ""
 }
 
-// thinkingLine is the indicator as drawn for the current frame (working.go).
-func (m chatModel) thinkingLine() string {
-	return m.workingLine()
+// thinkingOnly reports whether nothing has come of the turn yet (agentpanel.go).
+func (m chatModel) thinkingOnly() bool {
+	return m.awaitingAnswer() && !m.turnActed
 }
 
 func (m chatModel) handleThinkingTick(msg thinkingTickMsg) (tea.Model, tea.Cmd) {
@@ -1316,7 +1316,7 @@ func (m chatModel) handleThinkingTick(msg thinkingTickMsg) (tea.Model, tea.Cmd) 
 	if !m.workingShown() {
 		return m, nil // the turn is over; the indicator is done (working.go)
 	}
-	m.thinkingFrame++
+	m.tickWorking(time.Now()) // working.go
 	m.refreshViewport()
 	return m, thinkingTick(msg.gen)
 }
@@ -2253,7 +2253,7 @@ func (m chatModel) handleToken(msg tokenMsg) (tea.Model, tea.Cmd) {
 func (m *chatModel) appendTurn(t turn) int {
 	t.text = sanitizeText(t.text)
 	t.reasoning = sanitizeText(t.reasoning)
-	m.turns = append(m.turns, t)
+	m.turns = append(m.turns, m.place(t)) // agentpanel.go
 	return len(m.turns) - 1
 }
 
@@ -2533,7 +2533,7 @@ func (m chatModel) answerApproval(decision string) (tea.Model, tea.Cmd) {
 	}
 	m.approvalReply <- decision
 
-	m.appendTurn(turn{role: roleSystem, text: approvalOutcomeLine(*m.pendingApproval, decision)})
+	m.appendTurn(approvalTurn(approvalOutcomeLine(*m.pendingApproval, decision))) // activityline.go
 	m.pendingApproval = nil
 	m.approvalReply = nil
 	m.state = stateStreaming
@@ -2545,7 +2545,7 @@ func (m chatModel) answerApproval(decision string) (tea.Model, tea.Cmd) {
 // decided. It stays in the transcript after the panel is gone, because "did I
 // approve that?" is a question worth being able to answer by scrolling up.
 func approvalOutcomeLine(req protocol.ToolApprovalRequest, decision string) string {
-	name := req.Server + "__" + req.Tool
+	name := approvalName(req) // diffview.go: an edit by its file
 	switch decision {
 	case protocol.ApprovalApprove:
 		return "✓ approved " + name
@@ -2588,7 +2588,7 @@ func (m *chatModel) noteToolActivity(a protocol.ToolActivity) {
 	t := activityTurn(a, line) // a call's line in parts, or a step's (activityline.go)
 	if a.CallID != "" {
 		if idx, ok := m.activityTurns[a.CallID]; ok && idx < len(m.turns) {
-			m.turns[idx] = t
+			m.turns[idx] = m.turns[idx].replacedBy(t, m.elapsed.secs) // agentpanel.go
 			return
 		}
 		m.activityTurns[a.CallID] = len(m.turns)
@@ -2709,33 +2709,31 @@ func (m *chatModel) refreshViewport() {
 	follow := m.viewport.AtBottom()
 	m.refreshPending = false
 
-	turns := m.turns
-	waiting := m.awaitingAnswer()
-	if waiting && m.streamAssistant >= 0 && m.streamAssistant < len(turns) {
-		// The answer's turn exists (reasoning opened it) but holds no text:
-		// drawing it would put an empty "Mochiii:" above the indicator.
-		turns = append(append([]turn(nil), turns[:m.streamAssistant]...), turns[m.streamAssistant+1:]...)
+	// What is drawn is made from the turns, not the turns themselves: the calls of a
+	// run are one card, and an answer that holds no text yet (reasoning opened it) is
+	// left out -- drawing it would put an empty header above the panel.
+	shown, _ := m.shownNow()
+	shown = m.takeLiveSteps(shown) // agentpanel.go: they are in the panel
+	// Wrapped BEFORE the panel, which is drawn to the width: wrapping its edges cost three
+	// allocations a token (repaintceiling_test.go). Wrapping is line by line: nothing else changes.
+	content := wrapToWidth(m.transcriptOf(shown), m.viewport.Width) // inline.go: in inline mode, only what is not printed yet
+	if panel := m.workPanel(); panel != "" {
+		content = withIndicator(content, panel) // one concatenation, one allocation a token (working.go)
 	}
-	content := m.transcriptOf(turns)           // inline.go: in inline mode, only what is not printed yet
-	if m.workingShown() || m.rateWaitShown() { // for the whole turn (working.go)
-		// The blank line and the line itself in one concatenation: this runs for
-		// every streamed token, and each concatenation is an allocation
-		// (renderbench_test.go).
-		content = withIndicator(content, m.indicatorLine())
-	}
+	var tail string // what follows the panel, wrapped by itself
 	if m.turnInFlight() && len(m.tasks) > 0 {
-		content += "\n\n" + renderTaskList(m.tasks)
+		tail += "\n\n" + renderTaskList(m.tasks)
 	}
 	if m.turnInFlight() && m.taskRunning() {
-		content += "\n\n" + renderTaskMeter(*m.taskStatus)
+		tail += "\n\n" + renderTaskMeter(*m.taskStatus)
 	}
 	if m.state == stateEditReview && m.reviewPrepared != nil {
-		content += "\n\n" + renderReviewPanel(m.workspaceRoot, m.reviewIndex, len(m.reviewBlocks), m.reviewPrepared)
+		tail += "\n\n" + renderReviewPanel(m.workspaceRoot, m.reviewIndex, len(m.reviewBlocks), m.reviewPrepared, m.viewport.Width)
 	}
 	if m.state == stateToolApproval && m.pendingApproval != nil {
-		content += "\n\n" + renderApprovalPanel(*m.pendingApproval)
+		tail += "\n\n" + renderApprovalPanel(*m.pendingApproval, m.viewport.Width)
 	}
-	m.setLive(wrapToWidth(content, m.viewport.Width)) // inline.go: and, in inline mode, its height
+	m.setLive(content + wrapToWidth(tail, m.viewport.Width)) // inline.go: and, in inline mode, its height
 	if follow {
 		m.viewport.GotoBottom()
 	}
@@ -2801,17 +2799,19 @@ const turnSeparator = "\n\n"
 func renderTurnBlock(t turn, width int) string {
 	switch t.role {
 	case roleUser:
-		return renderUserBlock(t.text, width) // a shaded bar, not "You:" (userbar.go)
+		return renderUserBlock(t.text, width) // a shaded bar (userbar.go)
 	case roleAssistant:
 		// The answer only. A thinking model's reasoning is kept on the turn but
-		// not drawn -- while it streams, refreshViewport shows the one-line
-		// "💭 thinking" indicator instead (see awaitingAnswer).
+		// not drawn -- while it streams, the panel at the end of the chat says
+		// "Thinking…" instead (see awaitingAnswer).
 		if t.plainAnswer() {
-			return renderCommandReply(t) // replyink.go
+			return renderCommandReply(t, width) // replyink.go
 		}
 		// A model's answer is markdown and is drawn as markdown (markdown.go).
 		// It needs the width: a table is laid out to fit it.
-		return renderAnswer(t.text, width)
+		return renderReply(t, width) // agentpanel.go
+	case roleSteps:
+		return renderSteps(t.panel, width)
 	case roleSystem, roleActivity, roleApprovalLost:
 		return renderSystemTurn(t, width) // a tool call's line is drawn from its parts
 	case roleSevered:
@@ -2822,93 +2822,93 @@ func renderTurnBlock(t turn, width int) string {
 	return ""
 }
 
-// severedDecay is the fade the rail is drawn from: dense to sparse, left to
-// right. Four stages rather than a gradient of colour because a terminal's
-// colour support is a variable and its glyph set is not -- the fade still
-// reads as a fade in a monochrome terminal, which is where an error most needs
-// to be legible.
-const severedDecay = "▓▒░·"
+// WHAT MUST BE READ IS A CARD (owner, 2026-12-20, with a picture of the chat:
+// "alter this into this, this looks so stale"): a prompt that got no answer, a
+// note, a key to paste. A box with a title, its text wrapped inside it.
+//
+// Until then a failed prompt was a red rail fading across the terminal, and the
+// rest was grey text from edge to edge. What the rail's comment said still
+// holds: the daemon's own words are shown in full, in plain text, because a
+// marker that looks striking and hides the actual error would be a worse bug
+// than the silence it replaced. Only its title and its edge are in the colour of
+// an error.
+//
+// NEVER ROUND AN ANSWER OR CODE. A drag over a card's rows takes its sides along
+// (the owner was told, and chose the outline); what people copy is outside one.
+// /copy draws at width 0, where there is no edge to draw to, and gets the words
+// alone -- as does a terminal too narrow for a box.
 
-// severedLabel opens the rail. Block glyphs rather than an emoji: this line has
-// to survive a terminal that renders emoji at double width and one that renders
-// them as a replacement box, and "⚠" is already spoken for by the cut-off
-// answer notice -- two different failures should not open with the same mark.
-const severedLabel = "▚▚ LINK SEVERED "
+// cardMinWidth is the narrowest a card is drawn.
+const cardMinWidth = 30
 
-// The line under the rail: what happened to the prompt. Two, because the two
+// cardText is a part of a card: its words, and the style they are drawn in.
+type cardText struct {
+	text  string
+	style lipgloss.Style
+	asIs  bool // another's words: no command in it is picked out
+}
+
+// renderCard draws title over body in a box width columns wide.
+//
+// WRAPPED BEFORE IT IS COLOURED, one row at a time: a colour that ran over the
+// end of a row would be ended by the box's side, and the next row would be drawn
+// in the terminal's own.
+func renderCard(edge lipgloss.Style, title cardText, body []cardText, width int) string {
+	boxed := width >= cardMinWidth
+	rows := make([]string, 0, 8)
+	add := func(part cardText) {
+		text := strings.ReplaceAll(part.text, "\t", "    ") // a tab measures nothing and takes room
+		if boxed {
+			text = wrapToWidth(text, width-promptBoxSides)
+		}
+		for _, row := range strings.Split(text, "\n") {
+			rows = append(rows, part.ink(row)) // replyink.go
+		}
+	}
+	for _, part := range append([]cardText{{title.text, title.style, true}}, body...) {
+		add(part)
+	}
+	if !boxed {
+		return strings.Join(rows, "\n")
+	}
+	side := edge.Render(promptSide)
+	for i, r := range rows {
+		rows[i] = side + " " + padToWidth(r, width-promptBoxSides) + " " + side
+	}
+	line := strings.Repeat(promptRule, width-2)
+	return edge.Render("╭"+line+"╮") + "\n" + strings.Join(rows, "\n") + "\n" + edge.Render("╰"+line+"╯")
+}
+
+// severedLabel is the title of a prompt that never reached the daemon. A plain
+// triangle rather than an emoji: this line has to survive a terminal that renders
+// emoji at double width and one that renders them as a replacement box, and "⚠"
+// is already spoken for by the cut-off answer notice -- two different failures
+// should not open with the same mark.
+const severedLabel = "▲ LINK SEVERED"
+
+// The last line of the card: what happened to the prompt. Two, because the two
 // failures are not the same event, and "nothing was sent" under a provider's
 // refusal was a false statement about what left the machine.
 const (
-	severedNotSent    = "↳ nothing was sent — this prompt never reached the daemon"
-	severedUnanswered = "↳ the prompt was sent, but no answer came back"
+	severedNotSent    = "nothing was sent — this prompt never reached the daemon"
+	severedUnanswered = "the prompt was sent, but no answer came back"
 )
 
 // renderSevered draws a prompt that got no answer: footnote says whether it
 // ever left the machine.
-//
-// THE SHAPE IS THE MESSAGE. A boxed red error is what every program prints and
-// is therefore what a reader's eye has learned to skip; this is a transmission
-// visibly decaying to nothing across the width of the terminal, which is
-// literally what happened. Underneath it, in plain text and unstyled by
-// anything that could obscure it, the daemon's own words -- because a marker
-// that looks striking and hides the actual error would be a worse bug than the
-// silence it replaced.
 func renderSevered(detail string, width int, footnote string) string {
-	var b strings.Builder
-
-	// The rail fills whatever is left. Skipped entirely when there is no room:
-	// a fade squeezed into four columns is not a fade, and this client is
-	// expected to survive widths down to zero (see narrowterminal_test.go).
-	// When it IS skipped the label loses its trailing space too -- a bold,
-	// coloured space at the end of a line is invisible until someone selects
-	// the text, and then it looks like a mistake.
-	if remaining := width - lipgloss.Width(severedLabel); remaining > 8 {
-		dense, sparse := severedRail(remaining)
-		b.WriteString(severedStyle.Render(severedLabel))
-		b.WriteString(errorStyle.Render(dense))
-		b.WriteString(helpStyle.Render(sparse))
-	} else {
-		b.WriteString(severedStyle.Render(strings.TrimRight(severedLabel, " ")))
-	}
-
-	// Indented under the rail so the error belongs to it visually, and rendered
-	// in the error colour rather than faint: this is the part the user actually
-	// needs to read.
-	b.WriteString("\n" + errorStyle.Render("  "+detail))
-	b.WriteString("\n" + helpStyle.Render("  "+footnote))
-	return b.String()
+	return renderFailure(severedLabel, detail, footnote, width)
 }
 
-// severedRail builds the fade and splits it where the colour changes.
-//
-// Returned as two pieces rather than one string so the caller can style the
-// dense head and the sparse tail differently, which is what turns a row of
-// glyphs into something that looks like it is receding.
-func severedRail(width int) (dense, sparse string) {
-	stages := []rune(severedDecay)
-	per := width / len(stages)
-	if per < 1 {
-		per = 1
-	}
-	var all []rune
-	for _, r := range stages {
-		for i := 0; i < per && len(all) < width; i++ {
-			all = append(all, r)
-		}
-	}
-	// Any remainder is the faintest glyph: a fade must end at its lightest, not
-	// restart. Integer division leaves up to len(stages)-1 columns short.
-	for len(all) < width {
-		all = append(all, stages[len(stages)-1])
-	}
-	// The split point is where the fade stops being "solid". Half the rail is
-	// dense, half is sparse.
-	cut := per * 2
-	if cut > len(all) {
-		cut = len(all)
-	}
-	return string(all[:cut]), string(all[cut:])
+// renderFailure is the card of something that did not happen: what, why, and
+// what that means for the prompt.
+func renderFailure(label, detail, footnote string, width int) string {
+	return renderCard(errorStyle, cardText{text: label, style: severedStyle},
+		[]cardText{{text: detail, style: assistantStyle}, {text: footnote, style: statusLineStyle}}, width)
 }
+
+// noteOpening is how a note opens: news, not an answer to anything (note()).
+const noteOpening = "Note: "
 
 // renderReviewPanel shows one edit block as a diff: the whole SEARCH block
 // as removed lines, the whole REPLACE block as added lines, plus the
@@ -2923,19 +2923,19 @@ func severedRail(width int) (dense, sparse string) {
 // cleaning the block on the way in would silently corrupt the edit it is
 // about to apply. The block therefore stays byte-exact for the writer, and
 // only the copy going to the screen is filtered.
-func renderReviewPanel(root string, index, total int, p *editapply.PreparedEdit) string {
+func renderReviewPanel(root string, index, total int, p *editapply.PreparedEdit, width int) string {
 	var b strings.Builder
-	b.WriteString(brandStyle.Render(fmt.Sprintf("--- edit %d/%d: %s (lines %d-%d) ---", index+1, total, sanitizeText(p.Block.FilePath), p.StartLine, p.EndLine)))
+	b.WriteString(mdStyles[penHeading].Render(fmt.Sprintf("Edit %d of %d: %s", index+1, total, sanitizeText(p.Block.FilePath))) + statusLineStyle.Render(fmt.Sprintf(" · lines %d-%d", p.StartLine, p.EndLine)))
 	// An edit that leaves the project, or changes its MOCHIII.md, says so before the diff.
 	if warn := reviewWarning(root, p); warn != "" { // instructions.go
 		b.WriteString("\n" + diffRemovedStyle.Render(warn))
 	}
-	for _, l := range strings.Split(sanitizeText(p.Block.Search), "\n") {
-		b.WriteString("\n" + diffRemovedStyle.Render("- "+l))
-	}
-	for _, l := range strings.Split(sanitizeText(p.Block.Replace), "\n") {
-		b.WriteString("\n" + diffAddedStyle.Render("+ "+l))
-	}
+	// The lines as they are in the file, numbered from where the edit starts: what
+	// comes out on red, then what goes in on green, each row the window's width
+	// (diffview.go). Until 2026-12-21 they were "- " and "+ " lines in red and teal
+	// text, which the owner found hard to tell apart from the rest of the screen.
+	// An empty side draws no rows: a new file has nothing to take out.
+	b.WriteString("\n" + renderDiff(sanitizeText(p.Block.Search), sanitizeText(p.Block.Replace), p.StartLine, width))
 	// Surfaced next to the diff for the same reason the CLI does it: the user is
 	// about to approve this write, and a match that needed whitespace/encoding
 	// tolerance is something they should see before they do.
@@ -2959,7 +2959,7 @@ func renderReviewPanel(root string, index, total int, p *editapply.PreparedEdit)
 // tool touches -- that is the honest description of an ordinary subprocess
 // running with the user's own privileges, and dressing it up as "sandboxed"
 // would be the single most damaging sentence this product could print.
-func renderApprovalPanel(req protocol.ToolApprovalRequest) string {
+func renderApprovalPanel(req protocol.ToolApprovalRequest, width int) string {
 	// ONE QUESTION, ONE LINE -- plus a second only when there is a real risk to
 	// name. This used to print a header, the raw JSON arguments, a lane
 	// sentence and the tool's full description: a dozen lines for "mkdir -p
@@ -2973,13 +2973,12 @@ func renderApprovalPanel(req protocol.ToolApprovalRequest) string {
 	// repaint the question being answered -- forged consent. Nothing is
 	// TRUNCATED either: the approval binds to a digest of all of it, so all of
 	// it is shown.
-	var b strings.Builder
-	b.WriteString(accentStyle.Render(approvalQuestion(req)))
-
+	question, code := editApproval(req, width) // diffview.go: an edit is asked in words, its lines under the card
+	body := []cardText{{question, assistantStyle, true}}
 	if risks := approvalRisks(req); len(risks) > 0 {
-		b.WriteString("\n" + diffRemovedStyle.Render(strings.Join(risks, " · ")))
+		body = append(body, cardText{strings.Join(risks, " · "), diffRemovedStyle, true})
 	}
-	return b.String()
+	return renderCard(inkNoteStyle, cardText{text: approvalTitle, style: inkNoteStyle.Bold(true)}, body, width) + code
 }
 
 // Kept word for word with clients/vscode/media/main.js.
@@ -3124,8 +3123,8 @@ func (m chatModel) view() string { // View (inline.go) draws nothing once quitti
 
 	var bottomLine, help string
 	if m.state == stateEditReview && m.reviewPrepared != nil {
-		bottomLine = m.promptBox(accentStyle.Render(fmt.Sprintf("edit %d/%d: %s", m.reviewIndex+1, len(m.reviewBlocks), sanitizeText(m.reviewPrepared.Block.FilePath))))
-		help = helpStyle.Render(m.approvalKeysLine(reviewHelpText, "n skip · q cancel remaining"))
+		bottomLine = m.promptBox(assistantStyle.Render(fmt.Sprintf("Apply edit %d of %d to %s ?", m.reviewIndex+1, len(m.reviewBlocks), sanitizeText(m.reviewPrepared.Block.FilePath))))
+		help = renderKeys(m.approvalKeysLine(reviewHelpText, "n skip · q cancel remaining"))
 	} else if m.state == stateToolApproval && m.pendingApproval != nil {
 		// The keys, and only the keys: the question is already on screen.
 		keys := approvalHelpText
@@ -3137,7 +3136,7 @@ func (m chatModel) view() string { // View (inline.go) draws nothing once quitti
 		if m.taskRunning() {
 			keys = strings.Replace(keys, "for this turn", "for this whole task", 1)
 		}
-		bottomLine = m.promptBox(accentStyle.Render(m.approvalKeysLine(keys, "n no · esc stop")))
+		bottomLine = m.promptBox(renderKeys(m.approvalKeysLine(keys, "n no · esc stop")))
 	} else {
 		popupStr, _ := m.renderSlashPopup()
 		if popupStr != "" {
@@ -3146,7 +3145,7 @@ func (m chatModel) view() string { // View (inline.go) draws nothing once quitti
 			bottomLine = m.promptBoxInput() // a long prompt over several rows (promptinput.go), its hidden rows counted on the rules
 		}
 		if m.turnInFlight() {
-			help = helpStyle.Render(interruptHelpText)
+			help = renderKeys(interruptHelpText)
 		} else {
 			help = renderKeys(helpText) // replyink.go
 		}
@@ -3189,7 +3188,7 @@ func (m chatModel) slashMatches() []slashDef {
 
 var popupStyle = lipgloss.NewStyle().
 	Border(lipgloss.RoundedBorder()).
-	BorderForeground(lipgloss.Color("240")).
+	BorderForeground(colorDim).
 	Padding(0, 1)
 
 var selectedItemStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("205")).Bold(true)
@@ -3235,12 +3234,13 @@ func (m chatModel) renderSlashPopup() (string, int) {
 // one row each -- up to four coloured rows above the transcript on an ordinary
 // turn, appearing and disappearing as turns went by so the transcript jumped
 // up and down. The user asked for a clean screen with only the prompt, so the
-// header is a single fixed row and noticeLines is shown on demand by /context.
-// Nothing was dropped: it is the same text, one command away.
+// header is a single fixed row and /context shows the notices, word for word.
 func (m chatModel) renderHeader() string {
+	if m.inline.on {
+		return m.chatHeader() // inline.go: only what nothing else says
+	}
 	brand := brandStyle.Render(lotusGlyph+" "+brandName) + m.autoHeaderBadge() // autoapprove.go
-	// The active spec is shown: it changes what every prompt does.
-	if m.activeSpec != "" {
+	if m.activeSpec != "" {                                                    // it changes what every prompt does
 		brand += "  " + helpStyle.Render("spec: "+sanitizeText(strings.TrimSuffix(path.Base(m.activeSpec), ".md")))
 	}
 	// Only a state worth reading is shown -- an error, an approval, a review.
@@ -3365,7 +3365,7 @@ func (m *chatModel) resizeViewport() {
 	if !m.ready {
 		return // terminal size not known yet; the first WindowSizeMsg sizes everything
 	}
-	inputLines, helpLines := m.promptRows(), 1 // the prompt is one row, or three in its box (promptbox.go)
+	inputLines, helpLines := m.promptRows(), 1 // the prompt is one row, or three or more in its box (promptbox.go)
 	vpHeight := m.height - m.headerLineCount() - inputLines - helpLines - m.statusRows()
 	if vpHeight < 1 {
 		vpHeight = 1

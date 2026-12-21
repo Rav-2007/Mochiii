@@ -25,12 +25,14 @@ func TestTheChatSaysItIsWorkingWhileAToolRuns(t *testing.T) {
 	m.refreshViewport()
 
 	view := ansi.Strip(m.viewport.View())
-	if !strings.Contains(view, "working… (esc to stop)") {
+	if !strings.Contains(view, "Mochiii  Working…") {
 		t.Fatalf("nothing says it is working while a tool runs:\n%s", view)
 	}
 	lines := strings.Split(strings.TrimRight(view, "\n "), "\n")
-	if last := strings.TrimSpace(lines[len(lines)-1]); !strings.HasSuffix(last, "working… (esc to stop)") {
-		t.Errorf("the working line is not the last line of the chat: %q", last)
+	for i := len(lines) - 1; i >= 0 && !strings.Contains(lines[i], "Mochiii  Working…"); i-- {
+		if !strings.HasPrefix(lines[i], "│") && !strings.HasPrefix(lines[i], "╰") {
+			t.Errorf("the working panel is not the last thing in the chat: %q is under it", lines[i])
+		}
 	}
 
 	// A tool running before any answer text is working too, not thinking.
@@ -39,13 +41,13 @@ func TestTheChatSaysItIsWorkingWhileAToolRuns(t *testing.T) {
 	m2, _ = pressEnter(m2)
 	m2.noteToolActivity(call("c1", "sandbox_exec", "go test ./...", protocol.ToolPhaseRunning, 0))
 	m2.refreshViewport()
-	if v := ansi.Strip(m2.viewport.View()); !strings.Contains(v, "working… (esc to stop)") || strings.Contains(v, "thinking…") {
+	if v := ansi.Strip(m2.viewport.View()); !strings.Contains(v, "Mochiii  Working…") || strings.Contains(v, "Thinking…") {
 		t.Errorf("a tool running before the answer is not called working:\n%s", v)
 	}
 
 	req := inProjectRequest()
 	next, _ = m.Update(toolApprovalMsg{req: req, reply: make(chan string, 1)})
-	if v := ansi.Strip(next.(chatModel).viewport.View()); strings.Contains(v, "(esc to stop)") {
+	if v := ansi.Strip(next.(chatModel).viewport.View()); strings.Contains(v, "Working…") {
 		t.Errorf("the working line is drawn over a question waiting for the person:\n%s", v)
 	}
 }

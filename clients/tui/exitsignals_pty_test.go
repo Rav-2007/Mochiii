@@ -107,7 +107,7 @@ func toIdleForSignal(t *testing.T, sc *screen, master *os.File) {
 		t.Fatalf("the client never drew. Screen:\n%q", sc.text())
 	}
 	_, _ = master.Write([]byte("x\x7f"))
-	if !sc.waitFor(helpText, 15*time.Second) {
+	if !sc.waitFor("(ctrl+space)", 15*time.Second) { // under the prompt, on the first screen and in a chat
 		t.Fatalf("never reached idle. Screen:\n%q", sc.text())
 	}
 }

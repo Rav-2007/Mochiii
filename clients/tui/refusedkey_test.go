@@ -197,10 +197,10 @@ func TestOnlyAPromptThatNeverLeftIsSaidToHaveNeverLeft(t *testing.T) {
 	dropped := askAndFail(t, "q", streamErrMsg{err: errors.New("read unix: connection reset by peer"), sent: true})
 	ownLimit := askAndFail(t, "q", streamErrMsg{err: errors.New("today's spending limit is met"), sent: true, class: "spend_limit"})
 
-	if out := renderTranscript(notSent.turns, 80); !strings.Contains(out, "nothing was sent") || !strings.Contains(out, "LINK SEVERED") {
+	if out := cardWords(renderTranscript(notSent.turns, 80)); !strings.Contains(out, "nothing was sent") || !strings.Contains(out, "LINK SEVERED") {
 		t.Errorf("a prompt that never reached the daemon is not reported as unsent:\n%s", out)
 	}
-	out := renderTranscript(sent.turns, 80)
+	out := cardWords(renderTranscript(sent.turns, 80))
 	if strings.Contains(out, "nothing was sent") || strings.Contains(out, "never reached the daemon") {
 		t.Errorf("a prompt the daemon answered with an error is reported as never sent:\n%s", out)
 	}
@@ -210,13 +210,13 @@ func TestOnlyAPromptThatNeverLeftIsSaidToHaveNeverLeft(t *testing.T) {
 		!strings.Contains(out, "the model provider did not answer this prompt; Mochiii's own connection is fine") {
 		t.Errorf("a provider's refusal is drawn as a severed link:\n%s", out)
 	}
-	if out := renderTranscript(ownLimit.turns, 80); strings.Contains(out, "LINK SEVERED") || strings.Contains(out, "provider") ||
+	if out := cardWords(renderTranscript(ownLimit.turns, 80)); strings.Contains(out, "LINK SEVERED") || strings.Contains(out, "provider") ||
 		!strings.Contains(out, "Mochiii did not send this prompt on") {
 		t.Errorf("Mochiii's own refusal is drawn as the provider's or as a severed link:\n%s", out)
 	}
 	// A connection that dropped mid-turn has no daemon left to say why: that
 	// one IS a severed link.
-	if out := renderTranscript(dropped.turns, 80); !strings.Contains(out, "LINK SEVERED") ||
+	if out := cardWords(renderTranscript(dropped.turns, 80)); !strings.Contains(out, "LINK SEVERED") ||
 		!strings.Contains(out, "was sent, but no answer came back") {
 		t.Errorf("a connection that dropped mid-turn is not drawn as severed:\n%s", out)
 	}

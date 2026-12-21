@@ -68,7 +68,8 @@ func copyViewKeys() string {
 
 // openCopyView is /copy.
 func (m chatModel) openCopyView() (tea.Model, tea.Cmd) {
-	body := trimLineEnds(renderTranscript(m.turns, 0))
+	shown, _ := m.shownNow() // agentpanel.go
+	body := trimLineEnds(renderTranscript(shown, 0))
 	if strings.TrimSpace(ansi.Strip(body)) == "" {
 		return m.sayLocally("Nothing to copy yet: the chat is empty.")
 	}

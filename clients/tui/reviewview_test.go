@@ -46,7 +46,7 @@ func longEditReview(t *testing.T) (chatModel, string) {
 func TestALongEditIsReviewedFromItsBeginning(t *testing.T) {
 	m, _ := longEditReview(t)
 	screen := ansi.Strip(m.View())
-	for _, want := range []string{"--- edit 1/1: foo.go", "- func old() {}", "FIRST-LINE"} {
+	for _, want := range []string{"Edit 1 of 1: foo.go", "- func old() {}", "FIRST-LINE"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the screen asking to apply the edit does not show %q:\n%s", want, screen)
 		}

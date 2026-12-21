@@ -99,6 +99,13 @@ func (m chatModel) promptRunesShown() (lo, hi int) {
 // pos when it is there more than once.
 func findSelection(rs []rune, sel string, lo, hi, pos int) (start, end int, ok bool) {
 	words := strings.Fields(sel)
+	// A drag, or a triple click, that took in the box's sides (promptbox.go).
+	if len(words) > 0 && words[0] == promptSide {
+		words = words[1:]
+	}
+	if n := len(words); n > 0 && words[n-1] == promptSide {
+		words = words[:n-1]
+	}
 	if len(words) > 0 {
 		words[0] = strings.TrimPrefix(words[0], promptMark) // a drag that began on the ➤
 		if words[0] == "" {

@@ -58,17 +58,17 @@ import (
 // raw HTML are drawn as written. Text that already carries colour of its own
 // (the SGR the sanitiser lets through) is passed on untouched.
 
-// assistantLabel opens every answer: a curved arrow, not a name (owner,
-// 2026-11-21: "remove the mochiii in reply, it should just reply with the
-// curved arrow", with a picture of an arrow that loops before it points right
-// -- ↬, RIGHTWARDS ARROW WITH LOOP). Until then "Mochiii: ". Drawn in the
-// list markers' blue (penMarker); a question is the shaded ➤ bar (userbar.go).
-const assistantLabel = "↬ "
+// assistantLabel is the header of every answer, on a row of its own in the brand's
+// pink: who is speaking, and under it what was said, from the first column, so a
+// drag over an answer takes its words and nothing else. Since 2026-12-20, by the
+// owner's ask (agentpanel.go); from 2026-11-21 until then answers opened with a
+// curved arrow, "↬ ", and no name, which read as a message and not as an agent.
+const assistantLabel = "✦ " + brandName
 
 // renderPlainAnswer is an answer drawn as it came, not as markdown -- a
-// command's own output: the label, then the text, each in its own colour.
+// command's own output: the header, then the text, each in its own colour.
 func renderPlainAnswer(text string) string {
-	return mdStyles[penMarker].Render(assistantLabel) + assistantStyle.Render(text)
+	return mdStyles[penLabel].Render(assistantLabel) + "\n" + assistantStyle.Render(text)
 }
 
 // mdTab is what a tab is drawn as. Lip Gloss turned a tab into four spaces
@@ -99,6 +99,7 @@ const (
 	penRule                   // structure: borders, rules, fences, addresses
 	penMath                   // a formula, drawn from its TeX (latex.go)
 	penMathBold               // a vector in a formula
+	penLabel                  // the header of an answer
 	penCount
 )
 
@@ -350,29 +351,16 @@ func (r *mdRenderer) render(src string) {
 			continue
 		}
 
-		// A paragraph line. The first one of an answer carries the label, as
-		// "↬ the answer" ("Mochiii: the answer" until 2026-11-21).
+		// A paragraph line.
+		r.labelOwnLine()
 		body := strings.TrimLeft(line, " ")
 		r.runs = r.inline(r.runs[:0], body, penBody)
-		if !r.labelled {
-			r.labelled = true
-			r.startLine()
-			r.flow.begin(&r.b, r.pens, r.width, r.width, "", nil)
-			r.flow.feed(assistantLabel, penMarker)
-			for _, run := range r.runs {
-				r.flow.feedRun(run)
-			}
-			r.flow.finish()
-			continue
-		}
 		indent := r.capIndent(len(line) - len(body))
 		r.flowLine(spaceString(indent), indent, spaceString(indent), indent, r.runs)
 	}
 	if !r.labelled {
 		// Nothing but blank lines, or nothing: the label alone, as before.
-		r.b.WriteString(r.pens.open[penMarker])
-		r.b.WriteString(assistantLabel)
-		r.b.WriteString(r.pens.close[penMarker])
+		r.labelOwnLine()
 		r.blank = false
 	}
 }
@@ -484,17 +472,16 @@ func (r *mdRenderer) blankLine() {
 	r.blank = true
 }
 
-// labelOwnLine writes the label on a line of its own, for an answer that opens
-// with something a label cannot sit in front of: a heading, a table, a list.
+// labelOwnLine writes the header above the first thing an answer says.
 func (r *mdRenderer) labelOwnLine() {
 	if r.labelled {
 		return
 	}
 	r.labelled = true
 	r.startLine()
-	r.b.WriteString(r.pens.open[penMarker])
-	r.b.WriteString(strings.TrimRight(assistantLabel, " "))
-	r.b.WriteString(r.pens.close[penMarker])
+	r.b.WriteString(r.pens.open[penLabel])
+	r.b.WriteString(assistantLabel)
+	r.b.WriteString(r.pens.close[penLabel])
 	r.afterLabel = true
 }
 

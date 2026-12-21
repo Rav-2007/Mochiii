@@ -175,7 +175,7 @@ func TestClear_AnUnsavedChatIsAskedSaveOrClear(t *testing.T) {
 	}
 	// The question is where the prompt was, between its rules -- not a line of chat.
 	rows := promptAndBelow(m)
-	if !strings.HasPrefix(rows[1], newChatQuestion) || !strings.HasPrefix(rows[0], promptRule) {
+	if !strings.HasPrefix(inBox(rows[1]), newChatQuestion) || !isPromptRule(rows[0], m.width) {
 		t.Errorf("the question is not in the prompt's place:\n%s", strings.Join(rows, "\n"))
 	}
 	for _, old := range []string{"/clear again", "/save keeps it"} {

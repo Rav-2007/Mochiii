@@ -25,20 +25,19 @@ func statusText(m chatModel) string { return ansi.Strip(m.statusLine()) }
 // drawn and this fails on its first assertion.
 func TestTheLineUnderThePromptNamesTheModelAndProvider(t *testing.T) {
 	m := connectedModel(t, nvidiaInForce(t))
-	if got := statusText(m); got != "z-ai/glm-5.3 · NVIDIA" {
+	if got := statusText(m); got != "● NVIDIA · z-ai/glm-5.3" {
 		t.Errorf("the line reads %q, want the model and the provider", got)
 	}
-	// The first row under the prompt (the project and auto-approve rows follow
-	// it since 2026-11-21, autoapprove.go); the help line is the last.
+	// The first row under the prompt; what can be done now is the last (actionRow).
 	lines := strings.Split(ansi.Strip(m.View()), "\n")
 	last := len(lines) - 1
-	if lines[last] != helpText || !strings.HasPrefix(lines[last-m.statusRows()], "z-ai/glm-5.3 · NVIDIA") {
+	if lines[last] != "  "+autoOffText+" · "+chatHints[1] || !strings.HasPrefix(lines[last-m.statusRows()], "  ● NVIDIA · z-ai/glm-5.3") {
 		t.Errorf("the line is not the first row under the prompt:\n%s", strings.Join(lines[max(0, last-5):], "\n"))
 	}
 
 	// Once the session has been billed, what it cost is on the line too.
 	m.sessionUsage = usageTotals{turns: 1, prompt: 3500, completion: 343, cost: 0.0027}
-	if got := statusText(m); got != "z-ai/glm-5.3 · NVIDIA · 3.8K tokens · $0.0027" {
+	if got := statusText(m); got != "● NVIDIA · z-ai/glm-5.3 · 3.8K tokens · $0.0027" {
 		t.Errorf("after a turn the line reads %q", got)
 	}
 	// A provider that reports no cost is not shown as free.
@@ -74,19 +73,19 @@ func TestTheLineSaysOnlyWhatIsKnown(t *testing.T) {
 	}
 	// An older daemon with its stored key in use: the provider, and no model.
 	older.InUse, older.EnvOverride, older.APIBase = true, false, mustProvider(t, "groq").APIBase
-	if got := statusText(connectedModel(t, older)); got != "Groq" {
+	if got := statusText(connectedModel(t, older)); got != "● Groq" {
 		t.Errorf("an older daemon with a stored key: the line reads %q, want Groq", got)
 	}
 	// A tier's name stands in for a model id only when there is no id.
 	tiered := nvidiaInForce(t)
 	tiered.Model, tiered.ModelSlug = "fast", "anthropic/claude-haiku-4.5"
-	if got := statusText(connectedModel(t, tiered)); !strings.HasPrefix(got, "anthropic/claude-haiku-4.5 · ") {
+	if got := statusText(connectedModel(t, tiered)); !strings.HasSuffix(got, " · anthropic/claude-haiku-4.5") {
 		t.Errorf("a tier is shown by its name, not the provider's id: %q", got)
 	}
 	// This client's own choice is what its prompts name.
 	chosen := connectedModel(t, nvidiaInForce(t))
 	chosen.preferredTier, chosen.preferredSlug = "kimi", "moonshotai/kimi-k3"
-	if got := statusText(chosen); !strings.HasPrefix(got, "moonshotai/kimi-k3 · NVIDIA") {
+	if got := statusText(chosen); got != "● NVIDIA · moonshotai/kimi-k3" {
 		t.Errorf("a model chosen here is not the one shown: %q", got)
 	}
 }
@@ -169,7 +168,7 @@ func TestWhatIsInForceIsAskedAtStartAndAfterAChange(t *testing.T) {
 	// And the answer is what the line then reads.
 	answer, _ := findMsg[connInfoMsg](refreshConnCmd(m.clientName))
 	updated, _ := m.Update(answer)
-	if got := statusText(updated.(chatModel)); got != "z-ai/glm-5.3 · NVIDIA" {
+	if got := statusText(updated.(chatModel)); got != "● NVIDIA · z-ai/glm-5.3" {
 		t.Errorf("after the answer the line reads %q", got)
 	}
 }
@@ -205,7 +204,7 @@ func TestEveryPartOfTheLineIsDrawnInItsColour(t *testing.T) {
 	if !strings.Contains(line, steel+"z-ai/glm-5.3") {
 		t.Errorf("the model is not in its own colour: %q", line)
 	}
-	for _, part := range []string{" · ", "NVIDIA", "3.8K tokens", "$0.0027"} {
+	for _, part := range []string{" · ", " NVIDIA", "3.8K tokens", "$0.0027"} {
 		if !strings.Contains(line, grey+part) {
 			t.Errorf("%q is not drawn in the line's grey: %q", part, line)
 		}

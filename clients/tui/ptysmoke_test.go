@@ -309,7 +309,7 @@ func TestTheClientStartsAndDrawsAgainstARealDaemon(t *testing.T) {
 	// keystrokes reach the input.
 	_, _ = master.Write([]byte("x\x7f"))
 
-	if !sc.waitFor(helpText, 10*time.Second) {
+	if !sc.waitFor(homeKeys, 10*time.Second) {
 		t.Fatalf("the idle footer never appeared, so the chat UI did not come up. Screen:\n%s", sc.text())
 	}
 	if strings.Contains(sc.text(), "daemon not found") {
@@ -396,7 +396,7 @@ func TestARealFirstRunOpensOnTheProviderList(t *testing.T) {
 
 	// THE DOOR IS NOT LOCKED: esc is the chat, with the ordinary footer.
 	_, _ = master.Write([]byte("\x1b"))
-	if !sc.waitFor(helpText, 10*time.Second) {
+	if !sc.waitFor("auto-approve off", 10*time.Second) {
 		t.Fatalf("esc on the first screen did not reach the chat. Screen:\n%s", sc.text())
 	}
 	if !sc.waitFor("Setup skipped", 5*time.Second) {
@@ -413,10 +413,10 @@ func TestARealFirstRunOpensOnTheProviderList(t *testing.T) {
 // to a user who is already connected.
 func TestAConnectedClientOpensOnTheFirstScreen(t *testing.T) {
 	sc, _, _ := startTUI(t, 40, 100)
-	if !sc.waitFor(welcomeTitle, 20*time.Second) {
+	if !sc.waitFor("Welcome back", 20*time.Second) {
 		t.Fatalf("a connected client did not open on the first screen. Screen so far:\n%s", sc.text())
 	}
-	if !sc.waitFor(helpText, 10*time.Second) {
+	if !sc.waitFor(homeKeys, 10*time.Second) {
 		t.Fatalf("the prompt's key line is not on the first screen. Screen:\n%s", sc.text())
 	}
 	if strings.Contains(sc.text(), setupProviderTitle) {

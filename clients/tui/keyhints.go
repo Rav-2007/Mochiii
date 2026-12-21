@@ -52,5 +52,7 @@ func linkKeyFor(goos string) string {
 func idleHelpText() string { return idleHelpTextFor(runtime.GOOS) }
 
 func idleHelpTextFor(goos string) string {
-	return "enter send · ctrl+↑↓ history · " + copyKeyFor(goos) + " copy · ctrl+n new · ctrl+c quit"
+	// "enter send" and "ctrl+c quit" went on 2026-12-20 (owner: "minimalist"): the row
+	// keeps what cannot be guessed, and /help has every key.
+	return "ctrl+↑↓ history · " + copyKeyFor(goos) + " copy · ctrl+n new · /help"
 }

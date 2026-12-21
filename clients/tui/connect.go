@@ -42,7 +42,7 @@ type connectResultMsg struct {
 // restore in endConnect cannot drift from the value chat.go sets at startup.
 const (
 	connectPrompt           = "paste your provider API key, then enter (esc cancels)"
-	defaultInputPlaceholder = "ask something, or / for commands…"
+	defaultInputPlaceholder = "Ask Mochiii anything, or / for commands…"
 	// connectBaseExample is the shape of the argument /connect takes besides its
 	// subcommands, in the words every message that mentions it uses.
 	connectBaseExample = "/connect <provider>, or /connect <the provider's API address>"
@@ -108,16 +108,17 @@ func (m chatModel) beginConnectBare() (tea.Model, tea.Cmd) {
 // ask -- no answer text, no tool run. A turn that failed partway is not re-run on
 // the user's behalf; it is one up-arrow away.
 func (m chatModel) beginConnectForRefusedKey(class string, askAgain bool) (tea.Model, tea.Cmd) {
-	why := "The provider refused the API key."
+	// The card above this one says what was refused and why (notanswered.go).
+	title := "Connect a working key"
 	if class == "quota_exceeded" {
-		why = "The API key's credit or spending limit is used up."
+		title = "Connect another key"
 	}
-	then := "Paste a working key below to switch to it"
+	then := "Paste it below to switch to it"
 	if askAgain && m.turnInput != "" {
 		m.pendingPrompt = m.turnInput
 		then += ", and your question is asked again as soon as the provider accepts it"
 	}
-	m.appendTurn(turn{role: roleAssistant, local: true, text: why + "\n\n" + then +
+	m.appendTurn(turn{role: roleAssistant, local: true, card: true, text: title + "\n" + then +
 		" — nothing is stored if the key is refused, and the key is not shown as you type. Esc keeps the current key." +
 		"\n\n" + otherProviderHint})
 	return m.beginConnect()

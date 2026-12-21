@@ -223,7 +223,7 @@ func TestWithNoKeyTheClientOpensOnTheProviderList(t *testing.T) {
 		}
 	}
 	// The lotus is drawn when there is room for it under a usable list.
-	if !strings.Contains(ansi.Strip(m.View()), "( ●● )") {
+	if !strings.Contains(ansi.Strip(m.View()), lotusMark) {
 		t.Error("a tall terminal's first screen has no logo")
 	}
 	// Every provider the daemon knows can be reached from here.
@@ -780,7 +780,7 @@ func TestTheSetupFitsTheTerminal(t *testing.T) {
 
 	// The logo goes first: a 24-row terminal keeps its list rows instead.
 	short := firstRunModel(t, 80, 24)
-	if strings.Contains(ansi.Strip(short.View()), "( ●● )") {
+	if strings.Contains(ansi.Strip(short.View()), lotusMark) {
 		t.Error("a 24-row terminal spends its rows on the logo")
 	}
 	if rows, _, _ := short.setupFit(); rows < 8 {

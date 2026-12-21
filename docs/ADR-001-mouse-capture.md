@@ -131,7 +131,9 @@ These were the options offered:
   macOS gives ctrl+up/down to Mission Control. The alt keys have not been tried
   on a Mac.
 - The idle hint reads `enter send · ctrl+↑↓ history · ctrl+shift+c copy ·
-  ctrl+n new · ctrl+c quit`, with `cmd+c` on a Mac (`keyhints.go`).
+  ctrl+n new · ctrl+c quit`, with `cmd+c` on a Mac (`keyhints.go`). Since
+  2026-12-20 it is `ctrl+↑↓ history · ctrl+shift+c copy · ctrl+n new · /help`,
+  and in a narrow window the copy key and `/help`.
 - `/mouse` turns capture on, for a terminal whose wheel does nothing in the
   alternate screen.
 - ctrl+v with no clipboard program now does nothing and adds no note. The note

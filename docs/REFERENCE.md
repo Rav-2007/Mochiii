@@ -750,47 +750,78 @@ will remember it, and this session's and today's spend against their limits. It
 asks the daemon only; nothing is sent to the provider.
 
 **Your questions in the chat (TUI)** are shaded bars the width of the window,
-starting with `➤`; Mochiii's answers start with `↬`, on the terminal's own
-background. While a turn runs, the chat ends in a spinner line — "thinking…"
-until the answer begins, "working…" after — with the key that stops it.
+headed `➤ You`; Mochiii's answers are headed `✦ Mochiii`, on a row of their own,
+with the answer under it from the first column, on the terminal's own background.
+While a turn runs, the chat ends in a panel: `✦ Mochiii  Thinking…` and the time
+at the right ("Working…" once a tool has run or the answer has begun, "Waiting for
+your answer" while a tool call waits for your yes), then each step so far — `✓`
+done, `✗` failed or not run, the one running with the spinner — and what comes
+next ("Preparing the response", "Writing the response", or a rate-limit wait).
+It lists the newest steps and says how many more there were; a window under 16
+rows has the rows without the box. When the answer goes on, or the turn ends, the
+steps stay in the chat as a card, `✦ Mochiii  5 steps` and how long they took, and
+the answer continues under it; a call the turn ended before reads "stopped".
+`/copy` gives the card's rows without the box. `esc` stops the turn; the last row
+of the window says so.
 
 **A long prompt grows downwards (TUI)**: past the width of its row it wraps at
 spaces onto more rows, up to six (a quarter of a short window), showing the rows
 around the cursor beyond that; it is one row again once sent.
 
-**The prompt sits between two rules (TUI)**, after a `➤`, the width of the
-terminal, so where to type is set apart from the conversation above it. The
-rules are blue while the client is waiting for you — a prompt to type, a tool
-approval to answer — and grey while a turn is running. A terminal under 12 rows
-keeps the bare prompt and gives the rows to the answer.
+**The prompt sits in a rounded box (TUI)**, after a `➤`, the width of the
+terminal, so where to type is set apart from the conversation above it. The box
+runs from pink to blue while the client is waiting for you — a prompt to type, a
+tool approval to answer — and is grey, `➤` and all, while a turn is running. A
+prompt of more than one row has no line at its sides, so a drag over it copies only
+your words. A terminal under 12 rows keeps the bare prompt and gives the rows to
+the answer.
 
-**Under the prompt (TUI)**, as the window has room: the model, its provider, a
-bar showing how full the model's context was at the last request (amber from
-75%, red from 90%; the count alone when the model's limit is not known) and the
-session's cost; whether auto-approve is on; then the keys. In the bottom right
-corner: the project's folder name (never a git branch), and under it your user
-and machine name. Neither is ever shortened into the text to its left: in a narrow
-window it is cut with "…", or left out.
+**Cards (TUI).** What has to be read is drawn in a box with a title: a tool call
+waiting for your yes (`Approval needed`), a note at the start, a prompt that got
+no answer (`NOT ANSWERED`, or `LINK SEVERED` when it never
+reached Mochiii), a key to paste. Answers and code never are. A drag over several
+rows of a card copies its sides too; `/copy` gives the words alone. A terminal under
+30 columns gets the words without the box.
+
+**Colours (TUI).** While the chat is open the terminal's background is a dark navy,
+and its own colours come back when the chat ends. This is asked of the terminal, and
+only of one that says what its colours are: inside tmux or screen, in a Windows
+console and with `NO_COLOR` nothing is changed. `MOCHIII_COLORS=terminal` keeps the
+terminal's own colours. A Mochiii that was killed with `kill -9` cannot give them
+back: type `reset`.
+
+**Under the prompt (TUI)** are two rows, one in a window under 8 rows. The first:
+the provider, the model, a bar showing how full the model's context was at the last
+request (amber from 75%, red from 90%; the count alone when the model's limit is not
+known) and the session's cost. The second: whether auto-approve is on and the keys
+there is room for; while a turn runs, `esc to stop`, auto-approve and, if it fits,
+that `enter` queues the next question. In the bottom right corner: the project's
+folder name (never a git branch), and under it your user and machine name. Neither
+is ever shortened into the text to its left: in a narrow window it is cut with "…", or left out.
 
 **Auto-approve (TUI)**: `ctrl+space`, or `/auto` (`/auto on`, `/auto off`) where
 the terminal or the system takes that key — a Mac switches keyboard language
 with it. While it is on, a tool call that would ask runs as if you had pressed
 `y`, and edits are applied without the review, backups kept (`edits undo`
-restores them); each call shows as its own line (`● Run …`), and the edits'
+restores them); each call shows as its own line (`✓ Run …`), and the edits'
 summary names every file. It follows the one rule VS Code's Auto follows,
 decided by the daemon (`daemon/autorule.go`): everything runs without asking
 except a credential, an account or key of yours, a delete, and the few other
-calls listed under "What auto-approve still asks about" at the end of this
+calls listed under "What auto-approve still asks about" near the end of this
 file; the row under the prompt says which. `git push`, `sudo` and `curl` run
 unasked. Calls Mochiii refuses stay refused, and the daemon refuses an
 auto-approve yes its rule did not give. It is
-off every time Mochiii starts; the line above the prompt shows `▸▸ auto` while it
+off every time Mochiii starts; the row under the prompt shows `▸▸ auto-approve on` while it
 is on.
 
-**The first screen (TUI)** is the lotus, what to do, and the prompt under them
-in the middle of the window, ready to type into. The first thing you send ends
-it; from then on the prompt and the two lines under it (the model, the keys)
-stay at the bottom of the window, with the chat above them.
+**The first screen (TUI)** has one line along the top — the version, the project, and
+the provider and model your prompts go to — then the lotus, a greeting with your
+user name, the project's three newest saved chats if it has any (`/history` lists
+them all), and the prompt at the bottom, ready to type into. Under it is whether
+auto-approve is on, and what can be typed: `/` for the commands, `@` for a file,
+`/help`. A smaller window leaves out the chats, then the lotus. The first thing you
+send ends this screen; the prompt stays at the bottom of the window, with the chat
+above it and the lines described above under it.
 
 **Selecting and copying (TUI).** The chat is printed into the terminal itself,
 the way Claude Code prints its conversation: each message goes into the
@@ -893,10 +924,10 @@ replayed as the model's voice on every turn after.
 drawn as one line: what was done, to what, and how much went back to the model.
 
 ```text
-● Read   clients/tui/chat.go · 17 KB
-● List   clients/tui · 2 KB
-○ Run    go test ./... …
-● Read   missing.txt · failed: no such file
+✓ Read   clients/tui/chat.go · 17 KB
+✓ List   clients/tui · 2 KB
+✗ Read   missing.txt · failed: no such file
+● Run    go test ./... …
 ```
 
 - **The target is in blue:** the file, folder, command, search or address the call
@@ -904,10 +935,9 @@ drawn as one line: what was done, to what, and how much went back to the model.
 - **The size is what went back to the model** after secrets were scrubbed and long
   output was cut. In agent mode, that is what leaves the machine. A call that
   took a second or more shows its time too.
-- **A hollow dot** means the call is still running.
+- **A tick** means the call is done, and a blue dot that it is still running.
 - **Red means it did not happen:** a call that failed is red, and so is one that
-  was not run because you declined it or it was not allowed (marked `✗`). Its
-  glyph, target and reason are red, so blue only ever means the call was done.
+  was not run because you declined it or it was not allowed. Its `✗`, target and reason are red, so blue only ever means the call was done.
 - **Calls one after another are stacked** with no blank lines between them, and
   the answer comes below the calls it reports on.
 - **An edit reads `Edit`, or `Write`** when it makes a new file. A tool from an
@@ -2194,3 +2224,16 @@ included; what `sudo` runs is judged as if it ran without it, and it works only
 where no password is needed. A command is judged by reading it, and the script,
 npm script or make target it starts (`daemon/autocommand.go`): a reading, not a
 sandbox.
+
+## An edit shown as code (terminal)
+
+When Mochiii asks to write a file, the card says what it will do in words —
+`Create trail/login.html · 20 lines ?`, `Edit app.go: replace 3 lines with 5 ?`,
+`Replace Run in app.go with 12 lines ?` — and under the card are the lines
+themselves: what is taken out on a red ground, what is put in on a green one, each
+with `-` or `+` and, where it is known, its line number. The edit
+review (`Edit 1 of 2: main.go · lines 1-2`) draws its lines the same way, numbered
+from where they are in the file. Every character of the edit is shown. A call with
+anything beyond the path, the old text and the new text is shown with its arguments
+written out, as any other call is. The step that records your answer names the file:
+`✓ Approved new file trail/login.html`.

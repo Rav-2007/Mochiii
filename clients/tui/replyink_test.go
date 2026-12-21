@@ -20,7 +20,7 @@ func TestAReplysTextIsUnchangedByItsColours(t *testing.T) {
 	} {
 		for _, role := range []turnRole{roleAssistant, roleSystem} {
 			got := ansi.Strip(renderTurnBlock(turn{role: role, local: true, text: text}, 200))
-			if want := text; strings.TrimPrefix(got, assistantLabel) != want {
+			if want := text; strings.TrimPrefix(got, assistantLabel+"\n") != want {
 				t.Errorf("drawn as %q, want %q", got, want)
 			}
 		}

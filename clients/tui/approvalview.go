@@ -99,9 +99,9 @@ func (m *chatModel) trackApprovalReading() {
 func (m chatModel) pendingQuestion() (of any, panel string) {
 	switch {
 	case m.state == stateToolApproval && m.pendingApproval != nil:
-		return m.pendingApproval, renderApprovalPanel(*m.pendingApproval)
+		return m.pendingApproval, renderApprovalPanel(*m.pendingApproval, m.viewport.Width)
 	case m.state == stateEditReview && m.reviewPrepared != nil:
-		return m.reviewPrepared, renderReviewPanel(m.workspaceRoot, m.reviewIndex, len(m.reviewBlocks), m.reviewPrepared)
+		return m.reviewPrepared, renderReviewPanel(m.workspaceRoot, m.reviewIndex, len(m.reviewBlocks), m.reviewPrepared, m.viewport.Width)
 	}
 	return nil, ""
 }
@@ -153,6 +153,9 @@ func (m *chatModel) approvalScrollKey(msg tea.KeyMsg) bool {
 	m.noteApprovalShown()
 	return true
 }
+
+// approvalTitle heads the card a tool call is asked about in.
+const approvalTitle = "Approval needed"
 
 // approvalKeysLine is the key line under a pending question: the keys that
 // answer it, or -- while part of it is unread -- how to read the rest, and

@@ -2,20 +2,20 @@ package tui
 
 import "strings"
 
-// lotusLogo is Mochiii's splash-screen wordmark art: a dense, filled,
-// blooming lotus, built from mirror-symmetric rows so it reads as a
-// deliberate bloom rather than a lopsided sketch. It's a single raw string
-// so it's trivial to hand-edit — TestLotusLogo_RowsAreSymmetric checks that
-// every row still mirrors correctly around its own center after an edit.
-const lotusLogo = `        .::::::.  .::::::.  .::::::.
-     :::::::::::\ :::::::: /:::::::::::
-    ::::::::::::::\::::::/::::::::::::::
-   .::::.  ':::::::\::::/:::::::'  .::::.
-      :::::::::>---( ●● )---<:::::::::
-   '::::'  .:::::::/::::\:::::::.  '::::'
-    ::::::::::::::/::::::\::::::::::::::
-     :::::::::::/ :::::::: \:::::::::::
-        '::::::'  '::::::'  '::::::'`
+// lotusLogo is the lotus of the first screen and the setup: five petals, in
+// five rows of 21 columns, mirror-symmetric (TestLotusLogo_RowsAreSymmetric), no
+// row with trailing spaces (renderLogo adds them).
+//
+// ONLY ▀ ▄ █, WHICH FILL THEIR CELL TO ITS EDGES, so the petals are solid in any
+// font. It was drawn in braille dots for a day, and a font decides where a dot
+// sits: the owner's (Ubuntu Sans Mono) leaves six pixels between two rows of
+// characters and one inside them, which cut every petal into bands ("it doesn't
+// look even", 2026-12-20).
+const lotusLogo = `         ▄█▄
+   █▄   █████   ▄█
+▄  ███ ███████ ███  ▄
+██▄▀██ ███████ ██▀▄██
+ ▀██▄▀█▄▀███▀▄█▀▄██▀`
 
 // lotusGlyph is the small single-glyph lotus shown inline in the chat
 // header (the full lotusLogo is splash-only — keeping it on screen during
@@ -53,7 +53,7 @@ func renderLogo() string {
 	styledLines := make([]string, len(lines))
 	for i, line := range lines {
 		// MIRROR THE INDENT ON THE RIGHT. The raw string carries only leading
-		// padding (editors strip trailing), so rows come out 36-41 columns wide,
+		// padding (editors strip trailing), so rows come out 12-21 columns wide,
 		// and lipgloss.Place centers each row on its own width -- which shifted
 		// every row by half its indent and skewed the bloom. Equal trailing
 		// padding makes every row the same width with its content centered.
