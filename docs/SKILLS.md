@@ -125,7 +125,7 @@ at all when the rule lives only in the script.
   arguments. You are asked every time, as for any command ("Run the skill
   seal's script scripts/seal.py (in a sandbox without network) with:
   gateway/staging.conf ?"); a yes for the turn covers only those exact
-  arguments, and auto-approve always asks. Headless runs need `--allow run`.
+  arguments, and auto-approve asks only when one names a credential. Headless runs need `--allow run`.
 - **Where.** In a sandbox WITHOUT NETWORK, in the turn's private copy of the
   project: what it changes, and new text files it makes (at most 16 a turn),
   are offered for review with the rest of the turn, named as the script's. The

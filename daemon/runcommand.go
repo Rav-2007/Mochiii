@@ -81,7 +81,8 @@ func (s *Server) runCommandTools(mode string, proposals *proposalSink) []mcp.Bui
 		},
 		// Said on the prompt: where THIS call runs, the working copy or the real
 		// project, and a call that may not run at all is refused before it (runplace.go).
-		Place: func(raw json.RawMessage) (bool, string) { return s.runCommandPlacement(raw, proposals) },
+		Place:   func(raw json.RawMessage) (bool, string) { return s.runCommandPlacement(raw, proposals) },
+		WorkDir: proposals.copyRoot,
 	}}
 }
 

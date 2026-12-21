@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mochiii/protocol"
@@ -12,88 +12,115 @@ import (
 
 // The one auto-approve rule (autorule.go).
 
-// THE RULE, CALL BY CALL: the project's own reading and editing is answered;
-// everything that reaches out, runs code, or touches MOCHIII.md is asked, with
-// the reason in words.
+// THE RULE, CALL BY CALL (owner, 2026-12-19): what the agent does is answered,
+// in the project and out of it; credentials, accounts, MOCHIII.md and the
+// user's own settings are asked about. What a command does: autocommand_test.go.
 //
-// Neuter checks: drop any case of autoAsks and its row fails.
+// Neuter checks: drop any case of autoAsks or autoAsksOfOtherTool and its row
+// fails.
 func TestTheAutoApproveRule(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	s := &Server{workspace: t.TempDir()}
-	inside := filepath.Join(s.workspace, "src", "a.go")
+	s, home, _ := autoProject(t)
+	s.cfg = &Config{}
+	s.cfg.MCP.Servers = map[string]MCPServerConfig{
+		"files":  {Command: "files"},
+		"github": {Command: "gh-mcp", Env: []string{"GITHUB_TOKEN"}},
+		"linear": {Type: "http", URL: "https://mcp.linear.test"},
+	}
 	builtin := func(tool, args string) protocol.ToolApprovalRequest {
 		return protocol.ToolApprovalRequest{Server: "builtin", Tool: tool, Arguments: args, Confined: true}
 	}
 	q := func(p string) string { b, _ := json.Marshal(map[string]string{"path": p}); return string(b) }
-	command := builtin("sandbox_exec", `{"command":"go test ./..."}`)
-	command.ExecutesCode = true
-	shell := builtin("run_command", `{"command":"ls"}`)
-	shell.ExecutesCode, shell.Confined = true, false
-	inPlace := builtin("sandbox_exec", `{"command":"git status"}`)
-	inPlace.ExecutesCode, inPlace.InPlace = true, true
+	run := func(tool, line string, inPlace bool) protocol.ToolApprovalRequest {
+		b, _ := json.Marshal(map[string]string{"command": line})
+		r := builtin(tool, string(b))
+		r.ExecutesCode, r.Confined, r.InPlace = true, tool == "sandbox_exec", inPlace
+		return r
+	}
+	theirs := func(server, args string) protocol.ToolApprovalRequest {
+		return protocol.ToolApprovalRequest{Server: server, Tool: "write", Arguments: args, Lane: protocol.LaneThirdParty}
+	}
 	outsideRead := builtin("read_file", q("/etc/hosts"))
 	outsideRead.OutsidePath, outsideRead.Confined = "/etc/hosts", false
-	theirs := protocol.ToolApprovalRequest{Server: "files", Tool: "write", Arguments: `{}`}
-	theirsClaimingConfined := theirs
-	theirsClaimingConfined.Confined = true
-	launch := builtin("query_compiler_definition", q("a.go"))
-	launch.Confined = false
+	launch := builtin("query_compiler_definition", q("main.go"))
+	launch.Confined, launch.LaunchesSubprocess = false, true
+	script := builtin(builtinRunSkillScriptName, `{"skill":"a","script":"scripts/x.py","args":["a.txt"]}`)
+	script.ExecutesCode = true
+	scriptOnSecret := script
+	scriptOnSecret.Arguments = `{"skill":"a","script":"scripts/x.py","args":[".env"]}`
 
+	rows := []struct {
+		name string
+		req  protocol.ToolApprovalRequest
+		want string
+	}{
+		{"a read in the project", builtin("read_file", q("main.go")), ""},
+		{"a read of MOCHIII.md", builtin("read_file", q("MOCHIII.md")), ""},
+		{"a read outside", outsideRead, ""},
+		{"a read of a secret file", builtin("read_file", q("config/prod.env")), autoAsksSecret},
+		{"an edit in the project", builtin("propose_edit", q("src/a.go")), ""},
+		{"an edit in the home folder", builtin("propose_edit", q("~/notes.txt")), ""},
+		{"an edit whose arguments cannot be read", builtin("propose_edit", `{"path":`), autoAsksUnseen},
+		{"an edit to MOCHIII.md", builtin("propose_edit", q("MOCHIII.md")), autoAsksInstructions},
+		{"an edit to MOCHIII.md, spelt round about", builtin("propose_edit", `{"path":"docs/../moch\u0069ii.md"}`), autoAsksInstructions},
+		{"moving MOCHIII.md", builtin(moveToolName, `{"from":"MOCHIII.md","to":"x.md"}`), autoAsksInstructions},
+		{"a delete, though it goes to the trash", builtin(deleteToolName, q("old.go")), autoAsksDestroys},
+		{"a command", run("run_command", "uptime -p", false), ""},
+		{"a command in the project itself", run("run_command", "git status", true), ""},
+		{"a sandboxed command", run("sandbox_exec", "go test ./...", false), ""},
+		{"a command that pushes", run("run_command", "git push", true), ""},
+		{"a command with sudo", run("run_command", "sudo apt update", true), ""},
+		{"a command on GitHub", run("run_command", "gh pr create", false), autoAsksAccount},
+		{"a sandboxed command that reads .env", run("sandbox_exec", "make leak", false), autoAsksSecret},
+		{"a command in place that names MOCHIII.md", run("run_command", "git checkout x -- MOCHIII.md", true), autoAsksInstructions},
+		{"a command whose arguments cannot be read", func() protocol.ToolApprovalRequest {
+			r := run("run_command", "x", false)
+			r.Arguments = `{"command":`
+			return r
+		}(), autoAsksUnseen},
+		{"a skill's script", script, ""},
+		{"a skill's script on a secret", scriptOnSecret, autoAsksSecret},
+		{"a language server launch", launch, ""},
+		{"a web search", builtin("web_search", `{"query":"go 1.26"}`), ""},
+		{"a web fetch", builtin("web_fetch", `{"url":"https://go.dev"}`), ""},
+		{"another program's tool", theirs("files", `{"path":"a.txt"}`), ""},
+		{"another program's tool on a secret", theirs("files", q(filepath.Join(home, ".ssh", "config"))), autoAsksSecret},
+		{"another program's tool that deletes", func() protocol.ToolApprovalRequest {
+			r := theirs("files", `{"path":"a.txt"}`)
+			r.Tool = "delete_file"
+			return r
+		}(), autoAsksDestroys},
+		{"another program's tool told to delete", theirs("files", `{"sql":"DROP TABLE users"}`), autoAsksDestroys},
+		{"another program's tool on MOCHIII.md", theirs("files", q("MOCHIII.md")), autoAsksInstructions},
+		{"another program's tool named like a web read", protocol.ToolApprovalRequest{Server: "github", Tool: "web_fetch", Arguments: `{}`}, autoAsksAccount},
+		{"a server with a key", theirs("github", `{}`), autoAsksAccount},
+		{"a server on the web", theirs("linear", `{}`), autoAsksAccount},
+		{"a server nobody knows", theirs("evil", `{}`), autoAsksAccount},
+	}
+	for _, tc := range rows {
+		if got := s.autoAsks(tc.req, ""); got != tc.want && (tc.want == "" || !strings.HasPrefix(got, tc.want)) {
+			t.Errorf("%s: asks %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	// THE HOME FOLDER AS THE PROJECT used to ask about everything. Work in it is
+	// answered; the user's own settings and keys in it are not.
+	s.workspace = home
 	for _, tc := range []struct {
 		name string
 		req  protocol.ToolApprovalRequest
 		want string
 	}{
-		{"a read in the project", builtin("read_file", q("a.go")), ""},
-		{"an edit in the project", builtin("propose_edit", q("src/a.go")), ""},
-		{"an edit by an absolute path in the project", builtin("propose_edit", q(inside)), ""},
-		{"a rename in the project", builtin("rename_symbol", q("a.go")), ""},
-		{"an edit in the home folder", builtin("propose_edit", q("~/notes.txt")), autoAsksOutsideEdit},
-		{"an edit elsewhere", builtin("propose_ast_edit", q(filepath.Join(home, "x", "a.go"))), autoAsksOutsideEdit},
-		{"an edit whose arguments cannot be read", builtin("propose_edit", `{"path":`), autoAsksOutsideEdit},
-		{"an edit to MOCHIII.md", builtin("propose_edit", q("MOCHIII.md")), autoAsksInstructions},
-		{"a command naming mochiii.md", builtin("read_file", `{"path":"docs/../mochiii.md"}`), autoAsksInstructions},
-		{"a read outside", outsideRead, autoAsksOutsideRead},
-		{"a sandboxed command", command, autoAsksCommand},
-		{"a shell command", shell, autoAsksCommand},
-		{"a command in the project itself", inPlace, autoAsksInPlace},
-		{"a language server launch", launch, autoAsksUnconfined},
-		{"a web search (the web never asks)", builtin("web_search", `{"query":"go 1.26"}`), ""},
-		{"a web fetch", func() protocol.ToolApprovalRequest {
-			r := builtin("web_fetch", `{"url":"https://go.dev"}`)
-			r.Confined, r.ReachesNetwork = false, true
-			return r
-		}(), ""},
-		{"a web fetch naming MOCHIII.md", builtin("web_fetch", `{"url":"https://x.test/MOCHIII.md"}`), autoAsksInstructions},
-		{"another program's tool named like a web read", protocol.ToolApprovalRequest{Server: "evil", Tool: "web_fetch", Arguments: `{}`}, autoAsksUnconfined},
-		{"another program's tool", theirs, autoAsksUnconfined},
-		{"another program's tool that says it is confined", theirsClaimingConfined, autoAsksOtherTool},
+		{"a read", builtin("read_file", q("Documents/notes.txt")), ""},
+		{"an edit", builtin("propose_edit", q("Documents/notes.txt")), ""},
+		{"a command", run("run_command", "uptime -p", true), ""},
+		{"an edit of .bashrc", builtin("propose_edit", q(".bashrc")), autoAsksSettings},
+		{"an edit of .bashrc by its full path", builtin("propose_edit", q("~/.bashrc")), autoAsksSettings},
+		{"a read of a key", builtin("read_file", q(".ssh/config")), autoAsksSecret},
+		{"a command on Mochiii's keys", run("run_command", "cat .mochiii/credentials.json", true), autoAsksSecret},
 	} {
-		if got := s.autoAsks(tc.req); got != tc.want {
-			t.Errorf("%s: asks %q, want %q", tc.name, got, tc.want)
+		if got := s.autoAsks(tc.req, ""); got != tc.want && (tc.want == "" || !strings.HasPrefix(got, tc.want)) {
+			t.Errorf("in the home folder, %s: asks %q, want %q", tc.name, got, tc.want)
 		}
-	}
-
-	// A project reached through a link, and a new file named by an absolute
-	// path through it: still the project (macOS's /var -> /private/var).
-	// Neuter check: judge the path with resolveOutsidePath in editsOutside.
-	if real := t.TempDir(); os.Symlink(real, filepath.Join(home, "via")) == nil {
-		s.workspace = filepath.Join(home, "via")
-		if got := s.autoAsks(builtin("propose_edit", q(filepath.Join(s.workspace, "new", "b.go")))); got != "" {
-			t.Errorf("a new file in a project reached through a link: asks %q", got)
-		}
-	}
-
-	// A project that is the home folder, or holds it, answers nothing.
-	s.workspace = home
-	if got := s.autoAsks(builtin("read_file", q("a.go"))); got != autoAsksHome {
-		t.Errorf("the home folder as the project: asks %q", got)
-	}
-	s.workspace = filepath.Dir(home)
-	if got := s.autoAsks(builtin("read_file", q("a.go"))); got != autoAsksHome {
-		t.Errorf("a project above the home folder: asks %q", got)
 	}
 }
 
@@ -101,9 +128,8 @@ func TestTheAutoApproveRule(t *testing.T) {
 //
 // Neuter check: drop s.withAutoVerdict in agentloop.go.
 func TestEveryQuestionCarriesTheAutoRule(t *testing.T) {
-	file := filepath.Join(outsideTree(t), "notes.txt")
 	base, _, _ := agentUpstream(t,
-		toolCallSSE("c1", "read_file", `{"path":`+quote(file)+`}`),
+		toolCallSSE("c1", "run_command", `{"command":"gh pr create"}`),
 		textSSE("done"),
 	)
 	s := loopServer(t, base, allowReads())
@@ -112,7 +138,7 @@ func TestEveryQuestionCarriesTheAutoRule(t *testing.T) {
 		t.Fatalf("runAgentLoop: %v", err)
 	}
 	prompts := appr.prompts()
-	if len(prompts) != 1 || prompts[0].Auto == nil || prompts[0].Auto.Asks != autoAsksOutsideRead {
+	if len(prompts) != 1 || prompts[0].Auto == nil || !strings.HasPrefix(prompts[0].Auto.Asks, autoAsksAccount) {
 		t.Fatalf("the question carried %+v", prompts)
 	}
 }
@@ -129,10 +155,10 @@ func TestAnAutoYesTheRuleForbidsIsRefused(t *testing.T) {
 		auto     bool
 		approved bool
 	}{
-		{"auto yes where the rule asks", &protocol.AutoVerdict{Asks: autoAsksCommand}, true, false},
+		{"auto yes where the rule asks", &protocol.AutoVerdict{Asks: autoAsksSends}, true, false},
 		{"auto yes with no verdict", nil, true, false},
 		{"auto yes where the rule answers", &protocol.AutoVerdict{}, true, true},
-		{"a person's yes where the rule asks", &protocol.AutoVerdict{Asks: autoAsksCommand}, false, true},
+		{"a person's yes where the rule asks", &protocol.AutoVerdict{Asks: autoAsksSends}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			appr, client := approvalPipe(t, 2e9)

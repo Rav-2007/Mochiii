@@ -263,6 +263,12 @@ func (st *stagedWorkspace) copyFrom() error {
 	ignore := newGitignoreMatcher(st.real)
 	var files int
 	var bytes int64
+	// THE COPIES ARE NEVER COPIED (found 2026-12-21). They live under the user's
+	// cache folder (stageParentDir), and a project that is the home folder, or
+	// holds it, holds that folder too: the walk went into the copy it was writing,
+	// and again inside that, until a name was too long and the turn had no working
+	// copy at all. Every turn's copies are left out, this one's and any other's.
+	copies := filepath.Dir(st.root)
 	return filepath.WalkDir(st.real, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == st.real {
@@ -281,7 +287,7 @@ func (st *stagedWorkspace) copyFrom() error {
 		switch {
 		case d.IsDir():
 			name := d.Name()
-			if editapply.IsProtectedDirName(name) {
+			if path == copies || path == st.root || editapply.IsProtectedDirName(name) {
 				return fs.SkipDir
 			}
 			if stageLinkedDirs[name] {

@@ -93,6 +93,12 @@ var fileKindSites = map[string]struct {
 	// the rankPolicy levers that read other languages' test and setup files.
 	"daemon/fileclass.go": {separateAxis, 6},
 
+	// Auto-approve: whether a script is a shell's, so its lines are read as
+	// commands; and whether a file named like a secret has a data ending or is
+	// Node's process.env. Safety questions, not a language decision.
+	"daemon/autocommand.go": {separateAxis, 1},
+	"daemon/autosecrets.go": {separateAxis, 2},
+
 	// .tgz / .tar.gz / .zip, picking how to unpack a downloaded runtime.
 	"daemon/onnxruntimefetch.go": {nonSourceFormat, 3},
 

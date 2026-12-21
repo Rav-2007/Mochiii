@@ -1991,3 +1991,35 @@ must leave byte for byte). Each fails with its layer removed.
 broken by a redaction: the first says the name list is too narrow, the second
 that it is too wide.
 
+
+## R1.30 — Auto-approve judges a command by reading it — **OPEN, accepted 2026-12-19**
+
+**What it is.** With auto-approve on, a command runs unasked unless reading it
+finds a credential, an account or something that cannot be undone
+(`daemon/autocommand.go`). `git push`, `sudo` and `curl` run unasked by the
+owner's decision: an ordinary file can be uploaded, and `curl ... | sh` runs code
+nobody has read, as root where `sudo` needs no password. And a reading can be got
+past. Known to pass: a compiled program that opens `.env`; a script that builds the
+path as it runs or fetches its next step; a deletion made by a script file's own
+code (`shutil.rmtree`; on the command line it is seen); uncommitted work put back
+with `git checkout -- .` or `git restore`; an npm script run by another tool. A
+private document outside the project whose name says nothing is read unasked, and
+can be uploaded.
+
+**Why deferred.** The owner's decision (2026-12-19): auto-approve is to run without
+a person until it meets credentials, accounts or sensitive data. Asking about every
+command, the rule before it, stopped at `uptime`. The wall that would not depend on
+reading is to run every unasked command where the credential folders cannot be
+opened; on Linux that is Landlock, which cannot take a folder out of the home
+folder without also stopping new files in it, and Windows has no equivalent here.
+
+**Blast radius.** One turn's command runs as the user: it can read and send what they
+can. It needs auto-approve on, off at every start in the terminal, and either a model
+that means to or an instruction planted in what it read.
+
+**Pinned by.** `TestAutoApproveStopsAtWhatIsThePersons` (every form tried so far, the
+2026-11-27 and 2026-11-30 ones included) and `TestAutoApproveRunsOrdinaryCommands`
+(what must not be stopped), so widening one is seen in the other.
+
+**Trigger.** A credential read or sent by a command nobody was asked about, or a move
+to run unasked commands in a sandbox.

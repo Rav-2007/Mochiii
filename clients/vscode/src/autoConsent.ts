@@ -12,9 +12,10 @@ const USE_AUTO = 'Use Auto';
 
 export const AUTO_WARNING = "Auto gives Mochiii full access to this project.";
 export const AUTO_WARNING_DETAIL =
-  'It edits files, runs commands and tests, installs the project\'s packages and uses local git without asking.\n\n' +
-  'It still asks when it recognises something that reaches outside the project (other files, your settings, ' +
-  'computer-wide installs), sends something out (like git push or publish) or wipes data. Commands are not ' +
+  'It edits files, runs commands and tests, installs packages, pushes with git, uses sudo and curl, and reads ' +
+  'other files on this computer without asking.\n\n' +
+  'It still asks when it recognises a credential or secret file, a use of your accounts (like ssh or gh), or ' +
+  'a file, a branch or anything else being deleted. It does not ask before other files are uploaded. Commands are not ' +
   'sandboxed and this check can miss some, so use Auto only in projects you trust.\n\n' +
   'Cancel uses Manual for this chat. This is shown until you accept it once.';
 

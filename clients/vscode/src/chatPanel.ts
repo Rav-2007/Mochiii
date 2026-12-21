@@ -3198,8 +3198,8 @@ export class ChatPanel {
   // -- same "no confirm prompt needed, just move on" shape as Apply's
   // advance, but nothing is sent over the wire.
   // asksBeforeSaving is the second gate, and the one that counts: whatever
-  // was answered before, Auto saves by itself only inside the project, and
-  // never its MOCHIII.md (as the terminal's auto-approve).
+  // was answered before, Auto never saves by itself the project's MOCHIII.md or
+  // the user's own settings (as the terminal's auto-approve).
   private asksBeforeSaving(edit: EditBlockWire): boolean {
     return this.currentRunAutoApply && editAsks(workspacePath(), edit.file_path) !== '';
   }
