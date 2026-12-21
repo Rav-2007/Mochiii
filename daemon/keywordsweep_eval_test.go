@@ -132,9 +132,6 @@ func TestKeywordAndPackingSweep(t *testing.T) {
 		{"path2+filler+stem", false, lexicalPolicy{PathWeight: 2, FillerStopwords: true, StemWords: true}},
 		{"path4+filler+stem", false, lexicalPolicy{PathWeight: 4, FillerStopwords: true, StemWords: true}},
 		{"path8+filler+stem", false, lexicalPolicy{PathWeight: 8, FillerStopwords: true, StemWords: true}},
-		// Pre-registered 2026-12-21 (docs/RETRIEVAL_EVAL_TREND.md): word-start matches.
-		{"wordstart", false, lexicalPolicy{WordStart: true}},
-		{"path8+wordstart", false, lexicalPolicy{PathWeight: 8, WordStart: true}},
 	}
 	// Each packing arm states its order outright rather than inheriting it from
 	// defaultExpandPolicy: the default changed (3e74e4a), and an arm labelled
@@ -265,29 +262,6 @@ func TestKeywordAndPackingSweep(t *testing.T) {
 	fmt.Printf("SHIPPED | shipped: retrieved %d/49, DELIVERED %d/49, held-out DELIVERED %d/28 -- "+
 		"must match TestRerankEvalRetrievalRanking on the same tree.\n",
 		count(refTune.retrieved), count(refTune.delivered), count(refHeld.delivered))
-	// The 2026-12-21 rule for word-start matches, on its one candidate row.
-	if ws := slices.IndexFunc(rows, func(r row) bool { return r.name == "path8+wordstart | shipped" }); ws >= 0 {
-		tune, held := rows[ws].sets[0], rows[ws].sets[1]
-		lostAny := func(base, arm []bool) bool {
-			for i := range base {
-				if base[i] && !arm[i] {
-					return true
-				}
-			}
-			return false
-		}
-		shapes := shapeCounts(sets[0], tune.delivered)
-		shapeOK := true
-		for s, n := range refShapes {
-			if shapes[s] < n {
-				shapeOK = false
-			}
-		}
-		bar1 := count(tune.delivered) >= count(refTune.delivered)+1 && !lostAny(refTune.delivered, tune.delivered)
-		bar2 := !lostAny(refHeld.delivered, held.delivered)
-		fmt.Printf("\nWORDSTART RULE (2026-12-21): bar1 gated +1, none lost: %v; bar2 held-out none lost: %v; "+
-			"bar3 no gated shape down: %v; SHIPS: %v\n", bar1, bar2, shapeOK, bar1 && bar2 && shapeOK)
-	}
 	if count(refTune.delivered) < 20 {
 		t.Errorf("the SHIPPED row delivered only %d/49: this harness is not measuring the product", count(refTune.delivered))
 	}

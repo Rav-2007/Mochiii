@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -695,10 +693,6 @@ type lexicalPolicy struct {
 	FillerStopwords bool
 	// StemWords strips one common ending from plain lowercase words.
 	StemWords bool
-	// WordStart scales each hit's BM25 score by the share of its query-term
-	// matches that begin a word, so a term found mostly in the middle of
-	// longer words ranks lower. See wordStartShare.
-	WordStart bool
 }
 
 // defaultLexicalPolicy is what production searches with: the file path,
@@ -878,21 +872,13 @@ func (s *FTSChunkStore) searchWith(ctx context.Context, query string, k int, p l
 
 	// The weights follow the column order of codeChunksFTSTableDDL; the
 	// UNINDEXED columns hold no terms, so theirs never matter.
-	// Under WordStart the scores are re-weighted after the query, so more rows
-	// are read than are returned: a hit the re-weighting would lift must be
-	// among those read.
-	limit := k
-	if p.WordStart {
-		limit = k * wordStartOverfetch
-	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT file_path, start_line, end_line, class, content, chunk_id,
-		        bm25(code_chunks_fts, 1.0, 0.0, ?, 0.0, 0.0, 0.0) AS score
+		`SELECT file_path, start_line, end_line, class, content, chunk_id
 		 FROM code_chunks_fts
 		 WHERE code_chunks_fts MATCH ?
-		 ORDER BY score
+		 ORDER BY bm25(code_chunks_fts, 1.0, 0.0, ?, 0.0, 0.0, 0.0)
 		 LIMIT ?`,
-		p.PathWeight, ftsQuery, limit,
+		ftsQuery, p.PathWeight, k,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("searching lexical index: %w", err)
@@ -900,135 +886,17 @@ func (s *FTSChunkStore) searchWith(ctx context.Context, query string, k int, p l
 	defer rows.Close()
 
 	var chunks []Chunk
-	var scores []float64
 	for rows.Next() {
 		var c Chunk
 		var class string
-		var score float64
-		if err := rows.Scan(&c.FilePath, &c.StartLine, &c.EndLine, &class, &c.Content, &c.ID, &score); err != nil {
+		if err := rows.Scan(&c.FilePath, &c.StartLine, &c.EndLine, &class, &c.Content, &c.ID); err != nil {
 			return nil, fmt.Errorf("scanning lexical hit: %w", err)
 		}
 		c.Class = FileClass(class)
 		chunks = append(chunks, c)
-		scores = append(scores, score)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("searching lexical index: %w", err)
 	}
-	if p.WordStart {
-		chunks = rankByWordStart(chunks, scores, lexicalQueryTerms(query, p), k)
-	}
 	return chunks, nil
-}
-
-// wordStartOverfetch is how many rows WordStart reads per row it returns.
-const wordStartOverfetch = 3
-
-// lexicalQueryTerms are the terms buildLexicalQuery searches for, lowercased
-// and unquoted.
-func lexicalQueryTerms(query string, p lexicalPolicy) []string {
-	var terms []string
-	for _, t := range lexicalQueryTokenPattern.FindAllString(query, -1) {
-		lower := strings.ToLower(t)
-		if lexicalStopwords[lower] || (p.FillerStopwords && lexicalFillerWords[lower]) {
-			continue
-		}
-		if p.StemWords {
-			lower = strings.ToLower(stemQueryWord(t))
-		}
-		terms = append(terms, lower)
-	}
-	return terms
-}
-
-// rankByWordStart re-orders hits by BM25 score times wordStartShare and keeps
-// the best k. BM25 scores from FTS5 are negative, lower is better, so a share
-// below one moves a hit toward zero, that is, down. The sort is stable: hits
-// with equal adjusted scores keep FTS5's order.
-func rankByWordStart(chunks []Chunk, scores []float64, terms []string, k int) []Chunk {
-	type scored struct {
-		c     Chunk
-		score float64
-	}
-	all := make([]scored, len(chunks))
-	for i, c := range chunks {
-		all[i] = scored{c, scores[i] * wordStartShare(c.Content, c.FilePath, terms)}
-	}
-	slices.SortStableFunc(all, func(a, b scored) int { return cmp.Compare(a.score, b.score) })
-	out := make([]Chunk, 0, min(k, len(all)))
-	for _, s := range all[:min(k, len(all))] {
-		out = append(out, s.c)
-	}
-	return out
-}
-
-// wordStartShare is the fraction of a chunk's query-term matches that begin a
-// word, in [0, 1].
-//
-// WHY. The keyword index is trigram-tokenized, so a quoted term matches any
-// substring: "turn" is found inside every "return", and a chunk full of return
-// statements scores as if it were about turns. A match counts as beginning a
-// word when it starts the text, follows a character that is not a letter or
-// digit, or starts a camelCase or acronym part (maxTurnIterations,
-// HTTPServer's "server", a letter after a digit). Identifiers built that way
-// keep every match; only matches buried in a lowercase run, like "turn" in
-// "return", count against the chunk.
-//
-// The file path's matches all count as word starts: file names are often
-// lowercase compounds ("agentturn.go"), and the path is weighted on its own.
-// A chunk whose terms match nowhere in the text (it matched by path only)
-// keeps its score.
-func wordStartShare(content, path string, terms []string) float64 {
-	lc := strings.ToLower(content)
-	lp := strings.ToLower(path)
-	all, starts := 0, 0
-	for _, t := range terms {
-		if t == "" {
-			continue
-		}
-		n := strings.Count(lp, t)
-		all += n
-		starts += n
-		for i := 0; ; {
-			j := strings.Index(lc[i:], t)
-			if j < 0 {
-				break
-			}
-			at := i + j
-			all++
-			if beginsWord(content, at) {
-				starts++
-			}
-			i = at + 1
-		}
-	}
-	if all == 0 {
-		return 1
-	}
-	return float64(starts) / float64(all)
-}
-
-// beginsWord reports whether the byte at i in s starts a word or an identifier
-// part. ASCII only: any other byte before i counts as a separator.
-func beginsWord(s string, i int) bool {
-	if i == 0 {
-		return true
-	}
-	prev, cur := s[i-1], s[i]
-	isLower := func(b byte) bool { return b >= 'a' && b <= 'z' }
-	isUpper := func(b byte) bool { return b >= 'A' && b <= 'Z' }
-	isDigit := func(b byte) bool { return b >= '0' && b <= '9' }
-	switch {
-	case !isLower(prev) && !isUpper(prev) && !isDigit(prev):
-		return true
-	case isUpper(cur) && (isLower(prev) || isDigit(prev)):
-		return true
-	case isUpper(cur) && isUpper(prev):
-		// An acronym ends where a capital is followed by lowercase: the S in
-		// HTTPServer.
-		return i+1 < len(s) && isLower(s[i+1])
-	case (isLower(cur) || isUpper(cur)) && isDigit(prev):
-		return true
-	}
-	return false
 }
