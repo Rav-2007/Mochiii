@@ -645,3 +645,19 @@ Written before any run of what it describes.
 3. No gated shape falls.
 
 This bar is lower than the 2026-10-03 round's +2. The lever was designed from one gated question (14), so a gain of exactly that one question is fitted. Bar 2 is the only part that was not chosen on, and it allows no loss at all. If 1 fails, or 2 fails, the change is not shipped and the code is reverted.
+
+### 2026-12-21 — result: word-start keyword matches are not shipped
+
+One run of `TestKeywordAndPackingSweep` at `dd6cb39`, one index build, shipped packing. The sweep's headers say /49; the gated set has 47 questions since #226.
+
+| arm | DEL gated | DEL held-out | gated vs SHIPPED | held-out vs SHIPPED |
+|---|---|---|---|---|
+| SHIPPED (path 8) | 35 | 23/28 | -- | -- |
+| path8+wordstart (candidate) | 34 | 21/28 | lost 33 | lost 10, 12 |
+| wordstart alone (reference) | 29 | 21/28 | lost 13 18 21 33 36 47 | lost 10, 12 |
+
+- **Bar 1 (gated +1, none lost):** fails. Question 14 is not gained, and 33 is lost.
+- **Bar 2 (held-out none lost):** fails, two lost.
+- **Bar 3 (no gated shape down):** fails.
+
+By the rule, the change is not shipped. The code and its tests are at `dd6cb39`, and the next commit reverts them. Question 14 was not gained at all, so its remaining competitors on `main` (`daemon/mcpkeep.go`, `daemon/history.go`) do not owe their places to mid-word matches. Substring matching inside lowercase words also helps the shipped ranking more than it hurts: it is how lowercase compounds and plain-word queries meet identifiers.
