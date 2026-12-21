@@ -231,13 +231,10 @@ func TestTheTextListWritesANameOnce(t *testing.T) {
 	}
 }
 
-// THE OTHER HALF OF THE REPORT: "I can't select the provider". /provider opens
-// the list /connect always did, on the provider in use, marked.
-//
-// Neuter check: take "provider" out of the `case "connect", "provider":` in
-// handleLocalSlash -- the command answers "unknown local command".
-func TestProviderOpensTheListOnTheProviderInUse(t *testing.T) {
-	m, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), "/provider")
+// THE OTHER HALF OF THE REPORT: "I can't select the provider". /connect opens
+// the list on the provider in use, marked.
+func TestConnectOpensTheListOnTheProviderInUse(t *testing.T) {
+	m, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), "/connect")
 	if m.state != stateSetup || m.setup.step != setupProvider {
 		t.Fatalf("state %v, step %v; want the provider list", m.state, m.setup.step)
 	}
@@ -258,15 +255,15 @@ func TestProviderOpensTheListOnTheProviderInUse(t *testing.T) {
 	// address, and calling it the current provider would name one that refuses.
 	none := nvidiaInForce(t)
 	none.KeySource, none.InUse, none.ActiveMaskedKey = protocol.KeySourceNone, false, ""
-	unconnected, _ := enterSlash(connectedModel(t, none), "/provider")
+	unconnected, _ := enterSlash(connectedModel(t, none), "/connect")
 	if strings.Contains(plainScreen(unconnected), "(current)") {
 		t.Error("a provider is marked current with no key in force")
 	}
 
-	// /provider <name> goes straight to that provider's key, like /connect <name>.
-	named, _ := enterSlash(newTestModel(), "/provider groq")
+	// /connect <name> goes straight to that provider's key.
+	named, _ := enterSlash(newTestModel(), "/connect groq")
 	if named.state != stateConnect || named.setup.step != setupKey || !strings.Contains(plainScreen(named), "Groq") {
-		t.Errorf("/provider groq: state %v, step %v; want Groq's key step", named.state, named.setup.step)
+		t.Errorf("/connect groq: state %v, step %v; want Groq's key step", named.state, named.setup.step)
 	}
 }
 
@@ -277,7 +274,7 @@ func TestAnEmptyKeyKeepsTheKeyInUseForTheSameProvider(t *testing.T) {
 	daemon := startRequestRecorder(t, nil, func(json.RawMessage) any {
 		return protocol.StatusResponse{AvailableTiers: tiersForSetup()}
 	})
-	m, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), "/provider")
+	m, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), "/connect")
 	m, _ = pressEnter(m) // the list opened on NVIDIA
 	if m.state != stateConnect || m.setup.step != setupKey {
 		t.Fatalf("state %v, step %v; want NVIDIA's key step", m.state, m.setup.step)
@@ -299,7 +296,7 @@ func TestAnEmptyKeyKeepsTheKeyInUseForTheSameProvider(t *testing.T) {
 	}
 
 	// Another provider: empty is refused, as before.
-	other, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), "/provider")
+	other, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), "/connect")
 	other = typeText(other, "groq")
 	other, _ = pressEnter(other)
 	if strings.Contains(plainScreen(other), "keep the key in use") {
@@ -315,7 +312,7 @@ func TestAnEmptyKeyKeepsTheKeyInUseForTheSameProvider(t *testing.T) {
 // the highlighted row is one bar the width of the list, and the help line is
 // inside the box, under what it is about.
 func TestTheListLooksLikeTheScreenItWasAskedToLookLike(t *testing.T) {
-	m, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), "/provider")
+	m, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), "/connect")
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = updated.(chatModel)
 	lines := strings.Split(ansi.Strip(m.View()), "\n")
@@ -371,13 +368,47 @@ func TestTheListLooksLikeTheScreenItWasAskedToLookLike(t *testing.T) {
 // IN A SMALL TERMINAL THE WAY OUT IS STILL ON SCREEN. The help line is one line
 // there, and cut from the right it lost "Esc to …" before anything else.
 func TestASmallTerminalStillSaysHowToLeave(t *testing.T) {
-	open := map[string]string{"/provider": setupEscBack, "/model": setupEscKeepModel}
+	open := map[string]string{"/connect": setupEscBack, "/model": setupEscKeepModel}
 	for command, esc := range open {
 		m, _ := enterSlash(connectedModel(t, nvidiaInForce(t)), command)
 		updated, _ := m.Update(setupTiersMsg{tiers: tiersForSetup()})
 		updated, _ = updated.Update(tea.WindowSizeMsg{Width: 60, Height: 16})
 		if screen := plainScreen(updated.(chatModel)); !strings.Contains(screen, esc) {
 			t.Errorf("%s at 60x16 does not say %q:\n%s", command, esc, screen)
+		}
+	}
+}
+
+// /PROVIDER IS GONE (owner, 2026-12-19): it was /connect under a second name.
+// Typed from habit it says so, and whatever followed it -- a key, perhaps --
+// goes nowhere: not to the model, not to the transcript, not to the recall.
+func TestProviderSaysItIsConnectNow(t *testing.T) {
+	if lookupSlash("provider") != nil {
+		t.Fatal("/provider is still a command")
+	}
+	for _, typed := range []string{"/provider", "/provider nvidia", "/provider " + tuiTestKey, "/PROVIDER\t" + tuiTestKey} {
+		m := newTestModel()
+		m.input.SetValue(typed)
+		m, _ = pressEnter(m)
+		if m.streamCh != nil || m.state != stateIdle {
+			t.Errorf("%q started a model turn", typed)
+		}
+		for _, turn := range m.turns {
+			if strings.Contains(turn.text, tuiTestKey) {
+				t.Errorf("the key is in the transcript: %q", turn.text)
+			}
+		}
+		if last := m.turns[len(m.turns)-1].text; last != retiredProviderNote {
+			t.Errorf("%q answered %q", typed, last)
+		}
+		m = press(m, tea.KeyCtrlUp)
+		if strings.Contains(m.input.Value(), tuiTestKey) {
+			t.Errorf("ctrl+up recalled the key: %q", m.input.Value())
+		}
+	}
+	for _, typed := range []string{"/provideer", "/prov", "/pro"} {
+		if note := unknownCommandNote(typed); !strings.Contains(note, "did you mean /connect?") {
+			t.Errorf("%s: %q", typed, note)
 		}
 	}
 }

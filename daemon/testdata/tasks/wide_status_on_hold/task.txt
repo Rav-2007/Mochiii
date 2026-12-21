@@ -1,0 +1,1 @@
+Add the order status on_hold. docs/statuses.md and docs/operations.md already describe it. It has to work everywhere statuses are dealt with: the server and its store, the Go client library, and the background jobs. Keep the existing tests passing.

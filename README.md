@@ -226,7 +226,7 @@ the provider from the key itself.
 Or keep everything on your computer with a local model server: Ollama,
 LM Studio, llama.cpp or vLLM. Start one (for Ollama: `ollama serve`, then
 `ollama pull qwen2.5-coder:7b`), and in Mochiii pick **On this computer** from
-`/provider`, or run `/connect local`. No key is needed.
+the `/connect` list, or run `/connect local`. No key is needed.
 
 A model on your computer gets the code that matters with each question, and no
 tools, until you type `/agent on`. Mochiii then checks what that model can do,
@@ -245,7 +245,7 @@ how to make that window bigger.
 The environment variables work too (`MOCHIII_API_BASE=http://localhost:11434/v1`,
 `MOCHIII_MODEL=qwen2.5-coder:7b`); in VS Code, use the `mochiii.apiBase` and
 `mochiii.model` settings.
-Switch provider or model at any time with `/provider` and `/model`.
+Switch provider or model at any time with `/connect` and `/model`.
 
 ## Commands
 
@@ -253,7 +253,7 @@ Type `/` in the chat to see them all, `@` to attach a file of your project to a 
 
 | Command | What it does |
 |---|---|
-| `/provider` · `/model` | Choose a provider, key and model |
+| `/connect` · `/model` | Choose a provider, key and model |
 | `/agent` · `/web` | Tools, and internet tools, for a model on your computer (off until you turn them on) |
 | `/account` | What you are connected to, and what you have spent |
 | `/spec` | Write a spec, then `/spec build` and `/spec check` |

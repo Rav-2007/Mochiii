@@ -177,7 +177,7 @@ type cachedBlock struct {
 	reasoning string
 	// plain is turn.plainAnswer(): the same text is drawn differently as a
 	// command's output and as a model's markdown, so it is part of the key.
-	plain bool
+	plain, verbatim bool // verbatim is never coloured (replyink.go)
 	// act is a tool call's parts (turn.act), which its line is drawn from in
 	// colour: the plain text alone cannot say where the target begins.
 	act activityView
@@ -186,7 +186,7 @@ type cachedBlock struct {
 
 // matches reports whether this block was rendered from exactly this turn.
 func (b *cachedBlock) matches(t turn) bool {
-	return b.role == t.role && b.text == t.text && b.reasoning == t.reasoning && b.plain == t.plainAnswer() && b.act == t.activity()
+	return b.role == t.role && b.text == t.text && b.reasoning == t.reasoning && b.plain == t.plainAnswer() && b.verbatim == t.verbatim && b.act == t.activity()
 }
 
 // render returns the same bytes renderTranscript would, reusing the blocks of
@@ -219,7 +219,7 @@ func (c *transcriptCache) render(turns []turn, width int) string {
 			continue
 		}
 		out := renderShownBlock(turns[i], width)
-		blk := cachedBlock{role: turns[i].role, text: turns[i].text, reasoning: turns[i].reasoning, plain: turns[i].plainAnswer(), act: turns[i].activity(), out: out}
+		blk := cachedBlock{role: turns[i].role, text: turns[i].text, reasoning: turns[i].reasoning, plain: turns[i].plainAnswer(), verbatim: turns[i].verbatim, act: turns[i].activity(), out: out}
 		if i < len(c.blocks) {
 			c.blocks[i] = blk
 		} else {

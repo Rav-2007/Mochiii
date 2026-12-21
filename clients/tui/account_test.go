@@ -52,7 +52,7 @@ func TestAccountShowsWhatIsConnectedAndWhatWasSpent(t *testing.T) {
 		"Model z-ai/glm-5.3 (remembered)", "52 models to choose from",
 		"Session 18.4K of 2.00M tokens (<1%) · $0.01 of $1.00",
 		"Today 96.0K of 5.00M tokens (2%) · $0.06 of $2.00", "every project on this machine",
-		"/provider changes the provider or the key", "/model changes the model", accountHelp,
+		"/connect changes the provider or the key", "/model changes the model", accountHelp,
 	} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the account screen does not show %q:\n%s", want, screen)
@@ -162,7 +162,7 @@ func TestAccountSaysWhereTheKeyComesFrom(t *testing.T) {
 			resp: in(func(r *protocol.ConnectResponse) {
 				r.KeySource, r.InUse, r.ActiveMaskedKey, r.MaskedKey = protocol.KeySourceNone, false, "", "(none)"
 			}),
-			want:    []string{"Provider none connected", "/provider connects one", "the next question will ask for one"},
+			want:    []string{"Provider none connected", "/connect connects one", "the next question will ask for one"},
 			notWant: []string{"● connected", base},
 		},
 		"a model server on this machine": {

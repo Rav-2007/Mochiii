@@ -281,7 +281,7 @@ const (
 	// the prompt as well, in every window.
 	statusAutoMinHeight = 14
 
-	statusNoProvider = "no provider connected · /provider connects one"
+	statusNoProvider = "no provider connected · /connect connects one"
 )
 
 var (
