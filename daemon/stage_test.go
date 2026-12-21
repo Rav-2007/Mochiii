@@ -446,3 +446,45 @@ func TestAnswerTextEditsJoinTheWorkingCopyOnce(t *testing.T) {
 		t.Errorf("the colliding edit was dropped without a word: %+v", info)
 	}
 }
+
+// A PROJECT THAT HOLDS THE CACHE FOLDER -- the home folder as the project -- is
+// copied without the working copies kept there, this turn's included: the walk
+// went into the copy it was writing until a name was too long (2026-12-21).
+//
+// Neuter check: drop the copies test in copyFrom -- the copy fails.
+func TestAWorkingCopyDoesNotCopyItself(t *testing.T) {
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "notes.txt"), []byte("hi\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+	t.Setenv("HOME", home)                                            // macOS: ~/Library/Caches
+	t.Setenv("LocalAppData", filepath.Join(home, "AppData", "Local")) // Windows
+	real, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(real, ".cache", "mochiii", "stages", "another-turn")
+	if parent, err := stageParentDir(); err != nil || !strings.HasPrefix(parent, home) {
+		t.Skipf("the cache folder is not under the test's home here (%q, %v)", parent, err)
+	}
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, "old.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := newStagedWorkspace(real)
+	if err != nil {
+		t.Fatalf("a home-folder project could not be copied: %v", err)
+	}
+	defer st.close()
+	if _, ok := st.manifest["notes.txt"]; !ok {
+		t.Errorf("the project's own file was not copied: %v", st.manifest)
+	}
+	for rel := range st.manifest {
+		if strings.Contains(filepath.ToSlash(rel), "mochiii/stages") {
+			t.Errorf("a working copy was copied into this one: %s", rel)
+		}
+	}
+}
