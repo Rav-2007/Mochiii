@@ -185,7 +185,7 @@ func TestADevClientSaysWhenAnotherInstallAnswers(t *testing.T) {
 			if !useRunningDaemon(self, &out, func() error { t.Fatal("stopped another install's daemon"); return nil }) {
 				t.Fatal("useRunningDaemon refused another install's daemon")
 			}
-			want := "Note: Mochiii " + serving + ", from another install, is answering in this folder; this is dev.\n"
+			want := "Note: Mochiii " + serving + ", from another install, is answering in this folder, not this one (dev). To switch: mochiii -stop, then open it again.\n"
 			if out.String() != want {
 				t.Errorf("the client said %q, want %q", out.String(), want)
 			}

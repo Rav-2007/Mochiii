@@ -1527,7 +1527,7 @@ func (m chatModel) startTurn() (tea.Model, tea.Cmd) {
 		// is a declared anchor of the retrieval eval's held-out set
 		// (daemon/heldout_eval_test.go), and rewording it fails the gate that
 		// checks the eval's ground truth still describes the code.
-		if !mcpAddIsRefused(raw) {
+		if !mcpAddIsRefused(raw) && !retiredProvider(raw) { // retired.go
 			m.rememberPrompt(raw)
 		}
 	}
@@ -1733,7 +1733,7 @@ func (m chatModel) handleLocalSlash(name, args string) (tea.Model, tea.Cmd) {
 		return m.handleClearCommand()
 	case "mouse":
 		return m.handleMouseToggle()
-	case "connect", "provider":
+	case "connect":
 		// TWO LITERAL SUBCOMMANDS, A PROVIDER'S NAME OR ADDRESS, AND NOTHING ELSE.
 		// The rule was never "no arguments" -- it is that a KEY must not be typed
 		// here, because it would be left in the transcript and sent on with the
@@ -1857,7 +1857,7 @@ func (m chatModel) handleLocalSlash(name, args string) (tea.Model, tea.Cmd) {
 		if name == "git" || name == "search" {
 			reply = m.attachOutput(name, reply)
 		}
-		m.appendTurn(turn{role: roleAssistant, text: reply, verbatim: true, local: true})
+		m.appendTurn(turn{role: roleAssistant, text: reply, verbatim: name == "git" || name == "search", local: true})
 	}
 	m.resizeViewport()
 	m.refreshViewport()
@@ -2807,7 +2807,7 @@ func renderTurnBlock(t turn, width int) string {
 		// not drawn -- while it streams, refreshViewport shows the one-line
 		// "💭 thinking" indicator instead (see awaitingAnswer).
 		if t.plainAnswer() {
-			return renderPlainAnswer(t.text)
+			return renderCommandReply(t) // replyink.go
 		}
 		// A model's answer is markdown and is drawn as markdown (markdown.go).
 		// It needs the width: a table is laid out to fit it.
@@ -3148,7 +3148,7 @@ func (m chatModel) view() string { // View (inline.go) draws nothing once quitti
 		if m.turnInFlight() {
 			help = helpStyle.Render(interruptHelpText)
 		} else {
-			help = helpStyle.Render(helpText)
+			help = renderKeys(helpText) // replyink.go
 		}
 	}
 
@@ -3181,7 +3181,7 @@ func (m chatModel) slashMatches() []slashDef {
 	var matches []slashDef
 	for _, d := range allSlashDefs() { // usercommands.go: the catalog, then your own commands
 		if strings.HasPrefix(d.Name, prefix) {
-			matches = append(matches, d)
+			matches = withSlashMatch(matches, d, prefix) // slashpopup.go: the one Enter runs comes first
 		}
 	}
 	return matches
@@ -3203,7 +3203,7 @@ func (m chatModel) renderSlashPopup() (string, int) {
 	idx := min(max(m.autocompleteIdx, 0), len(matches)-1)
 	// ONLY THE ROWS ROUND THE HIGHLIGHT ARE DRAWN (slashpopup.go): all 37, in
 	// a 24-row terminal, scrolled the highlighted row itself off the top --
-	// and with it /model, /provider and /account, the first in the catalog.
+	// and with it /model, /connect and /account, the first in the catalog.
 	// The window follows the highlight, so every command is still reached
 	// with the arrow keys, and typing narrows the list as it always did.
 	first, last := slashPopupWindow(idx, len(matches), m.height)
@@ -3214,11 +3214,11 @@ func (m chatModel) renderSlashPopup() (string, int) {
 			continue
 		}
 		name := "/" + match.Name
-		row := fmt.Sprintf("%-15s %s", name, slashSummary(match.Summary))
+		summary := slashSummary(match.Summary, m.slashSummaryCols())
 		if i == idx {
-			lines = append(lines, selectedItemStyle.Render("> "+row))
+			lines = append(lines, selectedItemStyle.Render(fmt.Sprintf("> %-15s %s", name, summary)))
 		} else {
-			lines = append(lines, unselectedItemStyle.Render("  "+row))
+			lines = append(lines, slashNameStyle.Render(fmt.Sprintf("  %-15s ", name))+unselectedItemStyle.Render(summary))
 		}
 	}
 	// The count returned includes the "more" lines: it is the popup's height.

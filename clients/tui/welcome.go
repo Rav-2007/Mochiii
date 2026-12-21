@@ -32,12 +32,11 @@ const (
 	// to fit without being cut.
 	welcomeMaxWidth = 76
 	welcomeTitle    = "What can I do for you?"
-	welcomeHint     = "/ for commands · /help for the keys · ctrl+c to quit"
+	welcomeHint     = "/ for commands · @ attaches a file · drag in a picture · /help for the keys"
 )
 
 var (
 	welcomeTitleStyle = lipgloss.NewStyle().Bold(true)
-	welcomeHintStyle  = lipgloss.NewStyle().Foreground(colorGray).Faint(true).Italic(true)
 )
 
 // welcoming reports whether the first screen is up: an inline chat in which
@@ -68,7 +67,7 @@ func (m chatModel) welcomeScreen(bottomLine, status string) string {
 		lipgloss.PlaceHorizontal(w, lipgloss.Center, brandStyle.Render(brandName)),
 		"",
 		lipgloss.PlaceHorizontal(w, lipgloss.Center, welcomeTitleStyle.Render(welcomeTitle)),
-		lipgloss.PlaceHorizontal(w, lipgloss.Center, welcomeHintStyle.Render(ansi.Truncate(welcomeHint, w, "…"))),
+		lipgloss.PlaceHorizontal(w, lipgloss.Center, renderHint(ansi.Truncate(welcomeHint, w, "…"))),
 	}
 	var notes []string
 	for _, t := range m.turns {

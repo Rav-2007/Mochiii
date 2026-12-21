@@ -563,7 +563,7 @@ func connectNotes(apiBase string, setup providerSetup, switched bool) []string {
 	}
 	if dead := setup.Unavailable + len(setup.Quiet); dead > 0 && setup.Models != nil {
 		notes = append(notes, fmt.Sprintf("%s lists %d models, and not all of them are served to this key. Of the %d "+
-			"tried — not available to this account, and left out of /model: %d; sent nothing back, and marked in /model: %d.",
+			"tried, %d are not on this account (left out of /model) and %d did not answer (marked in /model).",
 			providerName(apiBase), setup.Listed, setup.Tried, setup.Unavailable, len(setup.Quiet)))
 	}
 	if switched && !usesRoutingDialect(apiBase) {

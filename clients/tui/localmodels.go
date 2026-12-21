@@ -672,7 +672,7 @@ func localModeStatus(name string, p localPolicy, active bool) string {
 	}
 	if !active {
 		s += " (You are using a cloud provider now; this applies when you use a model on this computer, " +
-			"from /provider or /connect local.)"
+			"from /connect, or /connect local.)"
 	}
 	return s
 }

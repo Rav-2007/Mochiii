@@ -179,6 +179,9 @@ var bareCommandWord = regexp.MustCompile(`^/[a-z][a-z0-9-]*$`)
 // unknownCommandNote returns what to say about raw, or "" when it is not a
 // bare unknown command.
 func unknownCommandNote(raw string) string {
+	if retiredProvider(raw) {
+		return retiredProviderNote
+	}
 	if !bareCommandWord.MatchString(raw) {
 		return ""
 	}
@@ -195,6 +198,9 @@ func unknownCommandNote(raw string) string {
 
 // nearestCommand is the catalog command within two edits of name, if any.
 func nearestCommand(name string) string {
+	if len(name) > 2 && strings.HasPrefix("provider", name) || editDistance(name, "provider") < 3 {
+		return "connect" // what /provider was called; the nearest by spelling is /pr
+	}
 	best, bestDist := "", 3
 	for _, d := range slashCatalog {
 		if dist := editDistance(name, d.Name); dist < bestDist {
