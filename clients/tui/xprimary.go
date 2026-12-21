@@ -96,7 +96,12 @@ const (
 
 // dialXDisplay connects to the local display named like ":0", ":1.0" or
 // "unix:0". A display on another machine is not this terminal's.
-func dialXDisplay(display string) (*xConn, error) {
+func dialXDisplay(display string) (*xConn, error) { return dialXDisplayMask(display, 0) }
+
+// dialXDisplayMask is dialXDisplay with an event mask on the window: the
+// clipboard's pictures need PropertyChange events for their long transfers
+// (xclipboard.go); PRIMARY's text needs none.
+func dialXDisplayMask(display string, eventMask uint32) (*xConn, error) {
 	num, ok := xDisplayNumber(display)
 	if !ok {
 		return nil, errors.New("no local X display")
@@ -110,7 +115,7 @@ func dialXDisplay(display string) (*xConn, error) {
 		}
 	}
 	name, data := xAuthCookie(xAuthorityFile(), num)
-	c, err := xHandshake(conn, name, data)
+	c, err := xHandshake(conn, name, data, eventMask)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -194,7 +199,7 @@ func pad4(n int) int { return (4 - n%4) % 4 }
 // xHandshake opens the connection (little-endian), finds the first screen's
 // root window, makes an input-only window to receive selections on, and
 // interns the atoms the reads use.
-func xHandshake(conn net.Conn, authName string, authData []byte) (*xConn, error) {
+func xHandshake(conn net.Conn, authName string, authData []byte, eventMask uint32) (*xConn, error) {
 	le := binary.LittleEndian
 	req := make([]byte, 12, 12+len(authName)+pad4(len(authName))+len(authData)+pad4(len(authData)))
 	req[0] = 'l'
@@ -232,9 +237,14 @@ func xHandshake(conn net.Conn, authName string, authData []byte) (*xConn, error)
 	root := le.Uint32(rest[at:])
 
 	c := &xConn{c: conn, win: base | (mask & (^mask + 1))}
-	win := make([]byte, 32)
+	win := make([]byte, 32, 36)
 	win[0] = xOpCreateWin
 	le.PutUint16(win[2:], 8)
+	if eventMask != 0 {
+		le.PutUint16(win[2:], 9)
+		le.PutUint32(win[28:], 0x800) // value-mask: event-mask
+		win = le.AppendUint32(win, eventMask)
+	}
 	le.PutUint32(win[4:], c.win)
 	le.PutUint32(win[8:], root)
 	le.PutUint16(win[16:], 1) // 1x1

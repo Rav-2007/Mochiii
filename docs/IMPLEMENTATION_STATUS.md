@@ -218,7 +218,7 @@ Not yet: `stream-json`, `--max-usd`, `--keep-daemon`, stdin with `-p`.
   at dispatch, and third-party tools are never admitted. Test:
   `TestAPipelinePhaseSaysWhichThirdPartyToolsItDropped`.
 - **`investigate`** (long tasks only) is a read-only sub-agent with a fresh context and an
-  8-call budget (`daemon/investigate.go`).
+  8-call budget (`daemon/investigate.go`). Up to 3 can run at once, off by default: [`PARALLEL_HELPERS_DESIGN.md`](PARALLEL_HELPERS_DESIGN.md).
 
 **Gaps.** Phases never run in parallel, there is no reviewer role, and an ordinary turn
 has no sub-agent. **Measured** ([`AGENT_WORKFLOW_EVAL.md`](AGENT_WORKFLOW_EVAL.md)):
@@ -228,8 +228,8 @@ explicit `/team` command; `/team` in its default shape (researcher, then coder) 
 
 ## F. Browser automation — through a server the user adds; none built in
 
-- No browser engine, DOM access or screenshots. `web_fetch` is a plain GET turned into
-  text without running JavaScript (`daemon/webfetch.go`, `daemon/webtext.go`).
+- No clicking, typing or screenshots. `web_fetch` is a plain GET turned into text; a page that
+  needs JavaScript is read through the installed browser (`daemon/webfetch.go`, `daemon/webbrowser.go`).
   `web_search` reads DuckDuckGo's HTML results (`daemon/websearch.go`); when they refuse it
   (a bot check, since 2026-12-10), Wikipedia's search API and DuckDuckGo's Instant Answer API
   (`daemon/websearchkeyless.go`). No key; not a full web search, so no news.

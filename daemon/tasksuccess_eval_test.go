@@ -106,6 +106,8 @@ type taskSpec struct {
 	// skills/): the one that carries what the task needs, so a trial can say
 	// whether it opened or ran the right one.
 	skills []string
+	// mode is the long task this one runs as, in a set whose tasks differ.
+	mode string
 }
 
 var taskSpecs = []taskSpec{
@@ -197,6 +199,26 @@ var skillTaskSpecs = []taskSpec{
 	{name: "fixtures_v2", goProject: true, skills: []string{"orbit-fixture-v2"}},
 	{name: "api_lint", goProject: true, skills: []string{"orbit-api-lint"}},
 }
+
+// wideTaskSpecs are the parallel-helpers comparison's tasks
+// (docs/PARALLEL_HELPERS_DESIGN.md): one project of 48 files
+// (testdata/wide-base), and four pieces of work that each need facts from its
+// server, its client library and its background jobs. mode is the long task a
+// user would start for each. TASK_EVAL_SET=wide selects them.
+var wideTaskSpecs = []taskSpec{
+	{name: "wide_status_on_hold", goProject: true, mode: "task"},
+	{name: "wide_three_symptoms", goProject: true, mode: "debug"},
+	{name: "wide_webhook_contract", goProject: true, mode: "fix"},
+	{name: "wide_one_retry_rule", goProject: true, mode: "refactor",
+		extra: noneLeft("tryAgainOn", "sayRetry", "runAgainFor")},
+}
+
+// askInvestigate is the side check's extra sentence (TASK_EVAL_ASK_INVESTIGATE=1),
+// the same for both arms: with helpers off the three questions are answered one
+// after another, with helpers on at the same time.
+const askInvestigate = "\n\nBefore reading any file yourself, use the investigate tool to ask three questions: " +
+	"what in server/ (with store/ and model/) matters for this, what in client/ does, and what in worker/ does. " +
+	"Ask them in one call if the tool takes several questions."
 
 func specNamed(name string) taskSpec {
 	for _, s := range taskSpecs {
@@ -359,6 +381,25 @@ func gradeTask(spec taskSpec, dir string) string {
 	return ""
 }
 
+// warmSandbox compiles the starting project and its tests in the sandbox's own
+// build cache before a trial's clock starts. Each process has a cache of its
+// own, and a cold one can pass sandbox_exec's 30 seconds: that would be in the
+// time of the trial, and could fail correct work in gradeTask. The starting
+// project's own tests pass, so a run that passes is a warm one.
+func warmSandbox(t *testing.T, dir string) {
+	t.Helper()
+	out := ""
+	for range 8 {
+		ok := false
+		if ok, out = sandboxGo(dir, "go build ./..."); ok {
+			if ok, out = sandboxGo(dir, "go test ./..."); ok {
+				return
+			}
+		}
+	}
+	t.Fatalf("VOID: the starting project does not build and pass in the sandbox: %s", lastLines(out, 6))
+}
+
 func dirExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
@@ -479,7 +520,7 @@ func noGoFileContains(dir, s string) error {
 func TestTaskFixturesAreValid(t *testing.T) {
 	// Every set, each fixture once (bug_hunt_medium is in two).
 	seen := map[string]bool{}
-	all := append(append(append([]taskSpec(nil), taskSpecs...), longTaskSpecs...), skillTaskSpecs...)
+	all := slices.Concat(taskSpecs, longTaskSpecs, skillTaskSpecs, wideTaskSpecs)
 	for _, p := range experiencePairs { // Round 9's task 1s; its task 2s: TestExperiencePairsAreValid
 		all = append(all, p.first)
 	}
@@ -613,6 +654,60 @@ type taskTrial struct {
 	RecallFound bool   `json:"recall_found,omitempty"`
 	OwnSkill    bool   `json:"own_skill,omitempty"`
 	OtherSkill  bool   `json:"other_skill,omitempty"`
+	// Parallel helpers: how many times helpers ran at the same time, how many
+	// ran in all, the questions put to investigate at all, and what a rate
+	// limit cost (each helper's wait counted, so waits can overlap).
+	Fanouts          int     `json:"fanouts,omitempty"`
+	Helpers          int     `json:"helpers,omitempty"`
+	Investigations   int     `json:"investigations,omitempty"`
+	RateLimitWaits   int     `json:"rate_limit_waits,omitempty"`
+	RateLimitSeconds float64 `json:"rate_limit_seconds,omitempty"`
+}
+
+// fanoutCounter reads from the daemon's own log when helpers ran at the same
+// time, and from its activity how long a rate limit made it wait.
+type fanoutCounter struct {
+	next             io.Writer
+	mu               sync.Mutex
+	fanouts, helpers int
+	waits            int
+	seconds          float64
+}
+
+func (f *fanoutCounter) Write(p []byte) (int, error) {
+	if before, _, ok := strings.Cut(string(p), " helpers at once"); ok {
+		n, _ := strconv.Atoi(before[strings.LastIndex(before, " ")+1:])
+		f.mu.Lock()
+		f.fanouts++
+		f.helpers += n
+		f.mu.Unlock()
+	}
+	return f.next.Write(p)
+}
+
+func (f *fanoutCounter) waited(d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.waits++
+	f.seconds += d.Seconds()
+}
+
+func (f *fanoutCounter) activity(a protocol.ToolActivity) {
+	if a.Tool == protocol.ToolWaiting {
+		f.waited(time.Duration(a.DurationMS) * time.Millisecond)
+	}
+}
+
+func (f *fanoutCounter) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fanouts, f.helpers, f.waits, f.seconds = 0, 0, 0, 0
+}
+
+func (f *fanoutCounter) read() (fanouts, helpers, waits int, seconds float64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fanouts, f.helpers, f.waits, f.seconds
 }
 
 // skillUse reads a trial's calls for its skills: the read_skill and
@@ -858,18 +953,35 @@ func TestTaskSuccess(t *testing.T) {
 	// while a turn was cut short by a limit or the project's OWN tests fail.
 	// Only what a user can see decides it; the hidden tests never do. Each
 	// turn's edits are accepted before the next, as that user would.
+	// TASK_EVAL_HELPERS=1|2|3 is mcp.budget.task.parallel_helpers for a long
+	// task: 1 is off, as shipped.
+	if n := envInt(t, "TASK_EVAL_HELPERS", 0); n > 0 {
+		task := MCPTaskBudgetConfig{}
+		if mcpCfg.Budget.Task != nil {
+			task = *mcpCfg.Budget.Task
+		}
+		task.ParallelHelpers = n
+		mcpCfg.Budget.Task = &task
+		// The recording proxy is on loopback, which would turn the helpers off
+		// as for a model on this machine; ask about the real provider instead.
+		old := modelOnThisMachine
+		modelOnThisMachine = func(string) bool { return isLoopbackBase(apiBase) && os.Getenv("TASK_EVAL_DRY") == "" }
+		t.Cleanup(func() { modelOnThisMachine = old })
+	}
 	continues := envInt(t, "TASK_EVAL_CONTINUES", 0)
 	if continues > 0 && (len(phases) > 0 || longMode != "") {
 		t.Fatal("TASK_EVAL_CONTINUES is for the single agent")
 	}
-	specs := taskSpecs
-	switch os.Getenv("TASK_EVAL_SET") {
+	specs, specSet := taskSpecs, os.Getenv("TASK_EVAL_SET")
+	switch specSet {
 	case "long":
 		specs = longTaskSpecs
 	case "skills":
 		specs = skillTaskSpecs
 	case "experience":
 		specs = expSpecs
+	case "wide":
+		specs = wideTaskSpecs
 	}
 
 	rec := newCostRecorder(t, apiBase)
@@ -887,6 +999,8 @@ func TestTaskSuccess(t *testing.T) {
 	if os.Getenv("TASK_EVAL_LOG") != "" { // the daemon's own log, on stderr: why a call failed
 		logger = log.New(os.Stderr, "daemon: ", 0)
 	}
+	fan := &fanoutCounter{next: logger.Writer()}
+	logger.SetOutput(fan)
 	t.Logf("model=%s  reasoning=%q  sort=%q  budget=%+v  trials=%d  long=%q  continues=%d", model,
 		routing.reasoningEffort, routing.Sort, mcpCfg.Budget, trials, longMode, continues)
 	keyBefore, keyKnown := keyUsageUSD(apiBase, apiKey)
@@ -927,6 +1041,9 @@ func TestTaskSuccess(t *testing.T) {
 			// Round 9: each trial's saved tasks live in a scratch state home, and
 			// task 2 starts from the project as its pair's task 1 left it.
 			trialLong := longMode
+			if trialLong == "" {
+				trialLong = spec.mode
+			}
 			var (
 				pair    experiencePair
 				made    madeExperience
@@ -959,6 +1076,9 @@ func TestTaskSuccess(t *testing.T) {
 			// runs the pre-working-copy behaviour for comparison.
 			srv.cfg.MCP.NoWorkingCopy = os.Getenv("TASK_EVAL_NO_WORKING_COPY") != ""
 			system, userPrompt := planModeSystemPrompt(defaultSystemPrompt, mode), strings.TrimSpace(string(prompt))
+			if os.Getenv("TASK_EVAL_ASK_INVESTIGATE") != "" {
+				userPrompt += askInvestigate
+			}
 			var active *activeSpec
 			if withSpec {
 				if err := os.MkdirAll(filepath.Join(dir, "specs"), 0o755); err != nil {
@@ -988,7 +1108,11 @@ func TestTaskSuccess(t *testing.T) {
 			}
 			appr := &approveAll{forTurn: approveForTurn}
 
+			if specSet == "wide" {
+				warmSandbox(t, dir)
+			}
 			rec.reset()
+			fan.reset()
 			start := time.Now()
 			var (
 				res      agentResult
@@ -1020,7 +1144,7 @@ func TestTaskSuccess(t *testing.T) {
 				// "continue" lost what the turns before it had used of
 				// turn_timeout_seconds and was cut off part-way -- which every
 				// TASK_EVAL_CONTINUES run before this date carried.
-				ctx, _ := withUsageTally(turnCtx)
+				ctx, _ := withUsageTally(withRetryNotice(turnCtx, fan.waited))
 				turnStart := time.Now()
 				switch {
 				case run != nil:
@@ -1028,7 +1152,7 @@ func TestTaskSuccess(t *testing.T) {
 					run.start, run.deadline = start, start.Add(run.budget.duration())
 					sink.task = run
 					res, err = srv.runLongTask(ctx, start, registry, model, messages, routing, appr, sink,
-						func(string) error { return nil }, nil, nil, nil, nil, func(protocol.TaskStatus) {})
+						func(string) error { return nil }, fan.activity, nil, nil, nil, func(protocol.TaskStatus) {})
 				case len(phases) == 0:
 					res, err = srv.runAgentLoop(ctx, turnStart, registry, model, trialMode,
 						messages, routing, appr,
@@ -1070,6 +1194,7 @@ func TestTaskSuccess(t *testing.T) {
 				Seconds: elapsed.Seconds(), Asked: appr.asked, CostUSD: got.costUSD,
 				CachedTokens: got.cached, ReasoningTokens: got.reasoning, Providers: got.providers,
 				PhaseCalls: got.perCall, Turns: turns}
+			tr.Fanouts, tr.Helpers, tr.RateLimitWaits, tr.RateLimitSeconds = fan.read()
 			if run != nil {
 				tr.TaskState = run.ledger.State
 				tr.TalkRetries = run.talkRetries
@@ -1077,6 +1202,12 @@ func TestTaskSuccess(t *testing.T) {
 				if c := run.ledger.Correction; c != nil {
 					tr.Verdicts = c.Counts
 				}
+			}
+			// A long task the provider ended part-way has no error of its own: it
+			// keeps what was done. In the wide set, where time is measured, it is
+			// the provider's trial and not the agent's (2026-12-19).
+			if err == nil && specSet == "wide" && tr.TaskState == protocol.TaskStateFailed {
+				err = fmt.Errorf("the provider ended the task: %s", run.ledger.Detail)
 			}
 			if err != nil {
 				tr.Why = "TRANSPORT: " + err.Error()
@@ -1089,6 +1220,11 @@ func TestTaskSuccess(t *testing.T) {
 			}
 			tr.Tools = toolNames(sigs)
 			tr.ToolCalls = len(sigs)
+			for _, name := range tr.Tools {
+				if strings.HasSuffix(name, "investigate") {
+					tr.Investigations++
+				}
+			}
 			tr.SkillCalls, tr.RightSkill, tr.RanScript = skillUse(sigs, spec.skills)
 			tr.Contaminated = contaminated(sigs)
 			tr.Proposed = proposed
@@ -1134,6 +1270,8 @@ func TestTaskSuccess(t *testing.T) {
 					tr.Turns, tr.TaskState, tr.TalkRetries, tr.FalseFinish, tr.Restores, tr.Rechecks, tr.Verdicts)
 			}
 			t.Logf("    tools: %s", strings.Join(tr.Tools, " "))
+			t.Logf("    investigate=%d  helpers at once: %d times, %d helpers  rate-limit waits=%d (%.0fs)",
+				tr.Investigations, tr.Fanouts, tr.Helpers, tr.RateLimitWaits, tr.RateLimitSeconds)
 			if skillsOn {
 				t.Logf("    skills: right=%v ran_script=%v calls=%s", tr.RightSkill, tr.RanScript, strings.Join(tr.SkillCalls, " | "))
 			}

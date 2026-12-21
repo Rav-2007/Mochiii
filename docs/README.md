@@ -1,6 +1,6 @@
 # Documentation index
 
-**112 documents: 100 in `docs/`, 4 in `docs/ARCHIVE/`, and 8 at the repository root.**
+**113 documents: 101 in `docs/`, 4 in `docs/ARCHIVE/`, and 8 at the repository root.**
 
 **This page says which four documents you need first, and then lists every
 other one.**
@@ -157,6 +157,7 @@ on every push**. Editing a status cell in one of them changes what CI asserts.
 | [`../RETRIEVAL_BUDGET_DESIGN.md`](../RETRIEVAL_BUDGET_DESIGN.md) | How the context budget is spent |
 | [`../SIGNAL_ESCALATION_DESIGN.md`](../SIGNAL_ESCALATION_DESIGN.md) | Degradation signalling |
 | [`MULTI_AGENT_DESIGN.md`](MULTI_AGENT_DESIGN.md) | Multi-agent orchestration: the pipeline, and the `/team` command that replaced automatic shape routing |
+| [`PARALLEL_HELPERS_DESIGN.md`](PARALLEL_HELPERS_DESIGN.md) | Up to 3 read-only helpers at once in a long task: why they never ask for approval, their limits, and the comparison that decides the default. **Approved and built 2026-12-19; off by default.** |
 | [`TEAM_ROUNDS.md`](TEAM_ROUNDS.md) | Rounds 15 and 16 (roadmap D2 and C4): `/team` against a single agent, and a model per `/team` role, with what C4 builds first. **Rules written 2026-12-12, before any run; Round 15 ran 2026-12-13: no measured difference.** |
 | [`SYNTAX_GATE_TIER_C_DESIGN.md`](SYNTAX_GATE_TIER_C_DESIGN.md) | LSP diagnostics as a third syntax tier. **Design, not shipped.** |
 | [`CHAT_STORAGE_SPLIT_DESIGN_2026-11-14.md`](CHAT_STORAGE_SPLIT_DESIGN_2026-11-14.md) | Splitting the chat store by client (terminal, VS Code): schema v6, per-surface revision and lock, saved-chat folders and their migration. **Built; section 9 records where it differs.** |

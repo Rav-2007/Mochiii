@@ -53,10 +53,7 @@ func (s *Server) newInvestigator(run *taskRun, turnStart time.Time, registry *mc
 	system string, routing providerRouting, appr approver, grants map[string]bool,
 	onActivity func(protocol.ToolActivity), onProvider func(string)) func(context.Context, string) (string, error) {
 	return func(ctx context.Context, question string) (string, error) {
-		msgs := []chatMessage{
-			{Role: "system", Content: system + "\n\n" + investigatorDirective},
-			{Role: "user", Content: "Question: " + neutralizeDelimiters(question)},
-		}
+		msgs := helperMessages(system+"\n\n"+investigatorDirective, question)
 		// shrunk from the start: what this sub-run streams reaches the model,
 		// never the user, and a request made smaller without telling the user is
 		// not made at all (sizelimit.go). A refusal fails the investigation.
@@ -73,25 +70,45 @@ func (s *Server) newInvestigator(run *taskRun, turnStart time.Time, registry *mc
 			func(string) error { return nil }, onActivity, onProvider, nil, nil, &roleInvestigator, ledger)
 		run.doneCalls += res.Iterations
 		run.nested = 0
-		if err != nil {
-			return "", err
-		}
-		answer := strings.TrimSpace(res.FinalText)
-		if answer == "" {
-			return "", fmt.Errorf("the investigation found no answer")
-		}
-		return truncateRunes(answer, investigateMaxRunes), nil
+		return helperReply(res, err)
 	}
+}
+
+// helperMessages is a sub-run's whole context: its instructions and its question.
+func helperMessages(system, question string) []chatMessage {
+	return []chatMessage{
+		{Role: "system", Content: system},
+		{Role: "user", Content: "Question: " + neutralizeDelimiters(question)},
+	}
+}
+
+// helperReply is what the agent that asked sees of a sub-run.
+func helperReply(res agentResult, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	answer := strings.TrimSpace(res.FinalText)
+	if answer == "" {
+		return "", fmt.Errorf("the investigation found no answer")
+	}
+	return truncateRunes(answer, investigateMaxRunes), nil
 }
 
 func (s *Server) builtinInvestigate(ctx context.Context, raw json.RawMessage, p *proposalSink) (mcp.Result, error) {
 	var args struct {
-		Question string `json:"question"`
+		Question  string   `json:"question"`
+		Questions []string `json:"questions"`
 	}
 	if err := json.Unmarshal(raw, &args); err != nil {
 		return toolError("the arguments were not a valid JSON object: %v", err)
 	}
 	q := strings.TrimSpace(args.Question)
+	if s.parallelHelpers() > 1 && len(args.Questions) > 0 {
+		if q != "" {
+			return toolError("give question or questions, not both")
+		}
+		return s.builtinInvestigateAll(ctx, args.Questions, p)
+	}
 	if q == "" {
 		return toolError("give the question to answer")
 	}
@@ -113,6 +130,11 @@ func (s *Server) builtinInvestigate(ctx context.Context, raw json.RawMessage, p 
 
 // investigateTool is the built-in, offered in the long-task modes.
 func (s *Server) investigateTool(p *proposalSink) mcp.Builtin {
+	if n := s.parallelHelpers(); n > 1 { // investigateparallel.go
+		return s.investigateManyTool(n, func(ctx context.Context, raw json.RawMessage) (mcp.Result, error) {
+			return s.builtinInvestigate(ctx, raw, p)
+		})
+	}
 	return mcp.Builtin{
 		Tool: mcp.Tool{
 			Name: "investigate",

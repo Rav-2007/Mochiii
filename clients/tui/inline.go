@@ -173,7 +173,13 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return next, cmd
 	}
-	if cm.afterUpdate(m.welcoming(), rowsBefore, &cmd) {
+	queued := false // the prompt open during a turn; a queued question sent (queue.go)
+	if cm.queueHasWork(m.promptLive()) {
+		qm := cm // its own variable: only this path pays for the heap copy
+		queued = qm.queueAfterUpdate(m.promptLive(), &cmd)
+		cm = qm
+	}
+	if cm.afterUpdate(m.welcoming(), rowsBefore, &cmd) || queued {
 		return cm, cmd
 	}
 	return next, cmd

@@ -777,21 +777,11 @@ your words. A terminal under 12 rows keeps the bare prompt and gives the rows to
 the answer.
 
 **Cards (TUI).** What has to be read is drawn in a box with a title: a tool call
-waiting for your yes (`Approval needed`), a note at the start, a prompt that got no answer (`NOT ANSWERED`, or `LINK SEVERED` when it never
+waiting for your yes (`Approval needed`), a note at the start, a prompt that got
+no answer (`NOT ANSWERED`, or `LINK SEVERED` when it never
 reached Mochiii), a key to paste. Answers and code never are. A drag over several
 rows of a card copies its sides too; `/copy` gives the words alone. A terminal under
 30 columns gets the words without the box.
-
-**An edit is shown as code (TUI).** When Mochiii asks to write a file, the card says
-what it will do in words — `Create trail/login.html · 20 lines ?`, `Edit app.go:
-replace 3 lines with 5 ?`, `Replace Run in app.go with 12 lines ?` — and under the
-card are the lines themselves: what is taken out on a red ground, what is put in on a
-green one, each with `-` or `+` and, where it is known, its line number. The edit
-review (`Edit 1 of 2: main.go · lines 1-2`) draws its lines the same way, numbered
-from where they are in the file. Every character of the edit is shown. A call with
-anything beyond the path, the old text and the new text is shown with its arguments
-written out, as any other call is. The step that records your answer names the file:
-`✓ Approved new file trail/login.html`.
 
 **Colours (TUI).** While the chat is open the terminal's background is a dark navy,
 and its own colours come back when the chat ends. This is asked of the terminal, and
@@ -804,10 +794,10 @@ back: type `reset`.
 the provider, the model, a bar showing how full the model's context was at the last
 request (amber from 75%, red from 90%; the count alone when the model's limit is not
 known) and the session's cost. The second: whether auto-approve is on and the keys
-there is room for, or the key that stops the turn while one runs. In the bottom right
-corner: the project's folder name (never a git branch), and under it your user
-and machine name. Neither is ever shortened into the text to its left: in a narrow
-window it is cut with "…", or left out.
+there is room for; while a turn runs, `esc to stop`, auto-approve and, if it fits,
+that `enter` queues the next question. In the bottom right corner: the project's
+folder name (never a git branch), and under it your user and machine name. Neither
+is ever shortened into the text to its left: in a narrow window it is cut with "…", or left out.
 
 **Auto-approve (TUI)**: `ctrl+space`, or `/auto` (`/auto on`, `/auto off`) where
 the terminal or the system takes that key — a Mac switches keyboard language
@@ -852,9 +842,9 @@ is answering, indexing failed — is shown on the first screen and printed as th
 chat's first line.
 
 - **`ctrl+↑` / `ctrl+↓`** (or `alt+↑` / `alt+↓`) go back through the prompts you
-  sent, as in a shell.
-- **`ctrl+shift+v`** (`cmd+v` on a Mac) pastes. `ctrl+v` pastes only where a
-  clipboard program is installed, and attaches a picture the clipboard holds.
+  sent, as in a shell. `enter` while an answer runs [queues the question](#questions-typed-while-an-answer-runs-terminal).
+- **`ctrl+shift+v`** (`cmd+v` on a Mac) pastes. `ctrl+v` attaches a picture the
+  clipboard holds, and pastes text only where a clipboard program is installed.
 - **`/copy`** prints the whole chat again with no line cut at the window's edge,
   so a copied paragraph stays one line.
 - **`mochiii --fullscreen`** (or `MOCHIII_FULLSCREEN=1`) draws the chat on the
@@ -1482,7 +1472,7 @@ first three.
     every file, all or nothing. It works from the project's own text, so rename
     before editing those files;
   - `investigate`: a short read-only sub-search that hands back only its answer
-    (15 lines, with `file:line`), not everything it read.
+    (15 lines, with `file:line`), not everything it read. [Several at once](#parallel-helpers): off by default.
 
   To make room under the menu cap of 16, long tasks leave out
   `query_compiler_definition` and `propose_ast_edit`; `grep` and `propose_edit`
@@ -2110,11 +2100,22 @@ Questions from before this window opened (a chat resumed from `/history`) rewind
 the conversation only, and nothing before a summary of earlier messages can be
 rewound. See [`REWIND.md`](REWIND.md).
 
+## Questions typed while an answer runs (terminal)
+
+`enter` while an answer runs queues the question, with any picture chips (they
+can be added then too). It is drawn above the prompt as `queued 1: …`, and each
+is sent as the answer before it ends, one turn at a time. At most 8 wait at once.
+Backspace on an empty prompt takes the last queued question back to edit.
+
+A stop (esc, ctrl+c) or a failed turn sends nothing more: the queue pauses, the
+first question comes back into the prompt, and the rest go on after you send
+something yourself.
+
 ## Images with a question (terminal)
 
 Drag a picture onto the terminal (or paste its path), name one in the project with `@shot.png`,
-or press ctrl+v with a picture on the clipboard (macOS and Windows always; Linux with `wl-paste`
-or `xclip` installed). Each shows as a chip above the prompt, at most 4; backspace on an empty
+or press ctrl+v with a picture on the clipboard (macOS and Windows always; Linux through `wl-paste`
+or `xclip` when installed, else Mochiii's own X11 client, so a stock desktop works too). Each shows as a chip above the prompt, at most 4; backspace on an empty
 prompt removes the last. The question is sent as `[image 1: error.png] …`, and the line under it
 says what went or why not.
 
@@ -2147,3 +2148,74 @@ asks as before, and a project's `.mcp.json` cannot keep a server running. Text
 a page gave the server in one message is still there in the next. The design
 and its threat rows are in `docs/MCP_KEEP_RUNNING_DESIGN.md`.
 
+
+## Parallel helpers
+
+In a long task, `investigate` can answer up to 3 questions at once, each with its own read-only
+helper. It is off by default. To turn it on, set `parallel_helpers` to 2 or 3 in the `models.json`
+the daemon reads (`--config`, or one beside the binary):
+
+```jsonc
+"budget": { "task": { "parallel_helpers": 3 } }
+```
+
+Helpers share the task's budget and never ask for approval. If your settings ask before a read
+tool runs, the questions are answered one after another instead, as they are for a model on this
+machine. Design: [`PARALLEL_HELPERS_DESIGN.md`](PARALLEL_HELPERS_DESIGN.md).
+
+## Weather questions
+
+A search that asks about the weather and names its place ("weather in Chennai",
+"will it rain in London tomorrow") comes back with a forecast: the conditions now
+and the next days. It needs no key and nothing to set up
+(`daemon/websearchweather.go`).
+
+- **Where the place is** comes from Wikipedia, which the search asks anyway. Old
+  and short names work: Bangalore, Trichy, Bombay.
+- **The forecast** comes from [MET Norway](https://api.met.no/) and covers the
+  whole world. MET Norway sees this computer's address and the place's
+  coordinates, rounded to about a kilometre. A forecast is kept in memory until
+  it expires and is not asked for again before then.
+- **The credit** goes under the answer, as the data's
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) licence asks, with a
+  link to the same forecast as a page.
+
+A forecast is for one point. For a state or a country it is one place inside it,
+so name a city for that city's weather. Days and times are in this computer's
+time zone. With `mcp.web.endpoint` set, searches go to that address only and
+no forecast is fetched.
+
+## Questions about one company or product
+
+When a search names a company, product or project, `web_search` also looks through its official site. The site's address comes from Wikidata; the pages come from the lists the site publishes for programs (`llms.txt`, `sitemap.xml`). The pages that match the question are listed first, and the best two are opened.
+
+When `web_fetch` opens an address that does not exist (HTTP 404), the answer names the nearest pages that site lists, so the model does not have to guess again.
+
+- No key and nothing to install. Wikidata receives the name looked up, and the site sees ordinary requests from Mochiii.
+- The choice between pages is made on your computer, with the same small model that searches your code when it is installed.
+- A site that publishes no list, or refuses programs, is not covered.
+- `mcp.web.allow_hosts` applies: a site outside it is not read. With `mcp.web.endpoint` set, only that endpoint is searched.
+
+## Pages that need JavaScript
+
+Some pages are empty until their scripts have run. When `web_fetch` gets such a page it opens it again in the browser installed on this computer, out of sight, and reads the text once the page has stopped changing (`daemon/webbrowser.go`). It takes a few seconds, 25 at most. The model can also ask for the browser directly, when a page came back without the part it needs. `web_search` does it for one page, and only when none of the pages it opened had any text.
+
+- **Which browser:** Chrome, Chromium, Edge or Brave, whichever is found first. Firefox cannot be used. With none of them installed, such a page is reported as unreadable, as before.
+- **Not your browser session:** each page gets a new, empty profile that is deleted afterwards. It has none of your logins, cookies or history, so a page behind a login is not read.
+- **Where a page can go:** all its traffic passes through a proxy inside the daemon that refuses this computer and the local network, as `web_fetch` does. Its scripts do contact other public sites, as in any browser. With `mcp.web.allow_hosts` set, only those hosts are reachable, and a page whose scripts live elsewhere may stay empty.
+- **What the site sees:** a headless browser whose name ends in `Mochiii`. A site that refuses Mochiii's plain request is not tried again with the browser.
+- **Limits:** one page at a time, 40 MB of traffic, no downloads, no pictures. PDFs are not read.
+
+To switch it off, set `"no_browser": true` under `mcp.web` in `config.json`.
+
+## An edit shown as code (terminal)
+
+When Mochiii asks to write a file, the card says what it will do in words —
+`Create trail/login.html · 20 lines ?`, `Edit app.go: replace 3 lines with 5 ?`, `Replace Run in app.go with 12 lines ?` — and under the
+card are the lines themselves: what is taken out on a red ground, what is put in on a
+green one, each with `-` or `+` and, where it is known, its line number. The edit
+review (`Edit 1 of 2: main.go · lines 1-2`) draws its lines the same way, numbered
+from where they are in the file. Every character of the edit is shown. A call with
+anything beyond the path, the old text and the new text is shown with its arguments
+written out, as any other call is. The step that records your answer names the file:
+`✓ Approved new file trail/login.html`.

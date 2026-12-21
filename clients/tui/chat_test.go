@@ -139,8 +139,11 @@ func TestChat_EnterWithTextStartsSending(t *testing.T) {
 	if m.input.Value() != "" {
 		t.Errorf("input value = %q, want cleared after send", m.input.Value())
 	}
-	if m.input.Focused() {
-		t.Error("input should be blurred (disabled) while a request is in flight")
+	// OPEN while a request is in flight since 2026-12-18: what is typed then
+	// is queued for when the answer ends (queue.go). It was blurred before,
+	// and nothing typed during an answer reached it.
+	if !m.input.Focused() {
+		t.Error("input should stay open while a request is in flight, to queue the next question")
 	}
 	if m.streamCancel == nil {
 		t.Error("streamCancel should be set once a stream starts")

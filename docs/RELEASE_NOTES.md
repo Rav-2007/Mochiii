@@ -46,7 +46,8 @@ taken out are on red and the lines put in are on green, numbered. The edit revie
 draws its lines the same way.
 
 A tool call waiting for your yes, a note, a prompt that got no answer and a key to
-paste are each drawn as a card with a title. A drag over several rows of a card copies its sides too;
+paste are each drawn as a card with a title. A drag over several rows of a card
+copies its sides too;
 `/copy` gives the words alone. Answers are not in cards and copy as before.
 
 While the chat is open the terminal's background is dark navy; your own colours come
@@ -59,6 +60,15 @@ start in amber and headings stand out; it was one flat grey. The keys under the
 prompt and the list that opens when you type `/` are coloured the same way. The
 report after `/connect` is shorter, with one fact to a line. Only colours were added to the other replies:
 their words are the same, and so is what you copy.
+
+### Read-only helpers in long tasks, off by default
+
+**What changed.** A long task (`/debug`, `/fix`, `/refactor`, or one started
+as a task) can send up to 3 read-only helpers to look into separate questions
+at the same time. They are off unless you set `mcp.budget.task.parallel_helpers`
+to 2 or 3. They read and search only: they never edit, run commands or ask for
+approval. In our tests the model did not use them unless told to, so they stay
+off by default (docs/PARALLEL_HELPERS_DESIGN.md).
 
 ## v1.6.3 — 2026-12-14
 

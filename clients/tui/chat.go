@@ -143,7 +143,7 @@ const newChatConfirmHelpText = "s save it, then a new chat · c clear without sa
 // changes because the available action does: an interrupt nobody can find is
 // the same as not having one, and this is the moment the user is looking at
 // the footer wondering how to make it stop.
-const interruptHelpText = "esc to stop"
+const interruptHelpText = "esc to stop" // queueHints follow it when there is room (statusline.go)
 
 // approvalHelpText is shown while an agent turn is paused on a tool call.
 // Worded in the same shape as reviewHelpText because it is the same kind of

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -20,8 +21,9 @@ import (
 //     exactly one existing picture's path becomes a chip above the prompt;
 //   - @shot.png names a picture of the project like any other file (mention.go);
 //   - ctrl+v with a picture on the clipboard (clipimage.go): macOS's osascript,
-//     Windows' PowerShell, and on Linux wl-paste or xclip only when installed.
-//     With none, ctrl+v stays quiet, as it always has.
+//     Windows' PowerShell, and on Linux wl-paste or xclip when installed, else
+//     Mochiii's own X11 client (xclipboard.go). With no way to read and no
+//     picture, ctrl+v stays quiet, as it always has.
 //
 // A chip is a PATH. The question that is sent gets "[image 1: error.png]" in
 // front -- that is what is shown, sent and stored -- and the paths go as
@@ -59,6 +61,7 @@ type imageState struct {
 type clipImageMsg struct {
 	seq  int
 	path string
+	err  string // a picture was there but could not be read
 }
 
 // imagePrivacyNote is said the first time a picture is attached in a run.
@@ -72,6 +75,22 @@ func imageLabels(chips []imageChip) string {
 		fmt.Fprintf(&b, "[image %d: %s] ", i+1, c.name)
 	}
 	return b.String()
+}
+
+// overPathLength reports, without building a string, that a paste is too long
+// to be one picture's path (pastedImagePath's 4096-byte bound, past the
+// spaces it trims). A megabyte pasted was made a string here before anything
+// looked at its length: a few milliseconds of a 16 ms frame
+// (TestNoPasteExceedsOneFrame), now that a paste reaches here during a turn.
+func overPathLength(rs []rune) bool {
+	lo, hi := 0, len(rs)
+	for lo < hi && unicode.IsSpace(rs[lo]) {
+		lo++
+	}
+	for hi > lo && unicode.IsSpace(rs[hi-1]) {
+		hi--
+	}
+	return hi-lo > 4096 // a rune is at least a byte
 }
 
 // pastedImagePath is the picture a paste names, when the paste is exactly one
@@ -160,11 +179,11 @@ func (m *chatModel) addImageChip(path string) {
 // picture's path, and backspace on an empty prompt. done is false for every
 // other key.
 func (m chatModel) imageKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
-	if !m.mentionOpen() {
+	if !m.composeOpen() {
 		return m, nil, false
 	}
 	switch {
-	case msg.Paste && msg.Type == tea.KeyRunes:
+	case msg.Paste && msg.Type == tea.KeyRunes && !overPathLength(msg.Runes):
 		if path, ok := pastedImagePath(string(msg.Runes)); ok {
 			m.addImageChip(path)
 			return m, nil, true
@@ -182,7 +201,7 @@ func (m chatModel) imageKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 // command word of one that takes pictures (imageCommandHead). Any other
 // command keeps the chips for the next question.
 func (m chatModel) labelImages(msg tea.KeyMsg) chatModel {
-	if msg.Type != tea.KeyEnter || msg.Alt || len(m.images.chips) == 0 || !m.mentionOpen() || m.keyIsTypedPaste() {
+	if msg.Type != tea.KeyEnter || msg.Alt || len(m.images.chips) == 0 || !m.composeOpen() || m.keyIsTypedPaste() {
 		return m
 	}
 	value := strings.TrimLeft(m.input.Value(), " ")
@@ -271,7 +290,7 @@ func (m *chatModel) takeImages() []protocol.AttachedOutput {
 
 // imageChips draws the chips above the prompt, through the popup's place.
 func (m chatModel) imageChips() (string, int) {
-	if len(m.images.chips) == 0 || !m.mentionOpen() {
+	if len(m.images.chips) == 0 || !m.composeOpen() {
 		return "", 0
 	}
 	var parts []string
@@ -312,7 +331,15 @@ func imageLine(f protocol.AttachedFile) string {
 
 // handleClipImage makes a chip of the picture the clipboard held.
 func (m chatModel) handleClipImage(msg clipImageMsg) (tea.Model, tea.Cmd) {
-	if msg.seq != m.images.clipSeq || msg.path == "" || !m.mentionOpen() {
+	if msg.seq != m.images.clipSeq || !m.composeOpen() {
+		return m, nil
+	}
+	if msg.err != "" {
+		m.appendTurn(turn{role: roleSystem, text: "↳ the clipboard's picture was not attached: " + sanitizeText(msg.err)})
+		m.refreshViewport()
+		return m, nil
+	}
+	if msg.path == "" {
 		return m, nil
 	}
 	m.addImageChip(msg.path)

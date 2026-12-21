@@ -102,6 +102,8 @@ type chatExtras struct {
 	elapsed turnClock
 	// liveSteps are the calls the panel lists (takeLiveSteps, agentpanel.go).
 	liveSteps []activityView
+	// queue is the questions typed while a turn ran (queue.go, 2026-12-18).
+	queue questionQueue
 }
 
 // connInfo is what the daemon last said it is sending to.
@@ -432,6 +434,11 @@ func (m chatModel) withStatusLine(help string) string {
 // could not find (keyhints.go); every key is in /help.
 var chatHints = [...]string{helpText, copyKey() + " copy · /help", "/help"}
 
+// queueHints say, while a turn runs, that enter queues the next question rather
+// than sending it (queue.go): after the stop key and auto-approve, which a narrow
+// window keeps first.
+var queueHints = [...]string{"enter queues the next question", "enter queues"}
+
 // actionRow is the last row of the screen, less the name at its end: what stops
 // the turn while one runs, whether auto-approve is on, and what can be typed. A
 // question that brought its own keys (help) has the row to itself; one whose keys
@@ -443,7 +450,13 @@ func (m chatModel) actionRow(help string) string {
 	case "":
 		return m.autoRow()
 	case renderKeys(interruptHelpText):
-		return ansi.Truncate(help+dot+m.autoRow(), m.width, "…")
+		row := help + dot + m.autoRow()
+		for _, hint := range queueHints { // what enter does now (queue.go): the first that fits
+			if lipgloss.Width(row+dot+hint) <= m.width {
+				return row + dot + renderKeys(hint)
+			}
+		}
+		return ansi.Truncate(row, m.width, "…")
 	case renderKeys(helpText):
 	default:
 		return help

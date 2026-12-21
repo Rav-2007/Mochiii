@@ -278,6 +278,11 @@ type MCPWebConfig struct {
 	// user actually controls. A team that wants the agent reading only its own
 	// docs site writes one line here.
 	AllowHosts []string `json:"allow_hosts,omitempty"`
+
+	// NoBrowser stops web_fetch opening pages that need JavaScript in the
+	// browser installed on this computer (webbrowser.go). A switch and not a
+	// path: a setting that names a program is a setting that runs one.
+	NoBrowser bool `json:"no_browser,omitempty"`
 }
 
 // resolvedMaxResults, resolvedFetchTop and resolvedTimeout apply the defaults
@@ -612,6 +617,9 @@ type MCPTaskBudgetConfig struct {
 	// ExecSeconds is how long one sandbox_exec command may run in a long task:
 	// a real test suite, not the 30 s an ordinary turn allows.
 	ExecSeconds int `json:"exec_seconds,omitempty"`
+	// ParallelHelpers is how many read-only helpers one investigate call may
+	// run at the same time (investigateparallel.go). Under 2 is off.
+	ParallelHelpers int `json:"parallel_helpers,omitempty"`
 }
 
 // Tool policies. The vocabulary is closed: anything else in a config file is a
@@ -1028,6 +1036,7 @@ func (c *Config) clampMCPRanges() {
 		clamp("task.max_calls", &t.MaxCalls, maxTaskCalls)
 		clamp("task.segment_calls", &t.SegmentCalls, maxMaxIterations)
 		clamp("task.exec_seconds", &t.ExecSeconds, maxTaskExecSeconds)
+		clamp("task.parallel_helpers", &t.ParallelHelpers, maxParallelHelpers)
 		if usd := t.MaxUSD; usd < 0 {
 			c.warnf("mcp.budget.task.max_usd %.2f is negative; using the default", usd)
 			t.MaxUSD = 0

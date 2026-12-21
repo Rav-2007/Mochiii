@@ -23,8 +23,9 @@ func copyKeyFor(goos string) string {
 }
 
 // pasteKey is the terminal's paste key on this platform. It is listed in /help
-// and nowhere else: ctrl+v pastes only with a clipboard program installed, and
-// without one it does nothing and says nothing (handleKey, 2026-10-25).
+// and nowhere else: ctrl+v pastes text only with a clipboard program installed,
+// and without one it pastes nothing and says nothing (handleKey, 2026-10-25);
+// a picture it attaches either way where it can read one (clipimage.go).
 func pasteKey() string { return pasteKeyFor(runtime.GOOS) }
 
 func pasteKeyFor(goos string) string {

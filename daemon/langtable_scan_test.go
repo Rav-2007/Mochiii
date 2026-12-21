@@ -118,6 +118,10 @@ var fileKindSites = map[string]struct {
 	// it a chip (2026-12-11). An image format, not a language; the daemon then
 	// judges the file by its first bytes, not its name.
 	"tui/images.go": {nonSourceFormat, 1},
+	// A clipboard picture's file is renamed to the extension its FIRST BYTES
+	// say (2026-12-18): it compares and trims that extension. An image format,
+	// not a language, and decided by the bytes, not the name.
+	"tui/clipimage.go": {nonSourceFormat, 2},
 	// The same question for `mochiii -p @shot.png` (2026-12-11): whether an
 	// @mention in a headless question names a picture, to send it as one. An
 	// image format, not a language; the daemon judges the bytes.

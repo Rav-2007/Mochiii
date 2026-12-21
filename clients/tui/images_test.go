@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -221,20 +222,20 @@ func TestTheImageReportIsTheLine(t *testing.T) {
 // CTRL+V: with no clipboard program it stays quiet and asks nothing; with one,
 // a picture on the clipboard becomes a chip, from a private file.
 //
-// Neuter checks: drop the clipboardToolAvailable condition; make
+// Neuter checks: drop the clipImageAvailable condition; make
 // handleClipImage ignore its message; make the folder 0755.
 func TestCtrlVTakesAClipboardPicture(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "clip")
-	savedDir, savedReader, savedTool := clipImageDir, clipImageReader, clipboardToolAvailable
-	t.Cleanup(func() { clipImageDir, clipImageReader, clipboardToolAvailable = savedDir, savedReader, savedTool })
+	savedDir, savedReader, savedTool := clipImageDir, clipImageReader, clipImageAvailable
+	t.Cleanup(func() { clipImageDir, clipImageReader, clipImageAvailable = savedDir, savedReader, savedTool })
 	clipImageDir = func() (string, error) { return dir, nil }
 	asked := 0
 	clipImageReader = func(_ context.Context, path string) error {
 		asked++
-		return os.WriteFile(path, []byte("\x89PNG\r\n\x1a\n"), 0o600)
+		return os.WriteFile(path, []byte("\xff\xd8\xff\xe0 a JPEG"), 0o600) // named by its bytes
 	}
 
-	clipboardToolAvailable = func() bool { return false }
+	clipImageAvailable = func() bool { return false }
 	m := newTestModel()
 	before := transcriptText(m)
 	m, cmd := imgPress(m, tea.KeyMsg{Type: tea.KeyCtrlV})
@@ -243,14 +244,14 @@ func TestCtrlVTakesAClipboardPicture(t *testing.T) {
 		t.Fatalf("ctrl+v with no clipboard program did something: asked %d, chips %d", asked, len(m.images.chips))
 	}
 
-	clipboardToolAvailable = func() bool { return true }
+	clipImageAvailable = func() bool { return true }
 	m, cmd = imgPress(m, tea.KeyMsg{Type: tea.KeyCtrlV})
 	msg, ok := imgFindMsg(cmd, func(msg tea.Msg) bool { _, ok := msg.(clipImageMsg); return ok })
 	if !ok {
 		t.Fatal("ctrl+v did not ask the clipboard for a picture")
 	}
 	m, _ = imgSend(m, msg)
-	if len(m.images.chips) != 1 || !strings.HasPrefix(m.images.chips[0].name, "clipboard-") {
+	if len(m.images.chips) != 1 || !strings.HasPrefix(m.images.chips[0].name, "clipboard-") || !strings.HasSuffix(m.images.chips[0].name, ".jpg") {
 		t.Fatalf("the clipboard's picture is not a chip: %+v", m.images.chips)
 	}
 	// Windows keeps no Unix mode bits; the folder is in the user's own profile.
@@ -262,6 +263,41 @@ func TestCtrlVTakesAClipboardPicture(t *testing.T) {
 	m.images.clipSeq++
 	if m2, _ := imgSend(m, msg); len(m2.images.chips) != 0 {
 		t.Error("a stale probe's answer made a chip")
+	}
+}
+
+// A picture that IS on the clipboard but cannot be read is said in one line;
+// no picture stays quiet (owner, 2026-12-18: ctrl+v "did nothing").
+//
+// Neuter checks: drop the err branch in handleClipImage; drop the
+// clipReadError case in probeClipImage.
+func TestCtrlVSaysWhenThePictureCannotBeRead(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "clip")
+	savedDir, savedReader, savedTool := clipImageDir, clipImageReader, clipImageAvailable
+	t.Cleanup(func() { clipImageDir, clipImageReader, clipImageAvailable = savedDir, savedReader, savedTool })
+	clipImageDir = func() (string, error) { return dir, nil }
+	clipImageAvailable = func() bool { return true }
+
+	for _, tc := range []struct {
+		err  error
+		said bool
+	}{
+		{errors.New("no picture on the clipboard"), false},
+		{&clipReadError{errors.New("the program holding it did not hand it over in time")}, true},
+	} {
+		clipImageReader = func(context.Context, string) error { return tc.err }
+		m := newTestModel()
+		before := len(m.turns)
+		m, cmd := imgPress(m, tea.KeyMsg{Type: tea.KeyCtrlV})
+		msg, ok := imgFindMsg(cmd, func(msg tea.Msg) bool { _, ok := msg.(clipImageMsg); return ok })
+		if !ok {
+			t.Fatal("ctrl+v did not ask the clipboard for a picture")
+		}
+		m, _ = imgSend(m, msg)
+		said := len(m.turns) > before && strings.Contains(m.turns[len(m.turns)-1].text, "in time")
+		if said != tc.said || len(m.images.chips) != 0 {
+			t.Errorf("%v: said=%t (want %t), chips %d", tc.err, said, tc.said, len(m.images.chips))
+		}
 	}
 }
 

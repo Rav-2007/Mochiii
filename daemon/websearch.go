@@ -59,6 +59,9 @@ type searchResult struct {
 	// not fetched: Stack Overflow's pages refuse Mochiii, its API does not
 	// (websearchsources.go).
 	Text string
+	// Official marks a page of the official site of what the query names, that
+	// matches the rest of it (websearchsite.go): listed first, and two are opened.
+	Official bool
 }
 
 // scrubbedQuery prepares text that is about to LEAVE THIS MACHINE to a host the
@@ -369,7 +372,7 @@ func searchWeb(ctx context.Context, client *http.Client, cfg MCPWebConfig, query
 		return got, be.name, notes, nil
 	}
 	if cfg.Endpoint == "" { // the keyless APIs, after the pages (websearchkeyless.go)
-		return searchKeyless(ctx, client, query, n, notes, lastErr)
+		return searchKeyless(ctx, client, cfg, query, n, notes, lastErr)
 	}
 	return nil, "", notes, orNoResults(lastErr)
 }
