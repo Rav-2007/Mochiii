@@ -780,18 +780,10 @@ with it. While it is on, a tool call that would ask runs as if you had pressed
 restores them); each call shows as its own line (`● Run …`), and the edits'
 summary names every file. It follows the one rule VS Code's Auto follows,
 decided by the daemon (`daemon/autorule.go`): everything runs without asking
-except a call that touches a credential, a secret file or a variable holding a
-key; uses an account or key of yours (`gh`, `ssh`, `aws`, `npm publish`, an MCP
-server on the web or one given a key); sends something to another computer with
-anything but `curl`, `wget` or `git push`; gives decoded text to a shell;
-deletes something -- a file, a branch, a table, what is on a git remote (`git push
---force`) -- other than a temporary file or one only this turn made; sets something to run later (`crontab`, `~/.bashrc`); or changes
-`MOCHIII.md` or your own settings files. `git push`, `sudo` and `curl` run
-unasked, uploads and `curl ... | sh` included; what `sudo` runs is judged as if it
-ran without it, and it works only where no password is needed. The
-row under the prompt says which. A command is judged by reading it, and the script,
-npm script or make target it starts (`daemon/autocommand.go`): a reading, not a
-sandbox. Calls Mochiii refuses stay refused, and the daemon refuses an
+except a credential, an account or key of yours, a delete, and the few other
+calls listed under "What auto-approve still asks about" at the end of this
+file; the row under the prompt says which. `git push`, `sudo` and `curl` run
+unasked. Calls Mochiii refuses stay refused, and the daemon refuses an
 auto-approve yes its rule did not give. It is
 off every time Mochiii starts; the line above the prompt shows `▸▸ auto` while it
 is on.
@@ -2115,3 +2107,20 @@ asks as before, and a project's `.mcp.json` cannot keep a server running. Text
 a page gave the server in one message is still there in the next. The design
 and its threat rows are in `docs/MCP_KEEP_RUNNING_DESIGN.md`.
 
+
+## What auto-approve still asks about
+
+With auto-approve on (`ctrl+space` in the terminal, Auto in VS Code), the daemon
+(`daemon/autorule.go`) lets everything run without asking except a call that
+touches a credential, a secret file or a variable holding a key; uses an
+account or key of yours (`gh`, `ssh`, `aws`, `npm publish`, an MCP server on the
+web or one given a key); sends something to another computer with anything but
+`curl`, `wget` or `git push`; gives decoded text to a shell; deletes something
+-- a file, a branch, a table, what is on a git remote (`git push --force`) --
+other than a temporary file or one only this turn made; sets something to run
+later (`crontab`, `~/.bashrc`); or changes `MOCHIII.md` or your own settings
+files. `git push`, `sudo` and `curl` run unasked, uploads and `curl ... | sh`
+included; what `sudo` runs is judged as if it ran without it, and it works only
+where no password is needed. A command is judged by reading it, and the script,
+npm script or make target it starts (`daemon/autocommand.go`): a reading, not a
+sandbox.
