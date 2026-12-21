@@ -5,7 +5,18 @@ performance changes are not listed here unless you can observe them.
 
 ---
 
-## Unreleased
+## v1.6.4 — 2026-12-21
+
+A new look for the terminal app, auto-approve that runs until it meets
+something of yours, better web answers, pictures pasted with nothing to
+install, and Mochiii under the Apache License 2.0 again.
+
+### Before you update
+
+- **Using the VS Code extension too?** Extension 1.0.4 bundles 1.6.4. Update the
+  terminal app as well, so that both follow the same auto-approve rule.
+- **Did you use Mochiii through its hosted proxy** (`MOCHIII_USE_PROXY`)? Proxy
+  mode is gone; see below.
 
 ### Auto-approve runs until it meets something of yours
 
@@ -99,6 +110,50 @@ at the same time. They are off unless you set `mcp.budget.task.parallel_helpers`
 to 2 or 3. They read and search only: they never edit, run commands or ask for
 approval. In our tests the model did not use them unless told to, so they stay
 off by default (docs/PARALLEL_HELPERS_DESIGN.md).
+
+### Web answers find more, with no key
+
+**What changed.** DuckDuckGo answers Mochiii with a check for humans, so
+`web_search` mostly fell back to Wikipedia and found little about code or news.
+It now also asks Stack Overflow (with each question's top answer), Hacker News
+and GitHub, none of which needs a key. When a search could not reach the whole
+web, the answer ends with a link that runs the same search on DuckDuckGo in your
+own browser. There is no link when you set your own search endpoint
+(`mcp.web.endpoint`).
+
+### Forecasts, a company's own site, and pages that need JavaScript
+
+**What changed.**
+
+- A question about the weather in a named place gets MET Norway's forecast. No key.
+- A search that names a company, product or project also looks through its
+  official site. A page that site does not have (404) now names the nearest pages
+  it does have.
+- A page that is empty until its scripts run is opened in the Chrome, Chromium,
+  Edge or Brave on your computer, and its text is read. Each page gets a new,
+  empty profile that is deleted afterwards, with no logins or cookies, and it can
+  reach neither your computer nor your local network. `mcp.web.no_browser` turns
+  this off. It has been tried by hand on Linux only.
+
+### Paste a picture with nothing to install, and queue questions
+
+**What changed.** On a Linux desktop with neither `wl-paste` nor `xclip`,
+`ctrl+v` after a screenshot did nothing. Mochiii now reads the picture from the
+clipboard itself. A picture that is there but cannot be read says why.
+
+Enter while an answer is being written queues the question, pictures included,
+up to 8. Each is sent when the answer before it ends. Stopping an answer, or one
+that fails, pauses the queue and puts the next question back in the prompt.
+
+A model that refuses pictures part-way through its answer, as NVIDIA's do, was
+shown as "provider unreachable". It is now remembered as taking no pictures and
+asked again with the picture's text.
+
+### Proxy mode is removed
+
+**What changed.** The hosted proxy Mochiii was sold through, and proxy mode in
+the app (`MOCHIII_USE_PROXY`, `MOCHIII_PROXY_KEY`), are gone. Use your own
+provider's key with `/connect`, or a model server on your computer.
 
 ## v1.6.3 — 2026-12-14
 

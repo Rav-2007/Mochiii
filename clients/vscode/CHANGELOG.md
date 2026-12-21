@@ -3,7 +3,13 @@
 All notable changes to the Mochiii extension. The extension has its own version
 number; each release also says which Mochiii release it bundles.
 
-## [Unreleased]
+## [1.0.4] - 2026-12-21
+
+It bundles Mochiii 1.6.4.
+
+### Before you update
+
+- **Using the terminal app too?** Update it to 1.6.4 first, then reload VS Code.
 
 ### Changed
 
@@ -13,6 +19,14 @@ number; each release also says which Mochiii release it bundles.
   changes to `MOCHIII.md` or your own settings files. The card says which.
   `git push`, `sudo` and `curl` run without asking, uploads and
   `curl ... | sh` included.
+- **No longer called Beta.** The description and the README drop "Beta.", and
+  the README's Beta section is now "Report a problem", with the same addresses.
+- **Licence:** Apache License 2.0.
+
+### Removed
+
+- **Proxy mode.** The extension no longer shows a "proxy" key source. Use your own
+  provider's key, or a model server on your computer.
 
 ## [1.0.3] - 2026-12-14
 
