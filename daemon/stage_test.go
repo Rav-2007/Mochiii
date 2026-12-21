@@ -464,10 +464,18 @@ func TestAWorkingCopyDoesNotCopyItself(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := filepath.Join(real, ".cache", "mochiii", "stages", "another-turn")
-	if parent, err := stageParentDir(); err != nil || !strings.HasPrefix(parent, home) {
+	// The copies live where stageParentDir says, which differs by system
+	// (~/.cache, ~/Library/Caches, %LocalAppData%): the other turn's copy goes
+	// there, not at a Linux path that is an ordinary folder elsewhere.
+	parent, err := stageParentDir()
+	if err != nil || !strings.HasPrefix(parent, home) {
 		t.Skipf("the cache folder is not under the test's home here (%q, %v)", parent, err)
 	}
+	rel, err := filepath.Rel(home, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(real, rel, "another-turn")
 	if err := os.MkdirAll(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
