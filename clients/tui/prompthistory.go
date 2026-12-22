@@ -44,8 +44,8 @@ func (m *chatModel) rememberPrompt(p string) {
 }
 
 func (m *chatModel) showPrompt(p string) {
-	m.input.SetValue(p)
-	m.input.SetCursor(len(p))
+	m.input.SetValue(promptValue(p)) // its new lines as breaks (linebreak.go)
+	m.input.CursorEnd()
 }
 
 // historyUp shows the previous prompt; at the oldest it stays there.

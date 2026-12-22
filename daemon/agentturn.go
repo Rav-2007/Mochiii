@@ -95,7 +95,7 @@ func (s *Server) runAgentTurn(
 	// The model is told what these tools reach on the user's machine, once and
 	// before any phase runs, so every phase still opens with the same bytes
 	// (machinereach.go: asked what it could do, it said "only the project").
-	messages = s.withMachineReach(ctx, registry, promptReq.Mode, messages)
+	messages = s.withMachineReach(ctx, registry, promptReq.Mode, proposals.promisesCopy(), messages)
 	// And what Mochiii itself is set up with: its servers, as this turn found
 	// them (agentsetup.go: asked which servers it had, it said "none").
 	messages = s.withAgentSetup(ctx, registry, promptReq.Mode, model, messages)

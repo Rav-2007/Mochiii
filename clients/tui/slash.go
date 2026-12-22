@@ -298,6 +298,7 @@ func formatSlashHelp() string {
 	b.WriteString("  ctrl+c         stop the turn in flight, or quit when nothing is running (asks first if this chat is not saved)\n")
 	b.WriteString("  ctrl+n         start a new chat (same as /clear); /save first to keep this one\n")
 	b.WriteString("  ctrl+space     auto-approve on or off (same as /auto); off at every start\n")
+	b.WriteString("  shift+enter    a new line in the question (alt+enter or ctrl+j where the terminal sends shift+enter as enter)\n")
 	if helpInline {
 		b.WriteString("  wheel          the chat is in the terminal's scrollback: its scrollbar and wheel scroll it\n")
 		b.WriteString("  ↑ ↓            scroll a question or an answer taller than the space under the chat\n")

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -57,6 +58,140 @@ var stageLinkedDirs = map[string]bool{"node_modules": true, ".venv": true, "venv
 
 // errStageTooLarge is why a project is not copied.
 var errStageTooLarge = errors.New("the project is too large to copy for this turn")
+
+// stageSizeError is errStageTooLarge with what was crossed and where: the user
+// was told "larger than 50000 files or 500 MB" and could not tell which, or
+// that the project being counted was their whole home folder.
+type stageSizeError struct {
+	root    string
+	byFiles bool // false: the bytes limit was crossed first
+}
+
+func (e stageSizeError) Error() string {
+	return errStageTooLarge.Error() + ": " + e.crossed()
+}
+
+func (e stageSizeError) Is(target error) bool { return target == errStageTooLarge }
+
+// crossed says which limit was crossed, for the user and for the model.
+func (e stageSizeError) crossed() string {
+	if e.byFiles {
+		return fmt.Sprintf("it holds more than %d files", stageMaxFiles)
+	}
+	return fmt.Sprintf("its files add up to more than %d MB", stageMaxBytes>>20)
+}
+
+// isHome reports whether the project is the user's home folder, where the
+// count takes in every app's data, downloads and caches.
+func (e stageSizeError) isHome() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	a, errA := os.Stat(home)
+	b, errB := os.Stat(e.root)
+	return errA == nil && errB == nil && os.SameFile(a, b)
+}
+
+// stageCountLimit counts one more file of size bytes against the copy's
+// limits, returning the error once one is crossed.
+func stageCountLimit(root string, files *int, total *int64, size int64) error {
+	*files++
+	*total += size
+	switch {
+	case *files > stageMaxFiles:
+		return stageSizeError{root: root, byFiles: true}
+	case *total > stageMaxBytes:
+		return stageSizeError{root: root}
+	}
+	return nil
+}
+
+// stageSkipsDir reports whether the copy leaves a folder out: the copies
+// themselves, protected folders, linked dependency folders (which cost nothing)
+// and gitignored ones -- the folders copyFrom does not copy.
+func stageSkipsDir(path, rel, copies string, ignore *gitignoreMatcher, name string) bool {
+	return path == copies || editapply.IsProtectedDirName(name) || stageLinkedDirs[name] || ignore.matchDir(rel)
+}
+
+// THE TURN IS TOLD THE TRUTH (found 2026-12-22). The copy is made on first
+// use, so a project too large for it was found only after the turn's
+// instructions had told the model "YOUR EDITS TAKE EFFECT IN A WORKING COPY ...
+// the user's real files stay untouched". A model started in a Windows home
+// folder repeated that to its user while auto-approve wrote its edits to the
+// real files. Now newTurnSink measures first: a walk that copies nothing and
+// stops at the first limit crossed, remembered for a while so a large folder
+// is not walked again on every turn.
+const (
+	stageFitsRemembered  = time.Minute
+	stageLargeRemembered = 10 * time.Minute
+)
+
+type stageMeasured struct {
+	err error
+	at  time.Time
+}
+
+var (
+	stageMeasuredMu sync.Mutex
+	stageMeasures   = map[string]stageMeasured{}
+)
+
+// measureForCopy returns a stageSizeError when root is too large to copy, and
+// nil when it fits or could not be measured (the copy then decides, as before).
+func measureForCopy(root string) error {
+	key := fmt.Sprintf("%s\x00%d\x00%d", root, stageMaxFiles, stageMaxBytes)
+	stageMeasuredMu.Lock()
+	seen, ok := stageMeasures[key]
+	stageMeasuredMu.Unlock()
+	keep := stageFitsRemembered
+	if seen.err != nil {
+		keep = stageLargeRemembered
+	}
+	if ok && time.Since(seen.at) < keep {
+		return seen.err
+	}
+	err := walkForCopySize(root)
+	stageMeasuredMu.Lock()
+	stageMeasures[key] = stageMeasured{err: err, at: time.Now()}
+	stageMeasuredMu.Unlock()
+	return err
+}
+
+func walkForCopySize(root string) error {
+	parent, _ := stageParentDir()
+	ignore := newGitignoreMatcher(root)
+	var files int
+	var total int64
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || path == root {
+			return nil //nolint:nilerr // what the copy cannot read, it leaves out
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return nil //nolint:nilerr
+		}
+		if d.IsDir() {
+			if stageSkipsDir(path, rel, parent, ignore, d.Name()) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() || ignore.matchFile(rel) {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil //nolint:nilerr
+		}
+		return stageCountLimit(root, &files, &total, info.Size())
+	})
+	var size stageSizeError
+	if errors.As(err, &size) {
+		return size
+	}
+	return nil
+}
 
 // stagedFile is what was true of one file when the copy was made.
 type stagedFile struct {
@@ -287,6 +422,8 @@ func (st *stagedWorkspace) copyFrom() error {
 		switch {
 		case d.IsDir():
 			name := d.Name()
+			// The same folders measureForCopy leaves out (stageSkipsDir); a linked
+			// one is linked even when gitignored, as node_modules usually is.
 			if path == copies || path == st.root || editapply.IsProtectedDirName(name) {
 				return fs.SkipDir
 			}
@@ -316,10 +453,8 @@ func (st *stagedWorkspace) copyFrom() error {
 		if err != nil {
 			return nil //nolint:nilerr
 		}
-		files++
-		bytes += info.Size()
-		if files > stageMaxFiles || bytes > stageMaxBytes {
-			return errStageTooLarge
+		if err := stageCountLimit(st.real, &files, &bytes, info.Size()); err != nil {
+			return err
 		}
 		if err := copyRegularFile(path, target, info.Mode().Perm()); err != nil {
 			return nil //nolint:nilerr // an unreadable file is left out, as the index leaves it out
@@ -787,8 +922,15 @@ func (s *Server) workingCopySource(mode string) string {
 // spec is the turn's active spec, or nil. A /spec turn may write only under
 // specs/; a /spec check turn grades against spec and keeps nothing it changed.
 func (s *Server) newTurnSink(mode string, spec *activeSpec, messages []chatMessage) (*proposalSink, []chatMessage) {
+	from, tooLarge := s.workingCopySource(mode), error(nil)
+	if from != "" {
+		if tooLarge = measureForCopy(from); tooLarge != nil {
+			from = ""
+		}
+	}
 	sink := &proposalSink{
-		stageFrom: s.workingCopySource(mode),
+		stageFrom: from,
+		stageErr:  tooLarge, // the user is told, as when making the copy fails
 		spec:      spec,
 		docMode:   docModeOf(mode),
 		checking:  isCheckMode(mode),
@@ -798,8 +940,36 @@ func (s *Server) newTurnSink(mode string, spec *activeSpec, messages []chatMessa
 	// commands run in a throwaway copy.
 	if sink.stageFrom != "" && !sink.checking {
 		messages = withSystemNote(messages, workingCopyDirective)
+	} else if tooLarge != nil && !sink.checking {
+		messages = withSystemNote(messages, noWorkingCopyDirective(tooLarge))
 	}
 	return sink, messages
+}
+
+// promisesCopy reports whether this turn's text may tell the model it works
+// in a working copy: the copy is made on first use, but a source is set only
+// when the project was measured and fits (newTurnSink).
+func (p *proposalSink) promisesCopy() bool { return p != nil && p.stageFrom != "" }
+
+// noWorkingCopyDirective is what a turn that would have had a working copy is
+// told when the project is too large for one. Other text a turn can carry (a
+// long task's mechanics, a tool's error) still mentions a working copy, so it
+// says outright that none of that holds.
+func noWorkingCopyDirective(err error) string {
+	why := "the project is too large to copy"
+	var size stageSizeError
+	if errors.As(err, &size) {
+		why += " (" + size.crossed() + ")"
+		if size.isHome() {
+			why += ". The project is the user's HOME FOLDER, so every app's data, downloads and caches were " +
+				"counted; if they meant one project inside it, tell them to start Mochiii in that project's folder"
+		}
+	}
+	return "THIS TURN HAS NO WORKING COPY: " + why + ". Your edits are proposals to the user's REAL files: each " +
+		"is written when the user accepts it, at once when they have auto-approve on. Until then read_file, " +
+		"grep and commands see the files without your proposed edits. Never tell the user your changes are " +
+		"staged, held in a copy, or that their files are untouched; anything in these instructions about a " +
+		"working copy does not apply to this turn."
 }
 
 // workingCopyDirective tells the model what the working copy means for how it
@@ -832,9 +1002,23 @@ func withSystemNote(messages []chatMessage, note string) []chatMessage {
 func describeStageRefusal(err error) protocol.Degradation {
 	detail := fmt.Sprintf("this turn could not make its private working copy of the project (%v), so "+
 		"its edits are proposals the agent cannot test before you review them", err)
-	if errors.Is(err, errStageTooLarge) {
-		detail = fmt.Sprintf("this project is larger than %d files or %d MB, so this turn works without "+
-			"a private working copy: its edits are proposals it cannot test before you review them",
+	var size stageSizeError
+	if errors.As(err, &size) {
+		// Which limit, and what was counted: "larger than 50000 files or 500
+		// MB" read as an exaggeration to a user whose project was small, when
+		// Mochiii had been started in their home folder and counted all of it.
+		where := "this project"
+		if size.isHome() {
+			where = "this project is your home folder, so every app's data, downloads and caches were counted, and it"
+		}
+		detail = where + " " + size.crossed() + ", so this turn has no private working copy: its edits " +
+			"go to your real files when you accept them, and it cannot test them first"
+		if size.isHome() {
+			detail += ". Start Mochiii in your project's own folder to have one"
+		}
+	} else if errors.Is(err, errStageTooLarge) {
+		detail = fmt.Sprintf("this project is larger than %d files or %d MB, so this turn has no private "+
+			"working copy: its edits go to your real files when you accept them, and it cannot test them first",
 			stageMaxFiles, stageMaxBytes>>20)
 	}
 	return protocol.Degradation{Component: protocol.DegradedWorkingCopy, Detail: detail}

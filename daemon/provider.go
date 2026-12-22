@@ -736,7 +736,7 @@ func streamCompletion(ctx context.Context, apiBase, apiKey, model string, messag
 		}
 	}()
 
-	accumulator, think := newToolCallAccumulator(), newThinkSplitter(apiBase) // thinktags.go
+	accumulator, think, writing := newToolCallAccumulator(), newThinkSplitter(apiBase), newCallProgress(ctx) // thinktags.go; callprogress.go
 	// finishReason is the most recent non-empty SSE finish_reason seen. The
 	// provider reports it on the terminal content chunk (before the "[DONE]"
 	// sentinel), so by the time either success return is reached it holds the
@@ -820,7 +820,7 @@ func streamCompletion(ctx context.Context, apiBase, apiKey, model string, messag
 		// Fed BEFORE the zero-choices guard's siblings below so a chunk
 		// carrying only tool-call fragments is not skipped by an early
 		// `continue` further down.
-		accumulator.ingest(chunk)
+		writing.ingest(accumulator, chunk) // and says how far a call being written has come (callprogress.go)
 
 		if len(chunk.Choices) == 0 {
 			continue

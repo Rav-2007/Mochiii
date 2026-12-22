@@ -36,7 +36,7 @@ func reachFor(t *testing.T, s *Server, mode string) (reach string, offered func(
 	t.Cleanup(func() { _ = registry.Close() })
 	const base = "BASE"
 	in := []chatMessage{{Role: "system", Content: base}, {Role: "user", Content: "hello"}}
-	msgs := s.withMachineReach(context.Background(), registry, mode, in)
+	msgs := s.withMachineReach(context.Background(), registry, mode, true, in)
 	if len(msgs) != 2 || msgs[1].Content != in[1].Content || !strings.HasPrefix(msgs[0].Content, base+"\n\n") {
 		t.Fatalf("mode %q: the section should follow the system prompt and touch nothing else, got %+v", mode, msgs)
 	}
@@ -44,7 +44,7 @@ func reachFor(t *testing.T, s *Server, mode string) (reach string, offered func(
 		t.Fatalf("mode %q: the caller's own message list was changed: %q", mode, in[0].Content)
 	}
 	// With no system message there is nothing to add it to, as for every note.
-	if bare := s.withMachineReach(context.Background(), registry, mode, in[1:]); len(bare) != 1 || bare[0].Content != in[1].Content {
+	if bare := s.withMachineReach(context.Background(), registry, mode, true, in[1:]); len(bare) != 1 || bare[0].Content != in[1].Content {
 		t.Fatalf("mode %q: a request with no system message was changed: %+v", mode, bare)
 	}
 	advertised, _ := registry.Advertised(context.Background())
@@ -235,7 +235,7 @@ func TestMachineReachMatchesWhatTheToolsAcceptAndRefuse(t *testing.T) {
 			t.Errorf("the section says keys, credential stores, histories and /proc /sys /dev /run are always refused, and %s is readable", refused)
 		}
 	}
-	section := machineReach(func(string) bool { return true }, "auto", nil)
+	section := machineReach(func(string) bool { return true }, "auto", nil, true)
 	for _, claim := range []string{"Mochiii's own key", "editors' secret stores", "keyrings", "/proc, /sys, /dev and /run"} {
 		if !strings.Contains(section, claim) {
 			t.Errorf("the section no longer names %q as refused", claim)

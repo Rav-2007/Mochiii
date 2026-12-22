@@ -868,8 +868,8 @@ func (s *Server) builtinReadFile(ctx context.Context, raw json.RawMessage) (mcp.
 	}
 
 	data, fullSize, err := readBoundedFile(full, maxBuiltinReadBytes)
-	if err != nil {
-		return toolError("cannot read %s", args.Path)
+	if err != nil || notText(data) != "" {
+		return unreadable(args.Path, data, err) // a PDF or a binary file is named, not read out (readtext.go)
 	}
 
 	truncated := ""
@@ -897,8 +897,8 @@ func readFileLines(full, shown string, start, end int) (mcp.Result, error) {
 		start = 1
 	}
 	data, size, err := readBoundedFile(full, maxRangedReadBytes)
-	if err != nil {
-		return toolError("cannot read %s", shown)
+	if err != nil || notText(data) != "" {
+		return unreadable(shown, data, err) // readtext.go
 	}
 	if size > maxRangedReadBytes {
 		return toolError("%s is %d bytes; a ranged read opens files up to %d MB", shown, size, maxRangedReadBytes>>20)
