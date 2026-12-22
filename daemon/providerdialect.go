@@ -249,14 +249,14 @@ func openCompletion(ctx context.Context, apiBase, apiKey, model string, messages
 	dialect := dialectFor(apiBase, model)
 	adapted := false
 	// A model already known to take no images is not sent one (images.go):
-	// tools' pictures are left out for it, a question's own goes as its text (ocr.go)
-	// (toolimages.go says why the two differ).
+	// every picture goes as its text, read by OCR (ocr.go); when OCR cannot run,
+	// tools' pictures are left out and a question's own ends it (blindPictures).
 	asked := messages
 	_, blind := noVisionModels.Load(noVisionKey(apiBase, model))
-	messages = placeToolImages(asked, blind)
+	messages = placeToolImages(asked, false)
 	withImages := hasImages(messages)
 	if blind && withImages {
-		read, ok := readTextInstead(ctx, model, messages)
+		read, ok := blindPictures(ctx, model, asked, messages)
 		if !ok {
 			return nil, noVisionError(model)
 		}
@@ -295,14 +295,8 @@ func openCompletion(ctx context.Context, apiBase, apiKey, model string, messages
 
 		if withImages && refusesImages(resp.StatusCode, bodyStr) {
 			noVisionModels.Store(noVisionKey(apiBase, model), true)
-			// Only tools' pictures: sent again without them. The question's own:
-			// their text instead, read by OCR (ocr.go).
-			without := placeToolImages(asked, true)
-			if !hasImages(without) {
-				messages, withImages = without, false
-				continue
-			}
-			if read, ok := readTextInstead(ctx, model, without); ok {
+			// Sent again with every picture's text instead (blindPictures).
+			if read, ok := blindPictures(ctx, model, asked, messages); ok {
 				messages, withImages = read, false
 				continue
 			}

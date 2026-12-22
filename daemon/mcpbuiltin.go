@@ -863,6 +863,9 @@ func (s *Server) builtinReadFile(ctx context.Context, raw json.RawMessage) (mcp.
 	if info.IsDir() {
 		return toolError("%s is a directory; use list_directory", args.Path)
 	}
+	if isPictureFile(full, info) {
+		return readFilePicture(full, args.Path, info.Size()) // the picture, not its bytes (readpicture.go)
+	}
 	if args.StartLine != 0 || args.EndLine != 0 {
 		return readFileLines(full, args.Path, args.StartLine, args.EndLine)
 	}

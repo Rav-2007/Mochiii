@@ -35,9 +35,10 @@ import (
 // A MODEL THAT CANNOT SEE. A question's own picture sent to a blind model ends
 // the question (images.go: an answer about a picture the model never saw is
 // worse than none). A tool's picture does not: the model asked for the tool,
-// not for a picture, and the tool's text is still there. So it is left out for
-// a model known to take none, and a first refusal that names images is
-// remembered and the request sent again without the tools' pictures.
+// not for a picture, and the tool's text is still there. For a model known to
+// take none it goes as its OCR text (2026-12-22, readpicture.go blindPictures),
+// and is left out only when OCR cannot run; a first refusal that names images
+// is remembered and the request sent again with the text instead.
 //
 // WHAT THE PICTURE CAN SAY. Text inside a picture cannot be fenced or scrubbed
 // the way a result's text is, so the message that carries it says whose it is

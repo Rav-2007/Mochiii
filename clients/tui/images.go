@@ -201,12 +201,16 @@ func (m chatModel) imageKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 // command word of one that takes pictures (imageCommandHead). Any other
 // command keeps the chips for the next question.
 func (m chatModel) labelImages(msg tea.KeyMsg) chatModel {
-	if msg.Type != tea.KeyEnter || msg.Alt || len(m.images.chips) == 0 || !m.composeOpen() || m.keyIsTypedPaste() {
+	if msg.Type != tea.KeyEnter || msg.Alt || !m.composeOpen() || m.keyIsTypedPaste() {
+		return m
+	}
+	m.attachTypedPictures() // a picture's path typed or pasted as keys (typedpicture.go)
+	if len(m.images.chips) == 0 {
 		return m
 	}
 	value := strings.TrimLeft(m.input.Value(), " ")
 	head := ""
-	if strings.HasPrefix(value, "/") {
+	if looksLikeCommand(strings.TrimSpace(value)) { // a Unix path is a question, not a command
 		var ok bool
 		if head, ok = imageCommandHead(value); !ok {
 			return m
