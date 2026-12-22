@@ -211,12 +211,15 @@ func (s *Server) grepTool(proposals *proposalSink) mcp.Builtin {
 	description := "Search the project's files for exact text, or a regular expression (Go RE2 syntax), and " +
 		"list every matching line as path:line: text. Use it for every use of a name, where an error " +
 		"message comes from, or a string to change everywhere: search_code finds code by meaning, grep " +
-		"finds all of it exactly. It searches your working copy, so it sees your own edits."
+		"finds all of it exactly."
 	if !s.searchByMeaning() {
 		description = "Search the project's files for exact text, or a regular expression (Go RE2 syntax), and " +
 			"list every matching line as path:line: text. Use it to find where a name is defined or used, " +
-			"where an error message comes from, or a string to change everywhere. It searches your working " +
-			"copy, so it sees your own edits."
+			"where an error message comes from, or a string to change everywhere."
+	}
+	// Only a turn with a working copy is told it has one (stage.go promisesCopy).
+	if proposals.promisesCopy() {
+		description += " It searches your working copy, so it sees your own edits."
 	}
 	return mcp.Builtin{
 		Tool: mcp.Tool{

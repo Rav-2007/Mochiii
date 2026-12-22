@@ -58,8 +58,9 @@ func (m chatModel) inputLayout() (rows [][2]int, cursorRow int) {
 	}
 	rows, lastWidth := wrapRunes(rs, cols)
 	pos := min(max(m.input.Position(), 0), len(rs))
-	// The cursor after the last character of a full row starts the next one.
-	if pos == len(rs) && lastWidth >= cols {
+	// A line break at the end starts an empty row (linebreak.go); so does the
+	// cursor after the last character of a full row.
+	if rs[len(rs)-1] == promptBreak || (pos == len(rs) && lastWidth >= cols) {
 		rows = append(rows, [2]int{len(rs), len(rs)})
 	}
 	for i, r := range rows {
@@ -71,14 +72,18 @@ func (m chatModel) inputLayout() (rows [][2]int, cursorRow int) {
 }
 
 // wrapRunes breaks rs into rows of at most cols columns, after the last space
-// that fits, or mid-word when a word is longer than the row. It returns the
-// last row's width too.
+// that fits, or mid-word when a word is longer than the row, and always after
+// a line break typed with shift+enter (linebreak.go), which ends its row and is
+// drawn as nothing. It returns the last row's width too.
 func wrapRunes(rs []rune, cols int) (rows [][2]int, lastWidth int) {
 	start := 0
 	for start < len(rs) {
 		w, end, lastSpace, wAtSpace := 0, start, -1, 0
 		for end < len(rs) {
 			r, cw := rs[end], 1 // printable ASCII is one column: the common case, done without a lookup
+			if r == promptBreak {
+				break
+			}
 			if r < 0x20 || r >= 0x7f {
 				cw = runewidth.RuneWidth(r)
 			}
@@ -91,7 +96,9 @@ func wrapRunes(rs []rune, cols int) (rows [][2]int, lastWidth int) {
 			}
 			end++
 		}
-		if end < len(rs) && lastSpace >= start {
+		if end < len(rs) && rs[end] == promptBreak {
+			end++ // the break is the row's last rune
+		} else if end < len(rs) && lastSpace >= start {
 			end, w = lastSpace+1, wAtSpace
 		}
 		if end == start {
@@ -126,7 +133,7 @@ func (m chatModel) inputView() string {
 	// One row is the input's own drawing, unless part of it is selected
 	// (promptselect.go): the input cannot draw that, so this does.
 	if len(rows) <= 1 && (!sel || rows[0] != [2]int{0, len(rs)}) {
-		return m.input.View()
+		return oneRowInput(m.input, rs)
 	}
 	pos := min(max(m.input.Position(), 0), len(rs))
 	first, show := m.inputWindow(rows, cur)
@@ -138,15 +145,15 @@ func (m chatModel) inputView() string {
 			return ""
 		}
 		if !sel || to <= selStart || from >= selEnd {
-			return plain(string(rs[from:to]))
+			return plain(withoutBreaks(rs[from:to]))
 		}
 		a, b := max(from, selStart), min(to, selEnd)
-		out := marked(string(rs[a:b]))
+		out := marked(withoutBreaks(rs[a:b]))
 		if from < a {
-			out = plain(string(rs[from:a])) + out
+			out = plain(withoutBreaks(rs[from:a])) + out
 		}
 		if b < to {
-			out += plain(string(rs[b:to]))
+			out += plain(withoutBreaks(rs[b:to]))
 		}
 		return out
 	}
@@ -164,7 +171,10 @@ func (m chatModel) inputView() string {
 		c := m.input.Cursor
 		char, after := " ", ""
 		if pos < r[1] {
-			char, after = string(rs[pos]), paint(pos+1, r[1])
+			char, after = withoutBreaks(rs[pos:pos+1]), paint(pos+1, r[1])
+			if char == "" {
+				char = " " // the cursor at a line's end, on its break
+			}
 		}
 		c.SetChar(char)
 		lines = append(lines, prefix+paint(r[0], pos)+c.View()+after)

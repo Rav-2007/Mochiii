@@ -316,10 +316,10 @@ func (st *stagedWorkspace) copyFrom() error {
 		if err != nil {
 			return nil //nolint:nilerr
 		}
-		files++
-		bytes += info.Size()
-		if files > stageMaxFiles || bytes > stageMaxBytes {
-			return errStageTooLarge
+		// Counted as measureForCopy counts (stagesize.go), so the user is told
+		// which limit was crossed.
+		if err := stageCountLimit(st.real, &files, &bytes, info.Size()); err != nil {
+			return err
 		}
 		if err := copyRegularFile(path, target, info.Mode().Perm()); err != nil {
 			return nil //nolint:nilerr // an unreadable file is left out, as the index leaves it out
@@ -794,10 +794,10 @@ func (s *Server) newTurnSink(mode string, spec *activeSpec, messages []chatMessa
 		checking:  isCheckMode(mode),
 		building:  isBuildMode(mode),
 	}
-	// Not in a check: it edits nothing, and its own directive already says its
-	// commands run in a throwaway copy.
-	if sink.stageFrom != "" && !sink.checking {
-		messages = withSystemNote(messages, workingCopyDirective)
+	sink.stageFrom, sink.stageErr = measuredSource(sink.stageFrom) // stagesize.go: too large, no copy
+	// Not in a check: it edits nothing, and its own directive says its commands run in a throwaway copy.
+	if note := turnCopyNote(sink); note != "" && !sink.checking {
+		messages = withSystemNote(messages, note)
 	}
 	return sink, messages
 }
@@ -833,9 +833,7 @@ func describeStageRefusal(err error) protocol.Degradation {
 	detail := fmt.Sprintf("this turn could not make its private working copy of the project (%v), so "+
 		"its edits are proposals the agent cannot test before you review them", err)
 	if errors.Is(err, errStageTooLarge) {
-		detail = fmt.Sprintf("this project is larger than %d files or %d MB, so this turn works without "+
-			"a private working copy: its edits are proposals it cannot test before you review them",
-			stageMaxFiles, stageMaxBytes>>20)
+		detail = stageSizeDetail(err) // stagesize.go: which limit, and what was counted
 	}
 	return protocol.Degradation{Component: protocol.DegradedWorkingCopy, Detail: detail}
 }

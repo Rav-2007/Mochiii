@@ -234,7 +234,7 @@ func TestTheDraftModeIsAcceptedAndDirected(t *testing.T) {
 	if got := planModeSystemPrompt("BASE", modeInstructions); !strings.HasSuffix(got, instructionsModeDirective) {
 		t.Errorf("the draft turn's system prompt lacks its directive:\n%s", got)
 	}
-	if !strings.Contains(machineReach(func(string) bool { return true }, modeInstructions, nil), "and no other file") {
+	if !strings.Contains(machineReach(func(string) bool { return true }, modeInstructions, nil, true), "and no other file") {
 		t.Errorf("the draft turn is not told which one file it may write")
 	}
 }

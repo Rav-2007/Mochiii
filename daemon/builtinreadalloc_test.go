@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -42,7 +43,8 @@ func TestBuiltinReadFile_DoesNotMaterialiseTheWholeFile(t *testing.T) {
 
 	const fileSize = 32 << 20 // 32 MiB, ~512x maxBuiltinReadBytes
 	path := filepath.Join(s.workspace, "big.bin")
-	if err := os.WriteFile(path, make([]byte, fileSize), 0600); err != nil {
+	// Text, not zeros: a file of NULs is binary and refused unread (readtext.go).
+	if err := os.WriteFile(path, bytes.Repeat([]byte("x"), fileSize), 0600); err != nil {
 		t.Fatalf("writing fixture: %v", err)
 	}
 

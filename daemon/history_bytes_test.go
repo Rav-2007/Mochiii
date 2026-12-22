@@ -158,6 +158,7 @@ func TestPrepareHistory_StillRejectsNonConversationRoles(t *testing.T) {
 // TestBuildHistoryInfo_MakesTruncationVisible is the wire-visibility
 // acceptance: truncation is no longer silent.
 func TestBuildHistoryInfo_MakesTruncationVisible(t *testing.T) {
+	foldAtTheOldCount(t) // how a cut is made and shown, not when: wholesession.go
 	var many []protocol.Turn
 	for i := 0; i < maxHistoryTurns+5; i++ {
 		many = append(many, protocol.Turn{Role: "user", Content: "turn"})
@@ -235,49 +236,27 @@ func TestPrepareHistory_ByteBudgetIsIndependentOfRetrievalBudget(t *testing.T) {
 // bounds in practice: clients/tui/daemonconn.go decodes it with a bare
 // json.NewDecoder and applies no cap of its own, so the daemon's ceiling is the
 // only one on that path.
-func TestLoadPersistedHistory_BoundsTotalBytes(t *testing.T) {
+func TestLoadPersistedHistory_IsTheWholeChat(t *testing.T) {
+	// THE OWNER'S RULE (2026-12-22): a client that connects to a chat is given
+	// all of it. This test used to hold the handshake to 256 KB; that ceiling cut
+	// the session a person could see, so it is gone (wholesession.go).
+	//
+	// Neuter check: read maxHistoryTurns rows, or run them through prepareHistory,
+	// in loadPersistedHistoryAt and this fails.
 	memStore, _ := openTestMemoryStore(t)
 	ctx := t.Context()
 	const ws = "/workspace/hydration-bytes"
-
-	// Under the TURN cap, so only a byte budget can bound this -- the same
-	// premise the inbound test states, for the same reason.
 	const turnSize = 200 * 1024
-	const turnCount = 6
+	const turnCount = maxHistoryTurns + 6
 	for i := range turnCount {
 		turn := bigTurn("user", "PERSISTED", turnSize)
 		if err := memStore.AppendTurn(ctx, tscope(ws), turn.Role, turn.Content); err != nil {
 			t.Fatalf("AppendTurn %d: %v", i, err)
 		}
 	}
-	if turnCount > maxHistoryTurns {
-		t.Fatalf("premise broken: %d turns exceeds the turn cap", turnCount)
-	}
-
 	srv := &Server{logger: discardLogger(), workspace: ws, memory: memStore}
 	got := srv.loadPersistedHistory(t.Context())
-
-	// VACUITY FLOOR, both directions. An empty result would satisfy the byte
-	// assertion while proving nothing, and a result that was never oversized in
-	// the first place would make the assertion pass for the wrong reason.
-	if len(got) == 0 {
-		t.Fatal("vacuity floor: nothing was hydrated, so this bounds nothing")
-	}
-	unbounded := turnCount * turnSize
-	if unbounded <= maxHistoryBytes {
-		t.Fatalf("vacuity floor: the persisted set is %d bytes, already under maxHistoryBytes=%d; "+
-			"this test cannot detect a missing ceiling", unbounded, maxHistoryBytes)
-	}
-
-	sent := 0
-	for _, turn := range got {
-		sent += len(turn.Content)
-	}
-	if sent > maxHistoryBytes {
-		t.Errorf("loadPersistedHistory hydrated %d bytes, want at most maxHistoryBytes=%d.\n"+
-			"The byte ceiling on this path is applied inside LoadRecentTurns (memory.go), which "+
-			"runs loaded rows through prepareHistory. If that call was removed or inlined away, "+
-			"restore it: loadPersistedHistory itself applies no byte budget, and the handshake "+
-			"payload has no other cap.", sent, maxHistoryBytes)
+	if len(got) != turnCount {
+		t.Fatalf("the handshake carried %d of the chat's %d messages", len(got), turnCount)
 	}
 }

@@ -298,6 +298,7 @@ func formatSlashHelp() string {
 	b.WriteString("  ctrl+c         stop the turn in flight, or quit when nothing is running (asks first if this chat is not saved)\n")
 	b.WriteString("  ctrl+n         start a new chat (same as /clear); /save first to keep this one\n")
 	b.WriteString("  ctrl+space     auto-approve on or off (same as /auto); off at every start\n")
+	b.WriteString("  shift+enter    a new line in the question (alt+enter or ctrl+j where the terminal sends shift+enter as enter)\n")
 	if helpInline {
 		b.WriteString("  wheel          the chat is in the terminal's scrollback: its scrollbar and wheel scroll it\n")
 		b.WriteString("  ↑ ↓            scroll a question or an answer taller than the space under the chat\n")
@@ -314,18 +315,18 @@ func formatSlashHelp() string {
 	b.WriteString(fmt.Sprintf("  %-15spaste (the terminal's own); a picture's path, or one dragged in, attaches it\n", pasteKey()))
 	b.WriteString(fmt.Sprintf("  %-15sopen a link (the terminal's own; a plain click only selects)\n", linkKey()))
 
-	// THE AUTOMATIC BOUND, said here because /help is where someone goes after
-	// seeing the eviction marker and wondering what took their transcript.
+	// THE TRANSCRIPT BOUND (opt-in since 2026-12-22), said here because /help is
+	// where someone goes to learn whether a long session keeps its turns.
 	// This is a TUI-only paragraph rather than part of the shared catalog: the
 	// VS Code client has no such bound, and a mirrored summary that claimed it
 	// did would be a lie in the other client (slash_clientparity_test.go is
 	// what stops that happening by accident).
 	fmt.Fprintf(&b, "\ntranscript:\n"+
-		"  a long session trims its own oldest turns once it passes %d turns or %s\n"+
-		"  of text, and says so in the transcript when it does. /compact is the\n"+
-		"  deliberate version and keeps far less. Set %s or\n"+
-		"  %s to change the ceilings.\n",
-		defaultMaxTurns, humanBytes(defaultMaxTranscriptBytes), maxTurnsEnv, maxBytesEnv)
+		"  a session keeps every turn until you clear it or quit; the model's\n"+
+		"  history is summarised only when its context window is full. To trim\n"+
+		"  a long session's oldest turns instead, set %s (say %d)\n"+
+		"  or %s (say %s); the transcript says so when it trims.\n",
+		maxTurnsEnv, suggestedMaxTurns, maxBytesEnv, humanBytes(suggestedMaxTranscriptBytes))
 	return strings.TrimRight(b.String(), "\n")
 }
 

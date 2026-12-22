@@ -121,6 +121,11 @@ func (m chatModel) keyOrCopyView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if msg.Type == tea.KeyCtrlAt && !msg.Alt {
 			return m.toggleAutoApprove() // ctrl+space, in every state (autoapprove.go)
 		}
+		// shift+enter starts a new line, ahead of the keys below that read any
+		// Enter as Enter (linebreak.go).
+		if next, done := m.lineBreakKey(msg); done {
+			return mentionFollow(next, nil)
+		}
 		// Enter while a turn runs queues the question; a stop gives it back (queue.go).
 		if next, cmd, done := m.queueKey(msg); done {
 			return next, cmd

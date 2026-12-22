@@ -32,6 +32,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"mochiii/protocol"
 )
 
 // Tool is one callable tool as advertised to the model and described to the
@@ -232,6 +234,11 @@ type Result struct {
 	// "[image content omitted ...]" note, so a model that cannot see loses
 	// nothing it was told before.
 	Images []Image
+
+	// Changes are what a built-in changed on disk outside review (a delete, a
+	// move, a command's writes), for the user's screen only: the agent loop puts
+	// them on the call's succeeded activity, and they never reach the model.
+	Changes []protocol.FileChange
 }
 
 // Image is one picture in a tool result.

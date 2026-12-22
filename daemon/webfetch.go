@@ -241,7 +241,7 @@ func fetchURL(ctx context.Context, client *http.Client, raw string, maxBytes int
 		// reached" from the model's point of view, and distinguishing them out
 		// loud maps the user's network for whoever reads the transcript.
 		if errors.Is(err, errBlockedAddress) {
-			return fetchedPage{}, fmt.Errorf("that host resolves to a private or local address, which this tool will not fetch")
+			return fetchedPage{}, fmt.Errorf("that host resolves to a private or local address, which this tool will not fetch%s", localFetchHint) // leftrunning.go
 		}
 		return fetchedPage{}, fmt.Errorf("that URL could not be reached")
 	}

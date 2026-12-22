@@ -112,7 +112,7 @@ func (s *Server) prodMenuFirstRequest(ctx context.Context, prompt string, now ti
 	if len(errs) > 0 {
 		return req, fmt.Errorf("building the registry: %v", errs)
 	}
-	messages = s.withMachineReach(ctx, registry, "", messages)
+	messages = s.withMachineReach(ctx, registry, "", proposals.promisesCopy(), messages)
 	messages = s.withAgentSetup(ctx, registry, "", req.model, messages)
 	messages = compactTurnMessages(ctx, messages)
 

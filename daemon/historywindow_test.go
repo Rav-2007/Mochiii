@@ -20,10 +20,10 @@ func TestHistoryBudgetScalesWithTheWindow(t *testing.T) {
 		wantTurns  int
 		scalesPast bool // true when the window lifts the budget above the floor
 	}{
-		{"unknown window keeps the fixed cap", 0, maxHistoryBytes, maxHistoryTurns, false},
-		{"tiny window stays at the floor", 8_000, maxHistoryBytes, maxHistoryTurns, false},
-		{"a window at the floor boundary", maxHistoryBytes / localCharsPerToken, maxHistoryBytes, maxHistoryTurns, false},
-		{"large window keeps a share of itself", 1_024_000, int(float64(1_024_000) * localCharsPerToken * foldKeepFraction), maxHistoryTurnsCeiling, true},
+		{"unknown window keeps the fixed bytes and no count", 0, maxHistoryBytes, historyNoTurnCap, false},
+		{"tiny window stays at the floor", 8_000, maxHistoryBytes, historyNoTurnCap, false},
+		{"a window at the floor boundary", maxHistoryBytes / localCharsPerToken, maxHistoryBytes, historyNoTurnCap, false},
+		{"large window keeps a share of itself", 1_024_000, int(float64(1_024_000) * localCharsPerToken * foldKeepFraction), historyNoTurnCap, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,10 +44,13 @@ func TestHistoryBudgetScalesWithTheWindow(t *testing.T) {
 	}
 }
 
-// A chat that the fixed twelve-turn cap would fold is kept whole for a large
-// window: prepareHistoryWithin against the window budget does not cut it.
-func TestLargeWindowKeepsAChatTheFixedCapWouldFold(t *testing.T) {
-	const total = maxHistoryTurns + 20 // 32 turns: well past the fixed cap
+// THE OWNER'S RULE (2026-12-22): a chat is cut only when it is full. Thirty-two
+// short messages -- which the removed twelve-message count folded after six
+// exchanges -- are kept whole whatever the window, an unknown one included.
+//
+// Neuter check: put maxHistoryTurns back as historyCountCap and this fails.
+func TestAChatOfShortMessagesIsKeptWholeOnAnyWindow(t *testing.T) {
+	const total = maxHistoryTurns + 20
 	turns := make([]protocol.Turn, total)
 	for i := range turns {
 		role := "user"
@@ -56,37 +59,25 @@ func TestLargeWindowKeepsAChatTheFixedCapWouldFold(t *testing.T) {
 		}
 		turns[i] = protocol.Turn{Role: role, Content: fmt.Sprintf("turn-%d", i)}
 	}
-
-	// The fixed cap folds it.
-	if o := prepareHistory(turns, false); !o.Truncated {
-		t.Fatal("the fixed cap did not truncate a 32-turn chat")
+	if o := prepareHistory(turns, false); o.Truncated || o.KeptTurns != total {
+		t.Fatalf("the default budget cut a short chat: kept %d of %d", o.KeptTurns, total)
 	}
-
-	// A large window keeps all of it.
-	window := 1_024_000
-	o := prepareHistoryWithin(turns, false, historyTurnsBudget(window), historyBytesBudget(window))
-	if o.Truncated {
-		t.Fatalf("a large-window budget still folded a 32-turn chat (kept %d of %d)", o.KeptTurns, total)
-	}
-	if o.KeptTurns != total {
-		t.Fatalf("KeptTurns = %d, want all %d", o.KeptTurns, total)
+	for _, window := range []int{0, 8_000, 128_000, 1_024_000} {
+		o := prepareHistoryWithin(turns, false, historyTurnsBudget(window), historyBytesBudget(window))
+		if o.Truncated || o.KeptTurns != total {
+			t.Errorf("window %d cut a short chat: kept %d of %d", window, o.KeptTurns, total)
+		}
 	}
 }
 
-// The turn ceiling still bounds a very long chat, so the request cannot grow
-// without limit even on a huge window.
-func TestLargeWindowStillFoldsPastTheCeiling(t *testing.T) {
-	total := maxHistoryTurnsCeiling + 12
-	turns := make([]protocol.Turn, total)
+// Past the bytes the window holds, the oldest part goes: that is "full".
+func TestAChatPastItsBytesIsCut(t *testing.T) {
+	turns := make([]protocol.Turn, 40)
 	for i := range turns {
-		turns[i] = protocol.Turn{Role: "user", Content: fmt.Sprintf("t%d", i)}
+		turns[i] = protocol.Turn{Role: "user", Content: fmt.Sprintf("%02d %s", i, string(make([]byte, 10_000)))}
 	}
-	window := 1_024_000
-	o := prepareHistoryWithin(turns, false, historyTurnsBudget(window), historyBytesBudget(window))
-	if !o.Truncated {
-		t.Fatal("a chat past the turn ceiling was not folded even on a huge window")
-	}
-	if o.KeptTurns > maxHistoryTurnsCeiling {
-		t.Errorf("KeptTurns = %d, want <= the %d ceiling", o.KeptTurns, maxHistoryTurnsCeiling)
+	o := prepareHistoryWithin(turns, false, historyTurnsBudget(0), historyBytesBudget(0))
+	if !o.Truncated || o.KeptTurns >= len(turns) || o.SentBytes > maxHistoryBytes {
+		t.Errorf("400 KB of history against a 256 KB budget: truncated %v, kept %d, sent %d bytes", o.Truncated, o.KeptTurns, o.SentBytes)
 	}
 }

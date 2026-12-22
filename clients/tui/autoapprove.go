@@ -129,6 +129,7 @@ func (m *chatModel) autoApplyEdits(cmd *tea.Cmd) bool {
 	// for the user's y, as in VS Code (daemon/autorule.go has the rule).
 	for m.autoApprove && m.state == stateEditReview && m.reviewPrepared != nil &&
 		!editsInstructions(m.workspaceRoot, m.reviewPrepared) && !editsSettings(m.workspaceRoot, m.reviewPrepared) {
+		m.recordAutoEdit(m.reviewPrepared) // its lines in the chat, before the summary applying the last one writes (autoedits.go)
 		next, c := m.applyCurrentReviewEdit()
 		*m, *cmd, applied = next.(chatModel), tea.Batch(*cmd, c), true
 	}

@@ -84,7 +84,7 @@ func ceilingTranscript(tb testing.TB, width int) chatModel {
 	m = u.(chatModel)
 	u, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("x")}) // dismiss splash
 	m = u.(chatModel)
-	m.limits = loadTranscriptLimits()
+	m.limits = transcriptLimits{turns: suggestedMaxTurns, bytes: suggestedMaxTranscriptBytes} // the bound someone sets (off by default)
 
 	// Sized so both ceilings arrive together: the byte ceiling divided by the
 	// turn ceiling, less what the question costs.

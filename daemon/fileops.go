@@ -18,6 +18,7 @@ import (
 
 	"mochiii/daemon/mcp"
 	"mochiii/editapply"
+	"mochiii/protocol"
 )
 
 // DELETING, MOVING AND RENAMING FILES (2026-10-14: the user asked for it).
@@ -389,6 +390,7 @@ func (s *Server) builtinDelete(ctx context.Context, raw json.RawMessage, proposa
 	if err := refuseInside(t); err != nil {
 		return toolError("not deleted: %v", err)
 	}
+	gone := deletedChange(t) // its lines, read before it goes (filechanges.go)
 	entry, err := moveToTrash(t, s.scope(ctx))
 	if err != nil {
 		return toolError("%v", err)
@@ -402,7 +404,7 @@ func (s *Server) builtinDelete(ctx context.Context, raw json.RawMessage, proposa
 		what = "folder"
 	}
 	return mcp.Result{Content: fmt.Sprintf("Deleted the %s %s. It is in Mochiii's trash as %s: restore_deleted with that id "+
-		"puts it back.", what, t.display, entry.ID)}, nil
+		"puts it back.", what, t.display, entry.ID), Changes: []protocol.FileChange{gone}}, nil
 }
 
 func (s *Server) builtinMove(ctx context.Context, raw json.RawMessage, proposals *proposalSink) (mcp.Result, error) {
@@ -449,7 +451,8 @@ func (s *Server) builtinMove(ctx context.Context, raw json.RawMessage, proposals
 		proposals.mirrorDelete(from.rel)
 	}
 	s.logger.Printf("agent: moved %s to %s", from.display, to.display)
-	return mcp.Result{Content: fmt.Sprintf("Moved %s to %s.", from.display, to.display)}, nil
+	return mcp.Result{Content: fmt.Sprintf("Moved %s to %s.", from.display, to.display),
+		Changes: []protocol.FileChange{{Kind: protocol.FileMoved, Path: from.display, To: to.display}}}, nil
 }
 
 func (s *Server) builtinRestore(raw json.RawMessage, proposals *proposalSink) (mcp.Result, error) {
@@ -483,7 +486,14 @@ func (s *Server) builtinRestore(raw json.RawMessage, proposals *proposalSink) (m
 		proposals.mirrorRestore(t.rel)
 	}
 	s.logger.Printf("agent: restored %s from the trash (%s)", e.Display, e.ID)
-	return mcp.Result{Content: fmt.Sprintf("Put %s back.", e.Display)}, nil
+	back := protocol.FileChange{Kind: protocol.FileCreated, Path: e.Display, Note: "put back from Mochiii's trash"}
+	if t, err := resolveOpPath(s.workspace, e.Original); err == nil && !e.Folder {
+		if text, note := changeText(t.abs); note == "" {
+			back.Start, back.Note = 1, ""
+			back.After, back.Lines = cutLines(text)
+		}
+	}
+	return mcp.Result{Content: fmt.Sprintf("Put %s back.", e.Display), Changes: []protocol.FileChange{back}}, nil
 }
 
 // runTrashCommand is `trash [list]` and `trash restore <id>`, run in the

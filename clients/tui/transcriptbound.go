@@ -2,9 +2,23 @@ package tui
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 )
+
+// OFF BY DEFAULT SINCE 2026-12-22, BY OWNER RULE: "Nothing should be erased until
+// the user either deletes it or closes the session." The transcript is also the
+// history the next question sends (buildHistory), so a turn trimmed here was a
+// turn the model forgot -- the same defect daemon/wholesession.go removes on the
+// daemon's side. A session now keeps every turn; the model's own window is what
+// folds it (fold.go), and only when it is full.
+//
+// THE COST, MEASURED BELOW: about 30MB at 2000 unbounded turns. Inline mode, the
+// default, repaints only what is not yet printed, so drawing does not grow with
+// the session; the full-screen mode re-wraps the whole chat (R1.12). Someone who
+// wants the old ceilings sets MOCHIII_MAX_TURNS or MOCHIII_MAX_TRANSCRIPT_BYTES;
+// what follows describes the bound as it works when one is set.
 
 // THE TRANSCRIPT IS BOUNDED, AND SAYS SO WHEN IT TRIMS.
 //
@@ -39,19 +53,23 @@ import (
 // how many turns and how many bytes went, and it accumulates rather than
 // repeating -- one line however many times eviction has run.
 
+// noTranscriptBound is the default for both ceilings: none.
+const noTranscriptBound = math.MaxInt
+
 const (
-	// defaultMaxTurns is roughly 250 exchanges. Chosen as more conversation
+	// suggestedMaxTurns is roughly 250 exchanges, the ceiling that was the
+	// default until 2026-12-22 and the one /help suggests. Chosen as more conversation
 	// than anyone scrolls back through, not as a memory figure: the byte
 	// ceiling is what bounds memory, and this one bounds the per-turn costs
 	// that are counted rather than measured -- a slice header, a cache entry,
 	// a rendered block and a map slot each.
-	defaultMaxTurns = 500
+	suggestedMaxTurns = 500
 
-	// defaultMaxTranscriptBytes is the total of every turn's text and
+	// suggestedMaxTranscriptBytes is the total of every turn's text and
 	// reasoning. 2 MiB holds roughly 1700 turns of a 1.2KB answer or 260 of an
 	// 8KB one, and costs about 6MB once the render cache's copy and the
 	// viewport's line index are counted alongside it.
-	defaultMaxTranscriptBytes = 2 << 20
+	suggestedMaxTranscriptBytes = 2 << 20
 
 	// The floors exist because these are configurable, and a ceiling of zero
 	// read out of a mistyped environment variable would evict the conversation
@@ -74,14 +92,13 @@ type transcriptLimits struct {
 	bytes int
 }
 
-// loadTranscriptLimits reads the environment, falling back to the defaults. An
-// unparseable or too-small value is IGNORED rather than honoured: the operator
-// meant to set a bound, and a bound that is wrong in the unsafe direction is
-// worse than the default they were trying to change.
+// loadTranscriptLimits reads the environment, falling back to no bound. An
+// unparseable or too-small value is IGNORED rather than honoured: a ceiling of
+// zero would erase the chat as fast as it arrived.
 func loadTranscriptLimits() transcriptLimits {
 	return transcriptLimits{
-		turns: envInt(maxTurnsEnv, defaultMaxTurns, minMaxTurns),
-		bytes: envInt(maxBytesEnv, defaultMaxTranscriptBytes, minMaxTranscriptBytes),
+		turns: envInt(maxTurnsEnv, noTranscriptBound, minMaxTurns),
+		bytes: envInt(maxBytesEnv, noTranscriptBound, minMaxTranscriptBytes),
 	}
 }
 

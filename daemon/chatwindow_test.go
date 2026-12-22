@@ -175,10 +175,10 @@ func TestWindows_EveryStoreMethodIsIsolatedPerWindow(t *testing.T) {
 	ftsIntegrity(t, s.db)
 }
 
-// RETENTION IS PER WINDOW: a window that talks past the cap evicts its own oldest
-// turns and nobody else's.
+// A TERMINAL WINDOW IS NEVER PRUNED while its session is open: a window that
+// talks past the old cap keeps every turn, and the other window keeps its own.
 //
-// Neuter check: drop `AND window_id = ?` from pruneWorkspace.
+// Neuter check: drop the prunedChat test from pruneWorkspace.
 func TestWindows_RetentionIsPerWindow(t *testing.T) {
 	s, _ := openTestMemoryStore(t)
 	ctx := context.Background()
@@ -187,8 +187,8 @@ func TestWindows_RetentionIsPerWindow(t *testing.T) {
 	for i := 0; i < maxTurnsPerWorkspace+3; i++ {
 		appendOrFail(t, s, a, "user", fmt.Sprintf("a %d", i))
 	}
-	if at, err := s.LoadAllTurns(ctx, a); err != nil || len(at) != maxTurnsPerWorkspace {
-		t.Errorf("window A holds %d turns (%v), want the cap", len(at), err)
+	if at, err := s.LoadAllTurns(ctx, a); err != nil || len(at) != maxTurnsPerWorkspace+3 {
+		t.Errorf("window A holds %d turns (%v), want all %d: a terminal chat is never pruned", len(at), err, maxTurnsPerWorkspace+3)
 	}
 	if bt, err := s.LoadAllTurns(ctx, b); err != nil || len(bt) != 1 {
 		t.Errorf("window B holds %d turns (%v) after A passed the cap, want its own 1", len(bt), err)

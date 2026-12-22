@@ -1065,10 +1065,39 @@ type ToolActivity struct {
 	Target string `json:"target,omitempty"`
 	// Creates says the call makes a new file at Target (an edit with no search).
 	Creates bool `json:"creates,omitempty"`
+	// Changes are what a call that SUCCEEDED changed in files outside review --
+	// a delete, a move, a shell command's writes -- with the lines, so the user
+	// sees them as they see an edit's (filechanges.go). Only on the succeeded
+	// phase; bounded by the daemon.
+	Changes []FileChange `json:"changes,omitempty"`
 	// Agent names the swarm worker that made the call (docs/SWARM_DESIGN.md);
 	// "" for every other turn. Its CallID is then the worker's own, prefixed
 	// with this name, so two workers' calls never share a row. Additive.
 	Agent string `json:"agent,omitempty"`
+}
+
+// The kinds of FileChange.
+const (
+	FileCreated = "created"
+	FileChanged = "changed"
+	FileDeleted = "deleted"
+	FileMoved   = "moved"
+)
+
+// FileChange is one change a tool made on disk, told to the user: Before is
+// the text taken out and After the text put in, from line Start. A file
+// changed in several places is several of these. Note says why no lines are
+// shown (a folder, not text, too big, no copy kept); Lines is how many lines
+// Before and After had together when they were cut short (0 when they were not).
+type FileChange struct {
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	To     string `json:"to,omitempty"`
+	Start  int    `json:"start,omitempty"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+	Lines  int    `json:"lines,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // ToolApprovalResponse is the client's answer to a ToolApprovalRequest, sent
