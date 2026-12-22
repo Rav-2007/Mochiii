@@ -19,7 +19,9 @@ import (
 
 // FOLDING: WHAT WOULD BE DROPPED IS SUMMARISED INSTEAD (2026-11-27).
 //
-// THE DEFECT. prepareHistory (history.go) keeps at most maxHistoryTurns
+// (2026-12-22: the count cap is gone -- wholesession.go. Bytes still cut.)
+//
+// THE DEFECT. prepareHistory (history.go) kept at most maxHistoryTurns
 // messages of the conversation, and 256 KB of them, and drops the oldest. Twelve
 // messages is six exchanges, so the model forgot what the user said first after
 // six questions however short they were -- and the one place that said so was

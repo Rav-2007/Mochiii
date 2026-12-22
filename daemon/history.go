@@ -6,12 +6,10 @@ import (
 	"mochiii/protocol"
 )
 
-// maxHistoryTurns caps how many prior turns of a conversation are sent to
-// the model, keeping only the most recent ones. A turn-count cap (not a
-// token/char budget) is deliberate: it's a simple, safe ceiling without
-// pulling a tokenizer into the daemon just for a soft limit. 12 turns is
-// generous for a coding-assistant back-and-forth while keeping the request
-// bounded regardless of how long the client's session has run.
+// maxHistoryTurns was the count cap on prior turns sent to the model. Since
+// 2026-12-22 there is no count cap (historyCountCap, wholesession.go): a chat
+// is cut only by bytes, and folded when its window is full. The number stays
+// as the block size of historyCutWithin and the count the fold tests use.
 const maxHistoryTurns = 12
 
 // historyBlockTurns is how many of the oldest turns are dropped at a time once
@@ -52,11 +50,6 @@ func historyCutWithin(n, turnsCap int) int {
 // fold.go) still binds first for them.
 const foldKeepFraction = 0.70
 
-// maxHistoryTurnsCeiling bounds the turn count even for a very large window, so
-// a chat of thousands of tiny turns cannot build an unbounded request; the byte
-// budget is the real limiter there. 240 is 120 exchanges.
-const maxHistoryTurnsCeiling = 240
-
 // historyBytesBudget is the content-byte cap for a model whose context window is
 // window: a share of the window, floored at maxHistoryBytes so nothing keeps
 // less than today. An unknown window (0) keeps the fixed cap.
@@ -71,15 +64,11 @@ func historyBytesBudget(window int) int {
 	return b
 }
 
-// historyTurnsBudget is the turn cap for that window: the fixed cap for small
-// and mid windows, raised to the ceiling once the window holds more than the
-// floor of bytes -- so the byte budget, not a twelve-message count, decides when
-// a large-window chat folds.
+// historyTurnsBudget is the turn cap for any window: none. The byte budget alone
+// decides when a chat is full and its oldest part is folded (wholesession.go).
 func historyTurnsBudget(window int) int {
-	if historyBytesBudget(window) <= maxHistoryBytes {
-		return maxHistoryTurns
-	}
-	return maxHistoryTurnsCeiling
+	_ = window
+	return historyCountCap // only the bytes decide (wholesession.go)
 }
 
 // maxHistoryBytes caps the total CONTENT bytes of history sent to the model,
@@ -208,7 +197,7 @@ func validTurn(t protocol.Turn) bool {
 // single turn can be in the first place. That residual is named rather than
 // hidden — one enormous final turn can still exceed maxHistoryBytes.
 func prepareHistory(turns []protocol.Turn, scrubDisabled bool) historyOutcome {
-	return prepareHistoryWithin(turns, scrubDisabled, maxHistoryTurns, maxHistoryBytes)
+	return prepareHistoryWithin(turns, scrubDisabled, historyCountCap, maxHistoryBytes) // no count cap (wholesession.go)
 }
 
 // prepareHistoryWithin is prepareHistory against an explicit turn and byte cap,
