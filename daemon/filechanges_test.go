@@ -68,7 +68,11 @@ func TestACommandInTheProjectSaysWhatItChanged(t *testing.T) {
 	}
 	s, _, _ := posixRunPlace(t, map[string]string{"keep.txt": long.String(), "gone.txt": "bye\n"})
 	sink := &proposalSink{} // no copy: it runs in the real project
-	res := runIn(t, s, sink, map[string]any{"command": "sed -i 's/^line 15$/LINE 15/' keep.txt && rm gone.txt && printf 'hi\\n' > made.txt"})
+	// The new text comes from outside the project, by `cat`: `sed -i` takes a
+	// backup suffix on macOS and fails there, and the rest of the line with it.
+	src := filepath.Join(t.TempDir(), "keep.new")
+	_ = os.WriteFile(src, []byte(strings.Replace(long.String(), "line 15\n", "LINE 15\n", 1)), 0o644)
+	res := runIn(t, s, sink, map[string]any{"command": "cat '" + src + "' > keep.txt && rm gone.txt && printf 'hi\\n' > made.txt"})
 	if res.IsError {
 		t.Fatalf("run: %+v", res)
 	}
