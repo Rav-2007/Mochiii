@@ -104,6 +104,8 @@ type chatExtras struct {
 	liveSteps []activityView
 	// queue is the questions typed while a turn ran (queue.go, 2026-12-18).
 	queue questionQueue
+	// carry is a turn stopped at a size limit being carried on (carryon.go).
+	carry carryOnState
 }
 
 // connInfo is what the daemon last said it is sending to.

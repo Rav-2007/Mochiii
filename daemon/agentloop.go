@@ -610,7 +610,7 @@ func (s *Server) runAgentLoop(
 	var full, guard = strings.Builder{}, localCallGuard{} // localguard.go
 
 	for turn.iteration = 1; ; turn.iteration++ {
-		if stop := s.budgetStop(turn, bud); stop != nil {
+		if stop := s.stopCheck(ctx, turn, &bud); stop != nil { // carryon.go: waits given back, a size stop marked
 			// TRACE D8: which ceiling, by the Incomplete reason the turn already carries.
 			if tr := trace.From(ctx); tr != nil {
 				tr.Emit(trace.Event{Stage: trace.StageBudgetStop, Status: trace.StatusFail, Err: trace.ClassOf(stop.Reason)})
