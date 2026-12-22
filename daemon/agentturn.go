@@ -181,7 +181,7 @@ func (s *Server) runAgentTurn(
 	) (agentResult, error) {
 		// A rate limit is waited out, up to a minute or so (retry.go), and an answer the
 		// backup gave says so (fallback.go): a waiting task would look like a hung one.
-		ctx := withFallbackNotice(withRetryNotice(ctx, func(wait time.Duration) { onActivity(rateLimitWait(wait)) }), onDegraded)
+		ctx := withWaitCredit(withFallbackNotice(withRetryNotice(ctx, func(wait time.Duration) { onActivity(rateLimitWait(wait)) }), onDegraded)) // carryon.go
 		if task != nil {
 			// A long task runs its own segments; a pipeline does not apply.
 			if len(phases) > 0 {

@@ -26,7 +26,8 @@ import (
 // with the countdown they already see for a rate limit. It stops when the
 // patience is spent (mcp.budget.provider_patience_seconds, five minutes by
 // default, 0 to switch it off) or the turn's own time would run out, and the
-// turn then ends as it did before, with Mochiii's record saying where.
+// turn then ends as it did before, with Mochiii's record saying where. The
+// time waited is given back to the turn (2026-12-22, carryon.go).
 
 // defaultProviderPatience is how long one turn may wait on its provider, in
 // all, past streamWithRetry's own retries.
@@ -76,7 +77,14 @@ func (s *Server) waitOutProvider(ctx context.Context, turn *agentTurn, bud *budg
 		spent += providerWaitFor(n)
 	}
 	wait := providerWaitFor(turn.providerWaits)
-	if spent+wait > s.cfg.MCP.Budget.resolvedProviderPatience() || time.Until(bud.deadline) < wait+minStepRoom {
+	// The wait is given back to an ordinary turn's time, as an approval's is
+	// (carryon.go), so it needs only the room for the step after it. A long
+	// task's segment runs on its run's deadline, which this does not move.
+	room := minStepRoom
+	if bud.segment {
+		room += wait
+	}
+	if spent+wait > s.cfg.MCP.Budget.resolvedProviderPatience() || time.Until(bud.deadline) < room {
 		return false
 	}
 	why := "the model provider is not answering"
@@ -96,6 +104,9 @@ func (s *Server) waitOutProvider(ctx context.Context, turn *agentTurn, bud *budg
 	case <-time.After(wait):
 	}
 	turn.providerWaits++
+	if !bud.segment {
+		bud.deadline = bud.deadline.Add(wait)
+	}
 	if me.Class == ClassRateLimited {
 		// Refused outright, so the provider billed nothing: the step asked again
 		// is the same step, not one more of the turn's.

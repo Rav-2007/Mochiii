@@ -179,7 +179,11 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		queued = qm.queueAfterUpdate(m.promptLive(), &cmd)
 		cm = qm
 	}
-	if cm.afterUpdate(m.welcoming(), rowsBefore, &cmd) || queued {
+	changed := cm.afterUpdate(m.welcoming(), rowsBefore, &cmd)
+	if cm.carryHasWork(msg) { // after the edits are applied: the next turn reads them (carryon.go)
+		changed = cm.carryAfterUpdate(msg, m.streamCh != nil, &cmd) || changed
+	}
+	if changed || queued {
 		return cm, cmd
 	}
 	return next, cmd

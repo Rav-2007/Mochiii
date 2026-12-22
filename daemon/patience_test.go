@@ -87,8 +87,13 @@ func TestPatienceIsBoundedAndOnlyForWorkDone(t *testing.T) {
 	if s.waitOutProvider(context.Background(), turn, bud, &ModelError{Class: ClassQuotaExceeded}, "", nil) {
 		t.Error("waited on a failure no wait can cure")
 	}
-	if s.waitOutProvider(context.Background(), turn, &budget{deadline: time.Now().Add(40 * time.Second)}, limited, "", nil) {
-		t.Error("waited past the turn's own deadline")
+	if s.waitOutProvider(context.Background(), turn, &budget{deadline: time.Now().Add(20 * time.Second)}, limited, "", nil) {
+		t.Error("waited with no room left for the step after the wait")
+	}
+	// A long task's segment is not given the wait back, so it needs room for
+	// the wait itself as well.
+	if s.waitOutProvider(context.Background(), turn, &budget{segment: true, deadline: time.Now().Add(40 * time.Second)}, limited, "", nil) {
+		t.Error("a segment waited past its run's own deadline")
 	}
 }
 

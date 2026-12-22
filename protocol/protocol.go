@@ -1171,6 +1171,14 @@ const (
 type IncompleteInfo struct {
 	Reason string `json:"reason"`
 	Detail string `json:"detail"`
+	// Continuable says the turn stopped at a limit on its SIZE -- its time,
+	// its steps, its tokens or how much it read -- in an ordinary agent turn,
+	// so a new turn that says "continue" carries the work on with limits of its
+	// own. Never set for a model going in circles, a spending limit, a stop the
+	// user made, a provider failure, or a plan, spec or long-task turn. The
+	// terminal carries such a turn on by itself while auto-approve is on
+	// (clients/tui/carryon.go).
+	Continuable bool `json:"continuable,omitempty"`
 }
 
 // Stable, machine-readable component identifiers for Degradation.Component.
