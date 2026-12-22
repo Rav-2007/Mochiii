@@ -1,6 +1,6 @@
 # Documentation index
 
-**108 documents: 99 in `docs/`, 2 in `docs/ARCHIVE/`, and 7 at the repository root.**
+**109 documents: 100 in `docs/`, 2 in `docs/ARCHIVE/`, and 7 at the repository root.**
 
 **This page says which four documents you need first, and then lists every
 other one.**
@@ -157,6 +157,7 @@ on every push**. Editing a status cell in one of them changes what CI asserts.
 | [`MULTI_AGENT_DESIGN.md`](MULTI_AGENT_DESIGN.md) | Multi-agent orchestration: the pipeline, and the `/team` command that replaced automatic shape routing |
 | [`PARALLEL_HELPERS_DESIGN.md`](PARALLEL_HELPERS_DESIGN.md) | Up to 3 read-only helpers at once in a long task: why they never ask for approval, their limits, and the comparison that decides the default. **Approved and built 2026-12-19; off by default.** |
 | [`TEAM_ROUNDS.md`](TEAM_ROUNDS.md) | Rounds 15 and 16 (roadmap D2 and C4): `/team` against a single agent, and a model per `/team` role, with what C4 builds first. **Rules written 2026-12-12, before any run; Round 15 ran 2026-12-13: no measured difference.** |
+| [`SWARM_DESIGN.md`](SWARM_DESIGN.md) | `/swarm`: one goal split into units worked at once, each in its own copy with real commands and logs, under a master agent with long-lived readers, merged as each unit finishes and proven by the project's whole check; the swarm grant, the question queue, the lanes, the four extras, and Round 18's rules. **Designed, approved and amended 2026-12-22; S1 and S2 built on their own branches, the rest not.** |
 | [`SYNTAX_GATE_TIER_C_DESIGN.md`](SYNTAX_GATE_TIER_C_DESIGN.md) | LSP diagnostics as a third syntax tier. **Design, not shipped.** |
 | [`CHAT_STORAGE_SPLIT_DESIGN_2026-11-14.md`](CHAT_STORAGE_SPLIT_DESIGN_2026-11-14.md) | Splitting the chat store by client (terminal, VS Code): schema v6, per-surface revision and lock, saved-chat folders and their migration. **Built; section 9 records where it differs.** |
 | [`EXPERIENCE_DESIGN.md`](EXPERIENCE_DESIGN.md) | Experience (roadmap P2): long-task ledgers record the skills used and what the person kept, a read-only `recall` over this project's past tasks, and skills proposed from finished tasks, written only on a yes. **Approved 2026-12-08; E1, E2 and E3 built.** |
