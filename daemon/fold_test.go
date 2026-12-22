@@ -117,6 +117,7 @@ func newFoldDaemon(t *testing.T) *foldDaemon {
 	mem, _ := openTestMemoryStore(t)
 	d.srv = historyServer(t, mem)
 	d.srv.apiBase, d.srv.apiKey, d.srv.cfg, d.srv.modelOverride = upstream.URL, "test-key", &Config{}, "test/model"
+	foldAtTheOldCount(t)
 	return d
 }
 
@@ -615,8 +616,8 @@ func TestHistoryServerClearsALeakedModelWindow(t *testing.T) {
 	if w := srv.foldWindow(model); w != 0 {
 		t.Fatalf("foldWindow = %d, want 0: a leaked window survived historyServer", w)
 	}
-	if historyTurnsBudget(0) != maxHistoryTurns {
-		t.Fatalf("a clean window must keep the fixed %d-turn cap", maxHistoryTurns)
+	if historyBytesBudget(0) != maxHistoryBytes {
+		t.Fatalf("a clean window must keep the fixed %d-byte budget", maxHistoryBytes)
 	}
 }
 

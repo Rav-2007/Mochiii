@@ -404,7 +404,7 @@ func (s *MemoryStore) AppendTurn(ctx context.Context, sc chatScope, role, conten
 // (turns_ad) removes the matching row, so the search index cannot drift out of
 // sync with what was pruned.
 func (s *MemoryStore) pruneWorkspace(ctx context.Context, sc chatScope) error {
-	if err := sc.check(); err != nil {
+	if err := sc.check(); err != nil || !prunedChat(sc) { // the terminal's chat is never cut (wholesession.go)
 		return err
 	}
 	surface := string(sc.Surface)
@@ -476,7 +476,7 @@ func (s *MemoryStore) loadRecentTurnsAt(ctx context.Context, sc chatScope, limit
 		chronological[len(reversed)-1-i] = t
 	}
 
-	outcome := prepareHistory(chronological, scrubDisabled)
+	outcome := prepareHistoryWithin(chronological, scrubDisabled, historyNoTurnCap, historyNoBytesCap) // validated, never cut: limit decides (wholesession.go)
 	turns := make([]protocol.Turn, len(outcome.Messages))
 	for i, m := range outcome.Messages {
 		turns[i] = protocol.Turn{Role: m.Role, Content: m.Content}

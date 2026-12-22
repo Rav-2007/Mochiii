@@ -176,25 +176,33 @@ func TestSplit_EveryStoreMethodIsIsolatedPerSurface(t *testing.T) {
 	ftsIntegrity(t, s.db)
 }
 
-// RETENTION IS PER CHAT. A terminal that talks past the cap evicts its own
-// oldest turns and none of the editor's.
+// RETENTION IS PER CHAT. An editor that talks past the cap evicts its own
+// oldest turns and none of the terminal's -- and the terminal, which is never
+// pruned while its session is open, keeps every turn past the cap.
 //
-// Neuter check: drop `AND surface = ?` from pruneWorkspace's DELETE.
+// Neuter check: drop `AND surface = ?` from pruneWorkspace's DELETE (the
+// terminal loses its turn), or drop the prunedChat test (the terminal is cut).
 func TestSplit_RetentionIsPerChat(t *testing.T) {
 	s, _ := openTestMemoryStore(t)
 	ctx := context.Background()
 	term, code := scopeOn("/w", SurfaceTerminal), scopeOn("/w", SurfaceVSCode)
-	appendOrFail(t, s, code, "user", "the editor's first")
-	appendOrFail(t, s, code, "assistant", "the editor's second")
+	appendOrFail(t, s, term, "user", "the terminal's first")
+	for i := 0; i < maxTurnsPerWorkspace+5; i++ {
+		appendOrFail(t, s, code, "user", fmt.Sprintf("editor %d", i))
+	}
+	ct, err := s.LoadAllTurns(ctx, code)
+	if err != nil || len(ct) != maxTurnsPerWorkspace {
+		t.Errorf("the editor holds %d turns (%v), want the cap %d", len(ct), err, maxTurnsPerWorkspace)
+	}
+	if tt, err := s.LoadAllTurns(ctx, term); err != nil || len(tt) != 1 {
+		t.Errorf("the terminal holds %d turns (%v) after the editor passed the cap, want its own 1", len(tt), err)
+	}
 	for i := 0; i < maxTurnsPerWorkspace+5; i++ {
 		appendOrFail(t, s, term, "user", fmt.Sprintf("terminal %d", i))
 	}
 	tt, err := s.LoadAllTurns(ctx, term)
-	if err != nil || len(tt) != maxTurnsPerWorkspace {
-		t.Errorf("the terminal holds %d turns (%v), want the cap %d", len(tt), err, maxTurnsPerWorkspace)
-	}
-	if ct, err := s.LoadAllTurns(ctx, code); err != nil || len(ct) != 2 {
-		t.Errorf("the editor holds %d turns (%v) after the terminal passed the cap, want its own 2", len(ct), err)
+	if err != nil || len(tt) != maxTurnsPerWorkspace+6 || tt[0].Content != "the terminal's first" {
+		t.Errorf("the terminal holds %d turns (%v), want all %d from its first", len(tt), err, maxTurnsPerWorkspace+6)
 	}
 }
 

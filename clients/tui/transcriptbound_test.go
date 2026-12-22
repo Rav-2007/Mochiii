@@ -37,6 +37,35 @@ func isEvictionMarker(tn turn) bool {
 	return tn.role == roleSystem && strings.HasPrefix(tn.text, evictionMarkerPrefix)
 }
 
+// THE DEFAULT KEEPS EVERY TURN (owner rule, 2026-12-22): a session past the old
+// ceilings of 500 turns and 2 MiB asks its next question with nothing trimmed,
+// and the history it sends starts at the first question.
+//
+// Neuter check: make loadTranscriptLimits fall back to suggestedMaxTurns and
+// suggestedMaxTranscriptBytes -- the first question is trimmed and this fails.
+func TestADefaultSessionKeepsEveryTurn(t *testing.T) {
+	t.Setenv(maxTurnsEnv, "")
+	t.Setenv(maxBytesEnv, "")
+	m := soakModel(t, suggestedMaxTurns+100, 8000) // 600 turns, about 2.4 MB
+	if transcriptBytes(m.turns) <= suggestedMaxTranscriptBytes {
+		t.Fatalf("premise: %s is not past the old byte ceiling", humanBytes(transcriptBytes(m.turns)))
+	}
+	before := len(m.turns)
+	m = typeText(m, "what did I ask first?")
+	m, _ = pressEnter(m) // startTurn enforces the bound, as every question does
+
+	if m.evictedTurns != 0 || isEvictionMarker(m.turns[0]) {
+		t.Fatalf("a default session trimmed %d turns", m.evictedTurns)
+	}
+	if len(m.turns) < before || !strings.HasPrefix(m.turns[0].text, "question 0:") {
+		t.Errorf("the transcript holds %d turns starting %q, want all %d from the first question",
+			len(m.turns), m.turns[0].text, before)
+	}
+	if h := m.historyToSend(); len(h) < before || !strings.HasPrefix(h[0].Content, "question 0:") {
+		t.Errorf("the history sent holds %d turns, want all %d from the first question", len(h), before)
+	}
+}
+
 // 3.5a: the count ceiling.
 func TestTheTurnCountCeilingIsEnforced(t *testing.T) {
 	m := soakModel(t, 300, 100)
@@ -199,9 +228,9 @@ func TestABadCeilingFromTheEnvironmentIsIgnored(t *testing.T) {
 		t.Setenv(maxTurnsEnv, bad)
 		t.Setenv(maxBytesEnv, bad)
 		got := loadTranscriptLimits()
-		if got.turns != defaultMaxTurns || got.bytes != defaultMaxTranscriptBytes {
-			t.Errorf("%q produced limits %+v, want the defaults. A ceiling read from a "+
-				"mistyped variable must not be honoured in the unsafe direction.", bad, got)
+		if got.turns != noTranscriptBound || got.bytes != noTranscriptBound {
+			t.Errorf("%q produced limits %+v, want no bound. A ceiling read from a "+
+				"mistyped variable must not erase the chat.", bad, got)
 		}
 	}
 	t.Setenv(maxTurnsEnv, "50")
@@ -251,6 +280,7 @@ func TestTwoThousandTurnSoakStaysWithinItsBounds(t *testing.T) {
 			"no concurrency in it. build.yml runs this same test unraced at full length.", n)
 	}
 	m := soakModel(t, 0, 0)
+	m.limits = transcriptLimits{turns: suggestedMaxTurns, bytes: suggestedMaxTranscriptBytes} // the bound someone sets
 
 	var before runtime.MemStats
 	runtime.GC()
@@ -290,12 +320,12 @@ func TestTwoThousandTurnSoakStaysWithinItsBounds(t *testing.T) {
 	}
 
 	// The declared bounds.
-	if len(m.turns) > defaultMaxTurns+2 {
-		t.Errorf("after %d exchanges the transcript holds %d turns, ceiling %d", n, len(m.turns), defaultMaxTurns)
+	if len(m.turns) > suggestedMaxTurns+2 {
+		t.Errorf("after %d exchanges the transcript holds %d turns, ceiling %d", n, len(m.turns), suggestedMaxTurns)
 	}
-	if got := transcriptBytes(m.turns); got > defaultMaxTranscriptBytes {
+	if got := transcriptBytes(m.turns); got > suggestedMaxTranscriptBytes {
 		t.Errorf("after %d exchanges the transcript holds %s, ceiling %s",
-			n, humanBytes(got), humanBytes(defaultMaxTranscriptBytes))
+			n, humanBytes(got), humanBytes(suggestedMaxTranscriptBytes))
 	}
 	if len(m.transcript.blocks) > len(m.turns) {
 		t.Errorf("the render cache holds %d blocks for %d turns", len(m.transcript.blocks), len(m.turns))

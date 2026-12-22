@@ -88,7 +88,7 @@ func TestInlineAFinishedTurnIsPrintedOnceAndLeavesTheScreen(t *testing.T) {
 	m = typeText(m, "/help")
 	m, out := enterPrints(t, m)
 	out = plain(out)
-	for _, want := range []string{"/account", "to change the ceilings"} {
+	for _, want := range []string{"/account", "keeps every turn"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the printed /help lacks %q:\n%s", want, out)
 		}

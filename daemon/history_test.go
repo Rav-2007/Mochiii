@@ -81,6 +81,7 @@ func TestPrepareHistory_RejectsSystemAndUnknownRoles(t *testing.T) {
 // are dropped -- in whole blocks of historyBlockTurns (see historyCutWithin) -- and
 // the most recent survive in order.
 func TestPrepareHistory_CapsToMaxTurnsDroppingOldestFirst(t *testing.T) {
+	foldAtTheOldCount(t) // how a cut is made and shown, not when: wholesession.go
 	const total = maxHistoryTurns + 5
 	turns := make([]protocol.Turn, total)
 	for i := range turns {
@@ -117,6 +118,7 @@ func TestPrepareHistory_CapsToMaxTurnsDroppingOldestFirst(t *testing.T) {
 }
 
 func TestPrepareHistory_ExactlyMaxTurnsIsNotTruncated(t *testing.T) {
+	foldAtTheOldCount(t) // how a cut is made and shown, not when: wholesession.go
 	turns := make([]protocol.Turn, maxHistoryTurns)
 	for i := range turns {
 		turns[i] = protocol.Turn{Role: "user", Content: fmt.Sprintf("t%d", i)}
@@ -135,6 +137,7 @@ func TestPrepareHistory_ExactlyMaxTurnsIsNotTruncated(t *testing.T) {
 // capping, so an invalid turn doesn't consume a slot that a valid, older
 // turn would otherwise have kept.
 func TestPrepareHistory_InvalidTurnsDoNotCountTowardTheCap(t *testing.T) {
+	foldAtTheOldCount(t) // how a cut is made and shown, not when: wholesession.go
 	turns := []protocol.Turn{
 		{Role: "system", Content: "should be dropped, not counted"},
 	}
@@ -159,6 +162,7 @@ func TestPrepareHistory_InvalidTurnsDoNotCountTowardTheCap(t *testing.T) {
 // provider serve the history from its prompt cache -- and never holds more than
 // maxHistoryTurns or fewer than maxHistoryTurns-historyBlockTurns+1.
 func TestPrepareHistory_TheWindowMovesInBlocks(t *testing.T) {
+	foldAtTheOldCount(t) // how a cut is made and shown, not when: wholesession.go
 	var turns []protocol.Turn
 	firstKept := map[string]int{}
 	for n := 1; n <= 4*maxHistoryTurns; n++ {
