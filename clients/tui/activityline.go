@@ -291,6 +291,9 @@ func renderSystemTurn(t turn, width int) string {
 	if t.role == roleApprovalLost {
 		return renderApprovalLost(t.text, width) // approvallost.go
 	}
+	if t.role == roleAutoEdit {
+		return renderAutoEdit(t, width) // autoedits.go
+	}
 	if strings.HasPrefix(t.text, noteOpening) {
 		return renderNote(t.text, width) // replyink.go
 	}

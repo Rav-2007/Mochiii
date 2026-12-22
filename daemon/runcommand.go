@@ -185,6 +185,9 @@ func (s *Server) runShellLine(ctx context.Context, line, dir string, extraEnv []
 	case err == nil:
 		outcome.exit = 0
 		return mcp.Result{Content: fmt.Sprintf("Exit code 0 (%s).\n%s", took, out)}, outcome, nil
+	case errors.Is(err, exec.ErrWaitDelay): // it exited 0, and left something running (leftrunning.go)
+		outcome.exit = 0
+		return mcp.Result{Content: fmt.Sprintf("Exit code 0 (%s). %s\n%s", took, leftRunningNote, out)}, outcome, nil
 	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
@@ -192,7 +195,7 @@ func (s *Server) runShellLine(ctx context.Context, line, dir string, extraEnv []
 		outcome.exit = exit.ExitCode()
 		return mcp.Result{Content: fmt.Sprintf("Exit code %d (%s).\n%s", exit.ExitCode(), took, out)}, outcome, nil
 	}
-	res, err := toolError("the command could not be run: %v", err)
+	res, err := toolError("the command could not be run: %v%s", err, startFailureHint(err)) // runcommand_windows.go
 	return res, execOutcome{exit: -1}, err
 }
 

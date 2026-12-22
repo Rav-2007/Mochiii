@@ -974,8 +974,8 @@ func (m chatModel) handleDegraded(msg degradedMsg) (tea.Model, tea.Cmd) {
 		return m, nil // a stray message from an already-abandoned stream
 	}
 	m.lastDegraded = sanitizeDegradations(msg.items)
-	// A turn that could not make its working copy says so in the transcript:
-	// its edits were never tested, which matters at the review that follows.
+	// A turn without its working copy no longer says so here (owner, 2026-12-22,
+	// "remove this content"): the notice alarmed and asked nothing; /context has it.
 	//
 	// So does a turn whose specialist shape was not what was typed: "/team:nonsense"
 	// drops the role it does not know and runs on, and the daemon says so in a
@@ -984,7 +984,7 @@ func (m chatModel) handleDegraded(msg degradedMsg) (tea.Model, tea.Cmd) {
 	// found out, if ever, by asking /context afterwards. It is the one notice the
 	// person typed themselves into being, and the VS Code client shows it at once.
 	for _, d := range m.lastDegraded {
-		if d.Component == protocol.DegradedWorkingCopy || d.Component == protocol.DegradedPipelineShape || d.Component == protocol.DegradedImages || d.Component == protocol.DegradedProviderFallback || d.Component == protocol.DegradedPictureReadAsText {
+		if d.Component == protocol.DegradedPipelineShape || d.Component == protocol.DegradedImages || d.Component == protocol.DegradedProviderFallback || d.Component == protocol.DegradedPictureReadAsText {
 			m.appendTurn(turn{role: roleSystem, text: d.Detail})
 			m.refreshViewport()
 		}
@@ -1510,7 +1510,7 @@ func (m chatModel) startTurn() (tea.Model, tea.Cmd) {
 	if m.state == stateSending || m.state == stateStreaming {
 		return m, nil
 	}
-	raw := strings.TrimSpace(m.input.Value())
+	raw := strings.TrimSpace(promptText(m.input.Value())) // a typed line break is a new line (linebreak.go)
 	if raw == "" && m.pendingMCPAdd == nil {
 		return m, nil
 	}
@@ -2812,8 +2812,8 @@ func renderTurnBlock(t turn, width int) string {
 		return renderReply(t, width) // agentpanel.go
 	case roleSteps:
 		return renderSteps(t.panel, width)
-	case roleSystem, roleActivity, roleApprovalLost:
-		return renderSystemTurn(t, width) // a tool call's line is drawn from its parts
+	case roleSystem, roleActivity, roleApprovalLost, roleAutoEdit:
+		return renderSystemTurn(t, width) // a tool call's line is drawn from its parts; an auto-applied edit's lines
 	case roleSevered:
 		return renderSevered(t.text, width, severedNotSent)
 	case roleUnanswered, roleProviderRefused, roleDaemonRefused:

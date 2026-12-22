@@ -95,7 +95,7 @@ func (s *Server) runAgentTurn(
 	// The model is told what these tools reach on the user's machine, once and
 	// before any phase runs, so every phase still opens with the same bytes
 	// (machinereach.go: asked what it could do, it said "only the project").
-	messages = s.withMachineReach(ctx, registry, promptReq.Mode, messages)
+	messages = s.withMachineReach(ctx, registry, promptReq.Mode, proposals.promisesCopy(), messages)
 	// And what Mochiii itself is set up with: its servers, as this turn found
 	// them (agentsetup.go: asked which servers it had, it said "none").
 	messages = s.withAgentSetup(ctx, registry, promptReq.Mode, model, messages)
@@ -247,11 +247,11 @@ func (s *Server) runAgentTurn(
 	if err != nil && tw.clientGone() && errors.Is(err, context.Canceled) {
 		// THE INTERRUPT PATH, and it ends here deliberately quietly. There is
 		// nobody to send a Done to (the write that proved it is why this branch
-		// ran at all), and the turn is not persisted: a turn the user stopped is
-		// not a turn they asked to remember, and writing a half-finished answer
-		// into conversation memory would feed it back to the model on their next
-		// prompt as though it had completed. The client keeps what it already
-		// received and marks it as stopped itself.
+		// ran at all). The turn IS kept, marked as stopped by the user, as the
+		// plain path keeps one: the terminal replaces its copy of the chat with
+		// the stored one after a stop, so a turn not kept here is a task the
+		// next question knows nothing of (stoppedturn.go).
+		s.persistStopped(ctx, promptReq.Prompt, full.String(), result.ToolNames)
 		s.logger.Printf("agent: the client went away mid-turn; stopped after %s", time.Since(turnStart).Round(time.Millisecond))
 		// Its bill is kept for the next Done: every step it finished was charged.
 		s.stopped.hold(usageTallyFrom(ctx).report(model, s.contextWindowFor(model)))

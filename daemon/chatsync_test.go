@@ -196,13 +196,12 @@ func TestChatSync_AClientThatIsBehindIsAnsweredFromTheStoredChat(t *testing.T) {
 	}
 }
 
-// A client that is behind, on a LARGE-WINDOW model, is answered from as much of
-// the stored chat as that window keeps -- not the handshake's twelve messages.
-// The control half: an unknown window still keeps the fixed cap.
+// A client that is behind is answered from the WHOLE stored chat, on a large
+// window and on an unknown one alike -- not the handshake's twelve messages. The
+// owner's rule: the agent reads the whole session; only a full window folds it.
 //
-// Neuter check: make storedHistoryFor read with historyTurnsBudget(0) and
-// historyBytesBudget(0) -- the large-window turn loses the first question and
-// the first check fails.
+// Neuter check: set historyCountCap back to maxHistoryTurns -- the unknown
+// window loses the first question and its check fails.
 func TestChatSync_ABehindClientOnALargeWindowGetsTheWholeStoredChat(t *testing.T) {
 	const exchanges = 20 // 40 messages: well past the fixed twelve
 	for _, tc := range []struct {
@@ -211,7 +210,7 @@ func TestChatSync_ABehindClientOnALargeWindowGetsTheWholeStoredChat(t *testing.T
 		wantFirst bool
 	}{
 		{"a 1M-token window", 1_000_000, true},
-		{"an unknown window", 0, false},
+		{"an unknown window", 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newSyncDaemon(t)

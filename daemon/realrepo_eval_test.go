@@ -282,7 +282,7 @@ func TestRealRepoTasks(t *testing.T) {
 			// As the product's turn does (agentturn.go): what its tools reach on
 			// this machine, what Mochiii is set up with, and a compact agent's
 			// short instructions where they apply.
-			messages = srv.withMachineReach(context.Background(), registry, mode, messages)
+			messages = srv.withMachineReach(context.Background(), registry, mode, sink.promisesCopy(), messages)
 			messages = srv.withAgentSetup(context.Background(), registry, mode, model, messages)
 			messages = compactTurnMessages(context.Background(), messages)
 			ctx, tally := withUsageTally(context.Background())

@@ -35,13 +35,20 @@ const (
 )
 
 func (s *Server) findFilesTool(proposals *proposalSink) mcp.Builtin {
+	description := "Find files in the project by name. A plain word matches any file whose name contains it, " +
+		"ignoring case (\"auth\" finds AuthService.ts and auth_test.go). A glob matches the path: * within one " +
+		"folder, ** across folders, ? one character (\"**/*.test.ts\", \"cmd/*/main.go\"). Lists project-relative " +
+		"paths"
+	// Only a turn with a working copy is told it has one (stage.go promisesCopy).
+	if proposals.promisesCopy() {
+		description += "; it searches your working copy, so it sees files you created."
+	} else {
+		description += "."
+	}
 	return mcp.Builtin{
 		Tool: mcp.Tool{
-			Name: "find_files",
-			Description: "Find files in the project by name. A plain word matches any file whose name contains it, " +
-				"ignoring case (\"auth\" finds AuthService.ts and auth_test.go). A glob matches the path: * within one " +
-				"folder, ** across folders, ? one character (\"**/*.test.ts\", \"cmd/*/main.go\"). Lists project-relative " +
-				"paths; it searches your working copy, so it sees files you created.",
+			Name:        "find_files",
+			Description: description,
 			Schema: schema(`{
 				"type":"object",
 				"properties":{

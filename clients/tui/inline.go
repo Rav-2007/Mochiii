@@ -163,6 +163,7 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	rowsBefore := m.promptRows()
+	m.noteHeard(msg) // the daemon said something: not silent (waitsilence.go)
 	var next tea.Model
 	if am, isQuestion := msg.(toolApprovalMsg); isQuestion && m.autoCovers(am.req) {
 		next, cmd = m.autoAnswer(am) // answered before it is drawn (autoapprove.go)
@@ -172,6 +173,9 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cm, ok := next.(chatModel)
 	if !ok {
 		return next, cmd
+	}
+	if want := cm.mouseCaptured && cm.copyView == copyViewOff; want != (m.mouseCaptured && m.copyView == copyViewOff) {
+		consoleMouseMode(want) // the Windows console reports the mouse only while it is captured (winconsole_windows.go)
 	}
 	queued := false // the prompt open during a turn; a queued question sent (queue.go)
 	if cm.queueHasWork(m.promptLive()) {

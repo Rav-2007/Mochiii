@@ -224,14 +224,19 @@ func runChat(workspace string, launch launchOptions) {
 	if launch.fullscreen {
 		opts = append(opts, tea.WithAltScreen())
 	}
-	p := tea.NewProgram(model, opts...)
+	// On Windows the console's keys are read by this program, so ctrl+space
+	// and shift+enter arrive (winconsole_windows.go); elsewhere, by Bubble Tea.
+	inputOpts, startInput, releaseInput := takeConsoleInput()
+	p := tea.NewProgram(model, append(opts, inputOpts...)...)
+	startInput(p)
 	// SIGHUP and SIGQUIT reach Bubble Tea's own shutdown through here; without
 	// it SIGHUP killed the process with the alternate screen still up. finish
 	// also re-raises a caught SIGQUIT, which is why it runs before the error
 	// check below -- see exitsignals_unix.go.
 	finish := installExitSignals(p.Quit)
 	_, err = p.Run()
-	giveBack() // before finish, which does not return after a SIGQUIT
+	releaseInput() // the console's own modes back, before anything else is printed
+	giveBack()     // before finish, which does not return after a SIGQUIT
 	finish()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)

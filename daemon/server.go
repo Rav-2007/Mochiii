@@ -1465,8 +1465,8 @@ func (s *Server) searchClientError(err error, queryLen int) string {
 }
 
 // loadPersistedHistory returns this daemon's cross-session conversation
-// memory for its own workspace (most recent maxHistoryTurns, oldest
-// first), or nil if memory is unavailable or empty. Included in every
+// memory for its own workspace (the whole chat, oldest first -- see
+// wholesession.go), or nil if memory is unavailable or empty. Included in every
 // HandshakeResponse — see the doc comment on
 // protocol.HandshakeResponse.PersistedHistory for who's actually meant to
 // consume it (only a client's own startup/preflight connection).
@@ -1490,7 +1490,7 @@ func (s *Server) loadPersistedHistoryAt(ctx context.Context) ([]protocol.Turn, s
 	}
 	sc := s.scope(ctx)
 	gen := s.chatOf(sc).gen.Load()
-	turns, last, err := s.memory.loadRecentTurnsAt(ctx, sc, maxHistoryTurns, s.noScrub())
+	turns, last, err := s.memory.loadRecentTurnsAt(ctx, sc, wholeChat, s.noScrub()) // all of it (wholesession.go)
 	if err != nil {
 		s.logger.Printf("loading persisted history: %v", err)
 		return nil, ""

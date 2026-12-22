@@ -276,6 +276,7 @@ func TestPersistedEmptyTurn_NeverReachesTheWire(t *testing.T) {
 // --- Fix 14c: history truncation is visible ----------------------------------
 
 func TestHistoryTruncation_IsVisibleOnTheWire(t *testing.T) {
+	foldAtTheOldCount(t) // how a cut is made and shown, not when: wholesession.go
 	upstream, _ := scriptedUpstream(t, []string{deltaLine("ok", "")})
 	srv := robustnessServer(t, upstream.URL, "/workspace/trunc", nil)
 

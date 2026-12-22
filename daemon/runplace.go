@@ -273,6 +273,9 @@ func (s *Server) runCommandPlacement(raw json.RawMessage, proposals *proposalSin
 	case lineMixed:
 		return true, mixedLineRefusal
 	}
+	if startsInBackground(args.Command) {
+		return true, "" // what it leaves running outlives the turn, and so the copy (bgcommand.go)
+	}
 	st, _ := proposals.workingCopy()
 	return st == nil, ""
 }
@@ -300,7 +303,8 @@ func (s *Server) builtinRunCommandIn(ctx context.Context, raw json.RawMessage, p
 			return toolError("not run: the turn ended while another worker's command ran in the project")
 		}
 		defer release()
-		return s.runInProject(ctx, raw, proposals)
+		res, err := s.runInProject(ctx, raw, proposals)
+		return withBackgroundNote(res, raw, proposals), err // bgcommand.go
 	}
 	var args runCommandArgs
 	if json.Unmarshal(raw, &args) == nil && isVerifyingLine(args.Command) {
@@ -322,13 +326,16 @@ func (s *Server) runInProject(ctx context.Context, raw json.RawMessage, proposal
 	root, _ := s.realWorkspaceRoot()
 	before, complete := projectStates(root)
 	snap, noCopy := s.snapshotFor(ctx, root, before, complete, args.Command) // for /undo (outsideundo.go)
+	text := takeTextSnapshot(root, before)                                   // its lines, for the user's screen (filechanges.go)
 	res, err := s.builtinRunCommand(ctx, raw)
 	if err != nil || res.IsError {
 		snap.discard()
 		return res, err
 	}
 	if complete {
-		res.Content += proposals.afterOutside(snap, noCopy, statesChanged(before, projectStatesOnly(root)), args.Command)
+		changed := statesChanged(before, projectStatesOnly(root))
+		res.Changes = commandChanges(root, changed, before, text)
+		res.Content += proposals.afterOutside(snap, noCopy, changed, args.Command)
 	}
 	if files := proposals.editedFiles(); len(files) > 0 {
 		res.Content += "\n[Mochiii: this ran in the user's real project, which does not have " + editsSaid(proposals) +
@@ -356,6 +363,7 @@ func (s *Server) runInCopy(ctx context.Context, raw json.RawMessage, st *stagedW
 	line := st.toCopy(args.Command, s.workspace)
 	before := st.fileStates()
 	realBefore, complete := projectStates(st.real)
+	realText := takeTextSnapshot(st.real, realBefore) // what it changes in the real project anyway is shown (filechanges.go)
 	s.logger.Printf("agent: run_command in the working copy (%s): %s", st.toReal(dir), truncateForClient(args.Command, 200))
 	// As sandbox_exec runs in the copy: no bytecode cache (see mcp_exec.go), and Python imports the copy's code.
 	res, outcome, err := s.runShellLine(ctx, line, dir, append(stagedPythonPath(st.root), "PYTHONDONTWRITEBYTECODE=1"), args.TimeoutSeconds)
@@ -382,7 +390,9 @@ func (s *Server) runInCopy(ctx context.Context, raw json.RawMessage, st *stagedW
 			strings.Join(firstN(created, 5), ", ") + "). If your change needs a new file, create it with propose_edit.]"
 	}
 	if complete {
-		res.Content += proposals.afterOutside(nil, "", statesChanged(realBefore, projectStatesOnly(st.real)), args.Command)
+		changed := statesChanged(realBefore, projectStatesOnly(st.real))
+		res.Changes = commandChanges(st.real, changed, realBefore, realText)
+		res.Content += proposals.afterOutside(nil, "", changed, args.Command)
 	}
 	return res, nil
 }
