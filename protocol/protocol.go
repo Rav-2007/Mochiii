@@ -1065,6 +1065,10 @@ type ToolActivity struct {
 	Target string `json:"target,omitempty"`
 	// Creates says the call makes a new file at Target (an edit with no search).
 	Creates bool `json:"creates,omitempty"`
+	// Agent names the swarm worker that made the call (docs/SWARM_DESIGN.md);
+	// "" for every other turn. Its CallID is then the worker's own, prefixed
+	// with this name, so two workers' calls never share a row. Additive.
+	Agent string `json:"agent,omitempty"`
 }
 
 // ToolApprovalResponse is the client's answer to a ToolApprovalRequest, sent

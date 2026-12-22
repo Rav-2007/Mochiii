@@ -51,6 +51,9 @@ type approvalDecision struct {
 	Auto   bool // a plain yes the client's auto-approve mode gave (answeredByAutoApprove)
 	// Headless marks an answer an unattended run's flags gave (headless.go).
 	Headless bool
+	// SwarmGrant marks a yes the daemon gave itself, for a swarm the person
+	// started, to a call auto-approve's rule would answer (swarmbus.go).
+	SwarmGrant bool
 }
 
 func (d approvalDecision) approved() bool {
@@ -91,7 +94,10 @@ func denied(cause string, waited time.Duration) approvalDecision {
 // served by one goroutine (serveConn), and the loop asks one question at a time
 // by design.
 type connApprover struct {
-	enc    *json.Encoder
+	// enc writes the question. Usually the connection's *json.Encoder; in a
+	// swarm, the swarm's locked writer (swarmbus.go), so a question and the
+	// workers' activity are never written at the same moment.
+	enc    messageEncoder
 	dec    *json.Decoder
 	lc     *limitedConn
 	logger *log.Logger
@@ -112,6 +118,11 @@ type connApprover struct {
 	// remaining call in the turn would try to ask again on a decoder that can
 	// no longer produce anything.
 	closed bool
+}
+
+// messageEncoder is what writes one message to the connection.
+type messageEncoder interface {
+	Encode(v any) error
 }
 
 // Ask sends one approval request and waits for its answer.
