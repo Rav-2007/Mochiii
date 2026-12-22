@@ -529,7 +529,15 @@ func (s *Server) builtinSandboxExecStaged(ctx context.Context, raw json.RawMessa
 		root = st.root
 		before = st.fileStates()
 	}
-	res, out, err := s.runSandboxExec(ctx, raw, root, execTimeoutFor(proposals))
+	// A SWARM'S BUILDS SHARE THE MACHINE (swarmlanes.go); outside one, no wait.
+	release, err := swarmLanesFrom(ctx).machineCall(ctx, command)
+	if err != nil {
+		return toolError("not run: the turn ended while it waited for other workers' builds")
+	}
+	res, out, err := func() (mcp.Result, execOutcome, error) {
+		defer release() // given back even if the command's run panics
+		return s.runSandboxExec(ctx, raw, root, execTimeoutFor(proposals))
+	}()
 	if st != nil {
 		// What the command changed in the copy is offered for review at the
 		// end of the turn like the agent's own edits -- so it is recorded as
@@ -617,6 +625,7 @@ func (s *Server) runSandboxExec(ctx context.Context, raw json.RawMessage, root s
 	// WorkingCopy. A working copy is short-lived, so the cache saved nothing, and
 	// its __pycache__ folders were noise in the turn's "created by a command".
 	env := append([]string{"PYTHONDONTWRITEBYTECODE=1"}, stagedPythonPath(root)...) // runplace.go: the copy's code
+	env = append(env, swarmWorkerEnvFrom(ctx).portVar()...)                         // a swarm worker's own PORT
 	return s.runConfined(ctx, confinedRun{bin: bin, args: parts[1:], runDir: runDir, timeout: timeout, cfg: cfg, env: env})
 }
 
