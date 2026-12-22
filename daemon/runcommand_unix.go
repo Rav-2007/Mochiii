@@ -8,6 +8,9 @@ import (
 	"syscall"
 )
 
+// startFailureHint has nothing to add here (runcommand_windows.go).
+func startFailureHint(error) string { return "" }
+
 // shellCommand runs line through the user's shell in a process group of its
 // own, so ending it ends everything it started.
 func shellCommand(ctx context.Context, line string) *exec.Cmd {
