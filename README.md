@@ -37,13 +37,13 @@ undone.
 One command installs Mochiii's terminal app. On **macOS or Linux**:
 
 ```bash
-curl -fsSL https://github.com/Rav-2007/codeterminal-core/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/Rav-2007/Mochiii/releases/latest/download/install.sh | sh
 ```
 
 On **Windows**, in PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://github.com/Rav-2007/codeterminal-core/releases/latest/download/install.ps1 | iex"
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/Rav-2007/Mochiii/releases/latest/download/install.ps1 | iex"
 ```
 
 Or, with [Node.js](https://nodejs.org) 18 or later, the same command on every
@@ -66,7 +66,7 @@ The first run asks which AI provider to use, for its API key and for a model,
 and offers to index the folder so Mochiii can search your code.
 
 The installer downloads the build for your computer from the
-[latest release](https://github.com/Rav-2007/codeterminal-core/releases/latest),
+[latest release](https://github.com/Rav-2007/Mochiii/releases/latest),
 checks it against the release's checksums, puts `mochiii` on your `PATH` and
 downloads the local code-search model, once per computer. It needs no
 administrator rights. The
@@ -91,13 +91,13 @@ To update, run the install command again (with npm:
 `npm install -g mochiii@latest`). To remove Mochiii on macOS or Linux:
 
 ```bash
-curl -fsSL https://github.com/Rav-2007/codeterminal-core/releases/latest/download/install.sh | sh -s -- --uninstall
+curl -fsSL https://github.com/Rav-2007/Mochiii/releases/latest/download/install.sh | sh -s -- --uninstall
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-$env:MOCHIII_UNINSTALL="1"; irm https://github.com/Rav-2007/codeterminal-core/releases/latest/download/install.ps1 | iex
+$env:MOCHIII_UNINSTALL="1"; irm https://github.com/Rav-2007/Mochiii/releases/latest/download/install.ps1 | iex
 ```
 
 Your keys, models and saved chats stay in `~/.mochiii` unless you also pass
