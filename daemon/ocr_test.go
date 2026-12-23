@@ -283,11 +283,12 @@ func TestTheOCRModelsArePinned(t *testing.T) {
 }
 
 // A turn with the question's own picture and a tool's (toolimages.go): on the
-// refusal, the question's picture goes as its text and the tool's is left out,
-// not read. The OCR stand-in is asked for the question's picture only.
+// refusal, both go as their text (2026-12-22, owner: a model without its own
+// sight uses the built-in OCR; until then a tool's picture was left out).
 //
-// Neuter checks: read the tool's picture too; send the tool's picture again.
-func TestABlindModelGetsTheQuestionsTextAndNotTheToolsPicture(t *testing.T) {
+// Neuter checks: leave the tool's picture out (placeToolImages(asked, true) in
+// blindPictures); send the tool's picture again.
+func TestABlindModelGetsTheTextOfEveryPicture(t *testing.T) {
 	bodies := blindProvider(t)
 	var read []string
 	saved := pictureText
@@ -319,7 +320,7 @@ func TestABlindModelGetsTheQuestionsTextAndNotTheToolsPicture(t *testing.T) {
 	if !strings.Contains(last, "TypeError: x is undefined") || !strings.Contains(last, "screenshot taken") {
 		t.Errorf("the second request lacks the question picture's text or the tool's result:\n%s", last)
 	}
-	if len(read) != 1 || read[0] != "picture bytes err.png" {
-		t.Errorf("OCR read %q, want only the question's picture", read)
+	if strings.Join(read, "|") != "picture bytes err.png|tool screenshot" {
+		t.Errorf("OCR read %q, want the question's picture and the tool's", read)
 	}
 }
