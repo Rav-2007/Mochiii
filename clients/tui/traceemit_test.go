@@ -492,8 +492,11 @@ func TestTheRequestIsTheSameBytesWithTheSwitchOffAndOneKeyLongerWithItOn(t *test
 	if re.ReplaceAllString(on, "") != off {
 		t.Errorf("with the id removed the traced request is not the untraced one:\n on : %s\n off: %s", on, off)
 	}
-	// And what "off" is: the pre-field encoding of the same PromptRequest.
-	want, _ := json.Marshal(protocol.PromptRequest{ProtocolVersion: protocol.ProtocolVersion, Prompt: "say hi", Workspace: "/workspace", Session: clientSession, Conversation: conversationID()})
+	// And what "off" is: the pre-field encoding of the same PromptRequest. It
+	// names this process, as every question does, so the daemon can stop the
+	// servers it started when the terminal app quits (daemon/bgprocess.go).
+	want, _ := json.Marshal(protocol.PromptRequest{ProtocolVersion: protocol.ProtocolVersion, Prompt: "say hi", Workspace: "/workspace", Session: clientSession, Conversation: conversationID(),
+		PromptExtras: protocol.PromptExtras{ClientPID: os.Getpid()}})
 	if off != string(want) {
 		t.Errorf("the untraced request is not what protocol.PromptRequest marshals to:\n got : %s\n want: %s", off, want)
 	}
