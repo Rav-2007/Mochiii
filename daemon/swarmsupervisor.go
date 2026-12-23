@@ -60,13 +60,12 @@ const (
 	stateFailed    swarmChildState = "failed"
 	stateCancelled swarmChildState = "cancelled"
 	stateStuck     swarmChildState = "stuck"
-	stateReclaimed swarmChildState = "reclaimed"
 )
 
 // terminal reports whether a child in s has ended.
 func (s swarmChildState) terminal() bool {
 	switch s {
-	case stateDone, stateFailed, stateCancelled, stateStuck, stateReclaimed:
+	case stateDone, stateFailed, stateCancelled, stateStuck:
 		return true
 	}
 	return false
@@ -108,12 +107,17 @@ type swarmChild struct {
 	started time.Time
 	ended   time.Time
 
-	cancel  context.CancelCauseFunc
-	lease   time.Time // last progress
-	waits   int       // waits open: while > 0 the lease is frozen
-	reclaim []func()
-	once    sync.Once
-	exited  chan struct{}
+	cancel context.CancelCauseFunc
+	// reclaimed is set when its reclaim BEGINS, beside its state rather than
+	// in place of it: a child keeps how it ended (done, failed, stuck,
+	// cancelled) for the board, and a resource registered from then on is
+	// released at once instead of joining a list that has already run.
+	reclaimed bool
+	lease     time.Time // last progress
+	waits     int       // waits open: while > 0 the lease is frozen
+	reclaim   []func()
+	once      sync.Once
+	exited    chan struct{}
 }
 
 // swarmSupervisor owns a swarm's children.
@@ -249,6 +253,7 @@ func (s *swarmSupervisor) reclaimChild(c *swarmChild) {
 		s.mu.Lock()
 		fns := c.reclaim
 		c.reclaim = nil
+		c.reclaimed = true
 		s.mu.Unlock()
 		for i := len(fns) - 1; i >= 0; i-- {
 			func() {
@@ -258,9 +263,6 @@ func (s *swarmSupervisor) reclaimChild(c *swarmChild) {
 		}
 		s.mu.Lock()
 		c.ended = s.now()
-		if c.state.terminal() {
-			c.state = stateReclaimed
-		}
 		s.mu.Unlock()
 	})
 }
@@ -270,7 +272,7 @@ func (s *swarmSupervisor) reclaimChild(c *swarmChild) {
 func (s *swarmSupervisor) onReclaim(id string, fn func()) {
 	s.mu.Lock()
 	c, ok := s.children[id]
-	if ok && c.state != stateReclaimed {
+	if ok && !c.reclaimed {
 		c.reclaim = append(c.reclaim, fn)
 		s.mu.Unlock()
 		return

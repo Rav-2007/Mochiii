@@ -77,11 +77,12 @@ func TestEveryChildIsReclaimedExactlyOnce(t *testing.T) {
 		s.wait(id)
 		s.reclaimChild(s.children[id]) // a second reclaim, as a shutdown would
 	}
-	want := map[string]swarmChildState{"done": stateReclaimed, "failed": stateReclaimed, "crashed": stateReclaimed, "stopped": stateReclaimed}
+	// Each keeps how it ended; being reclaimed is told apart from that.
+	want := map[string]swarmChildState{"done": stateDone, "failed": stateFailed, "crashed": stateFailed, "stopped": stateCancelled}
 	for id, st := range want {
 		got, _ := s.state(id)
-		if got != st {
-			t.Errorf("%s ended %s", id, got)
+		if got != st || !s.children[id].reclaimed || s.children[id].ended.IsZero() {
+			t.Errorf("%s ended %s (reclaimed %v, ended %v)", id, got, s.children[id].reclaimed, s.children[id].ended)
 		}
 	}
 	for name, n := range released {
@@ -112,7 +113,7 @@ func TestACrashedChildDoesNotStopTheOthers(t *testing.T) {
 	_ = s.spawn("w1", childWriter, func(context.Context) error { <-release; return nil })
 	_ = s.spawn("w2", childWriter, func(context.Context) error { panic(errors.New("index out of range")) })
 	s.wait("w2")
-	if st, err := s.state("w2"); st != stateReclaimed || err == nil || !strings.Contains(err.Error(), "crashed") {
+	if st, err := s.state("w2"); st != stateFailed || err == nil || !strings.Contains(err.Error(), "crashed") {
 		t.Errorf("w2: %s %v", st, err)
 	}
 	if st, _ := s.state("w1"); st != stateRunning {
@@ -149,7 +150,7 @@ func TestALeaseRunsOutOnlyWithoutProgressOrAWait(t *testing.T) {
 		}
 	}
 	s.wait("silent")
-	if st, err := s.state("silent"); st != stateReclaimed || !errors.Is(err, errSwarmStuck) {
+	if st, err := s.state("silent"); st != stateStuck || !errors.Is(err, errSwarmStuck) {
 		t.Errorf("silent: %s %v", st, err)
 	}
 	done()
