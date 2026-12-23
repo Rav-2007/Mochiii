@@ -104,6 +104,8 @@ func activityTarget(server, tool, arguments string) string {
 		t = str("command")
 	case "web_fetch":
 		t = str("url")
+	case bgToolName:
+		t = str("id")
 	case builtinReadSkillName:
 		t = strings.TrimSpace(str("name") + " " + str("file"))
 	case builtinRunSkillScriptName:

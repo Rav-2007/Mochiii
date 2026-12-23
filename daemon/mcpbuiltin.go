@@ -85,6 +85,7 @@ type proposalSink struct {
 	stageFrom string
 	stage     *stagedWorkspace
 	stageErr  error
+	scopedBy  error // the project is too large to copy whole, so only the projects worked on are (stagescope.go)
 
 	// The last command run in the working copy, for WorkingCopyInfo.
 	checked, checkOutput string
@@ -110,6 +111,13 @@ type proposalSink struct {
 	// outsideReview, files a command changed in the REAL project (runplace.go).
 	textNotes, outsideReview []string
 	outsideUndo              outsideUndo // what /undo can put back of them (outsideundo.go)
+	// appliedNow are edits auto-approve answered and that were written at once,
+	// in autoBackup's session (autoapply.go).
+	appliedNow []string
+	autoBackup string
+	// clientPID is the asking app's process: what this turn starts to keep
+	// running stops when it is gone (bgprocess.go).
+	clientPID int
 	// task is the long task this request is running (longtask.go), or nil.
 	task     *taskRun
 	restored bool // the model restored a checkpoint since the last check (keepCheck)
@@ -155,7 +163,7 @@ func (p *proposalSink) workingCopy() (*stagedWorkspace, error) {
 	if p.stage != nil || p.stageErr != nil {
 		return p.stage, p.stageErr
 	}
-	p.stage, p.stageErr = newStagedWorkspace(p.stageFrom)
+	p.stage, p.stageErr = newWorkingCopy(p.stageFrom, p.scopedBy != nil)
 	return p.stage, p.stageErr
 }
 
@@ -489,8 +497,8 @@ func (s *Server) builtinTools(proposals *proposalSink, mode string) []mcp.Builti
 			// InPlace). The copy is made here if it has not been: that is the
 			// only way to know one can be.
 			InPlace: func() bool {
-				st, _ := proposals.workingCopy()
-				return st == nil
+				// A partial copy that has reached no project runs it in the real folder (stagescope.go).
+				return proposals.execCopy() == nil
 			},
 			WorkDir: proposals.copyRoot,
 		},
@@ -1097,7 +1105,7 @@ func applyInWorkingCopy(proposals *proposalSink, block editapply.EditBlock) (mcp
 		return mcp.Result{}, false
 	}
 	rel, inside := st.relFor(block.FilePath)
-	if !inside {
+	if !inside || !st.cover(rel, false) { // a partial copy takes in the file's project (stagescope.go)
 		return mcp.Result{}, false
 	}
 	shown := block.FilePath
@@ -1146,7 +1154,7 @@ func (s *Server) realWorkspaceRoot() (string, error) {
 	return editapply.ResolveRealWorkspaceRoot(s.workspace)
 }
 
-func (s *Server) builtinProposeEdit(_ context.Context, raw json.RawMessage, proposals *proposalSink) (mcp.Result, error) {
+func (s *Server) builtinProposeEdit(ctx context.Context, raw json.RawMessage, proposals *proposalSink) (mcp.Result, error) {
 	var args struct {
 		Path    string `json:"path"`
 		Search  string `json:"search"`
@@ -1186,6 +1194,9 @@ func (s *Server) builtinProposeEdit(_ context.Context, raw json.RawMessage, prop
 		// path -- it is the same message the edit pipeline shows. Handing it
 		// back to the model lets it fix its own SEARCH text.
 		return editFailure(args.Path, err.Error(), err)
+	}
+	if proposals.appliesAtOnce(ctx, prepared) {
+		return s.applyAtOnce(ctx, realRoot, args.Path, prepared, proposals) // autoapply.go
 	}
 
 	proposals.add(block)

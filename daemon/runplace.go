@@ -66,6 +66,10 @@ type runCommandArgs struct {
 	Command        string `json:"command"`
 	Cwd            string `json:"cwd"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
+	// keep_running and what goes with it (bgprocess.go).
+	KeepRunning bool `json:"keep_running"`
+	Port        int  `json:"port"`
+	WaitSeconds int  `json:"wait_seconds"`
 }
 
 // lineKind is what a shell line does, as far as where it may run.
@@ -259,12 +263,12 @@ func firstN(items []string, n int) []string {
 func (s *Server) runCommandPlacement(raw json.RawMessage, proposals *proposalSink) (inPlace bool, refusal string) {
 	var args runCommandArgs
 	_ = json.Unmarshal(raw, &args) // the handler reports a bad one
-	if proposals == nil || proposals.stageFrom == "" {
-		return true, "" // a turn with no working copy runs every command where it always ran
+	if proposals == nil || proposals.stageFrom == "" || args.KeepRunning {
+		return true, "" // no working copy; or it outlives the turn, so the copy (bgprocess.go)
 	}
 	switch classifyLine(args.Command) {
 	case lineGitWrite:
-		if proposals.stage != nil {
+		if proposals.stage.holdsCommand(args.Cwd, args.Command) { // stagescope.go: where the copy stands in
 			return true, gitWriteRefusal(proposals)
 		}
 		return true, ""
@@ -276,8 +280,7 @@ func (s *Server) runCommandPlacement(raw json.RawMessage, proposals *proposalSin
 	if startsInBackground(args.Command) {
 		return true, "" // what it leaves running outlives the turn, and so the copy (bgcommand.go)
 	}
-	st, _ := proposals.workingCopy()
-	return st == nil, ""
+	return !proposals.commandInCopy(args), "" // stagescope.go: a partial copy takes in the command's project
 }
 
 // builtinRunCommandIn is run_command's handler: in the turn's working copy when the
@@ -288,6 +291,9 @@ func (s *Server) builtinRunCommandIn(ctx context.Context, raw json.RawMessage, p
 	inPlace, refusal := s.runCommandPlacement(raw, proposals)
 	if refusal != "" {
 		return toolError("%s", refusal)
+	}
+	if args, ok := keepsRunning(raw); ok {
+		return s.startBackground(ctx, args, proposals) // bgprocess.go
 	}
 	var st *stagedWorkspace
 	if proposals != nil {
@@ -345,7 +351,7 @@ func (s *Server) runInCopy(ctx context.Context, raw json.RawMessage, st *stagedW
 	}
 	line := st.toCopy(args.Command, s.workspace)
 	before := st.fileStates()
-	realBefore, complete := projectStates(st.real)
+	realBefore, complete := st.realStates()           // stagescope.go: of what the copy stands in for
 	realText := takeTextSnapshot(st.real, realBefore) // what it changes in the real project anyway is shown (filechanges.go)
 	s.logger.Printf("agent: run_command in the working copy (%s): %s", st.toReal(dir), truncateForClient(args.Command, 200))
 	// As sandbox_exec runs in the copy: no bytecode cache (see mcp_exec.go), and Python imports the copy's code.
@@ -373,7 +379,7 @@ func (s *Server) runInCopy(ctx context.Context, raw json.RawMessage, st *stagedW
 			strings.Join(firstN(created, 5), ", ") + "). If your change needs a new file, create it with propose_edit.]"
 	}
 	if complete {
-		changed := statesChanged(realBefore, projectStatesOnly(st.real))
+		changed := statesChanged(realBefore, st.realStatesOnly())
 		res.Changes = commandChanges(st.real, changed, realBefore, realText)
 		res.Content += proposals.afterOutside(nil, "", changed, args.Command)
 	}
@@ -462,6 +468,9 @@ func (st *stagedWorkspace) commandDir(cwd string) (string, error) {
 // only where it is the whole of a path or its start -- never inside a longer
 // name, so /home/u/proj does not touch /home/u/proj2.
 func (st *stagedWorkspace) toCopy(line string, aliases ...string) string {
+	if st.scope != nil {
+		return st.toCopyParts(line, aliases...) // stagescope.go
+	}
 	roots := []string{st.real}
 	for _, a := range aliases {
 		if a = filepath.Clean(a); a != "." && a != st.real {
@@ -547,14 +556,14 @@ func projectStates(root string) (states map[string]stagedState, complete bool) {
 	if root == "" {
 		return states, false
 	}
-	ignore := newGitignoreMatcher(root)
+	ignore, apps := newGitignoreMatcher(root), newAppDataSkipper(root) // apps: homeskip.go
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || path == root {
 			return nil //nolint:nilerr // an unreadable entry is left out
 		}
 		rel, _ := filepath.Rel(root, path)
 		if d.IsDir() {
-			if editapply.IsProtectedDirName(d.Name()) || stageLinkedDirs[d.Name()] || ignore.matchDir(rel) {
+			if editapply.IsProtectedDirName(d.Name()) || stageLinkedDirs[d.Name()] || ignore.matchDir(rel) || apps.skips(rel) {
 				return fs.SkipDir
 			}
 			return nil

@@ -132,7 +132,7 @@ func (p *proposalSink) mirrorMove(from, to string) {
 // mirrorRestore copies a restored file (or folder) into the copy, recorded as
 // what the project holds -- not as an edit of the agent's.
 func (p *proposalSink) mirrorRestore(rel string) {
-	if p == nil || p.stage == nil {
+	if p == nil || p.stage == nil || !p.stage.covers(stageKey(rel)) { // a partial copy: only what it holds (stagescope.go)
 		return
 	}
 	st := p.stage

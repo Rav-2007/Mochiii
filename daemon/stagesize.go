@@ -153,7 +153,7 @@ func walkForCopySize(root string) error {
 // promisesCopy reports whether this turn's text may tell the model it works
 // in a working copy: the copy is made on first use, but a source is set only
 // when the project was measured and fits (newTurnSink).
-func (p *proposalSink) promisesCopy() bool { return p != nil && p.stageFrom != "" }
+func (p *proposalSink) promisesCopy() bool { return p != nil && p.stageFrom != "" && p.scopedBy == nil }
 
 // noWorkingCopyDirective is what a turn that would have had a working copy is
 // told when the project is too large for one. Other text a turn can carry (a
@@ -194,6 +194,8 @@ func measuredSource(from string) (string, error) {
 // nothing (plan modes, a config that switched it off).
 func turnCopyNote(sink *proposalSink) string {
 	switch {
+	case sink.scopedBy != nil:
+		return scopedCopyDirective(sink.scopedBy) // stagescope.go
 	case sink.stageFrom != "":
 		return workingCopyDirective
 	case errors.Is(sink.stageErr, errStageTooLarge):
