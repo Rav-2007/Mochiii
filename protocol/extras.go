@@ -81,6 +81,11 @@ type ApprovalExtras struct {
 	// never answer the same call differently. nil from a daemon that predates
 	// it: auto-approve then answers nothing, and the person is asked. Additive.
 	Auto *AutoVerdict `json:"auto,omitempty"`
+	// Agent names the worker of a swarm that asks (docs/SWARM_DESIGN.md):
+	// several workers share one connection, and their questions reach the
+	// person one at a time, so each says whose it is. "" for every other turn.
+	// Additive.
+	Agent string `json:"agent,omitempty"`
 }
 
 // AutoVerdict is whether auto-approve may answer one call.
