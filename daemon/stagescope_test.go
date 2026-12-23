@@ -174,3 +174,32 @@ func TestLeadingCdReadsBothShells(t *testing.T) {
 		}
 	}
 }
+
+// A FORK OF A PARTIAL COPY IS AS PARTIAL (stagefork.go): a swarm worker's copy
+// of a home-folder turn's copy holds the same projects, runs commands in the
+// same one, and is not taken for the whole folder; what it takes in later is
+// its own.
+func TestAForkOfAPartialCopyIsPartial(t *testing.T) {
+	s, _, sink, _ := homeLike(t)
+	if out, failed := propose(t, s, sink, "my-app/src/App.js", "'old'", "'new'"); failed {
+		t.Fatal(out)
+	}
+	base := sink.stage
+	fork, err := forkFrom(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(fork.close)
+	if fork.whole() != nil {
+		t.Error("the fork of a partial copy was taken for a copy of the whole folder")
+	}
+	if got, want := fork.execRoot(), filepath.Join(fork.root, "my-app"); got != want {
+		t.Errorf("the fork runs commands in %s, not in its copy of my-app (%s)", got, want)
+	}
+	if !fork.cover("other/notes.txt", false) || !fork.covers("other/notes.txt") {
+		t.Fatal("the fork could not take in another project")
+	}
+	if base.covers("other/notes.txt") {
+		t.Error("what the fork took in became the base's too")
+	}
+}

@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"mochiii/editapply"
@@ -72,6 +74,18 @@ type stageScope struct {
 	bytes   int64            // and stageMaxBytes
 	refused map[string]error // project folders found too large to copy, so not tried again
 	last    string           // the folder of the part most recently reached: where sandbox_exec runs
+}
+
+// clone is a copy of sc a fork can change on its own (stagefork.go); nil for
+// nil, the whole project.
+func (sc *stageScope) clone() *stageScope {
+	if sc == nil {
+		return nil
+	}
+	c := *sc
+	c.parts = slices.Clone(sc.parts)
+	c.refused = maps.Clone(sc.refused)
+	return &c
 }
 
 // newWorkingCopy is the turn's working copy of realRoot: all of it, or, when
