@@ -651,8 +651,8 @@ func (s *Server) runAgentLoop(
 		// it -- kept so an empty reply can be routed around (below).
 		servedBy := ""
 		apiKey, apiBase := s.credentials()
-		mc := trace.From(ctx).BeginModelCall()                                                                                // TRACE D4: nil when tracing is off, and the token callback below is then one nil check
-		calls, err := streamWithRetry(ctx, apiBase, apiKey, model, guard.messages(turn.messages), guard.menu(tools), routing, // localguard.go
+		mc := trace.From(ctx).BeginModelCall()                                                                                                              // TRACE D4: nil when tracing is off, and the token callback below is then one nil check
+		calls, err := streamWithRetry(withCallProgress(ctx, onActivity), apiBase, apiKey, model, guard.messages(turn.messages), guard.menu(tools), routing, // localguard.go; callprogress.go
 			func(token string) error {
 				if mc != nil { // TRACE D4
 					mc.Token()
@@ -1443,6 +1443,9 @@ func (s *Server) dispatchToolCall(
 		phase = protocol.ToolPhaseFailed
 		audit.Outcome = auditOutcomeError
 		s.count(func(c *counters) { c.toolCallsFailed.Add(1) })
+	}
+	if !result.IsError {
+		activity.Changes = result.Changes // what it changed on disk, for the user's screen (filechanges.go)
 	}
 	report(phase, failReason, emitted, elapsed)
 	if run != nil { // TRACE D7: the phase's own answer; failReason (text) is not passed

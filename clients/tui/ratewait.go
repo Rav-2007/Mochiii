@@ -28,6 +28,11 @@ type rateWaitState struct {
 	// daemon also waits out within a turn (its patience.go): said as that, not
 	// as a rate limit.
 	silent bool
+	// heard is when the daemon last said anything in this turn, and writing the
+	// latest word of a tool call still being written, from writingAt
+	// (waitsilence.go, 2026-12-22).
+	heard, writingAt time.Time
+	writing          string
 }
 
 // rateWaitTickMsg redraws the countdown once a second while a wait lasts.
@@ -37,6 +42,11 @@ type rateWaitTickMsg struct{ gen int }
 // wait in progress, and the Cmd returned counts it down; anything else means the
 // call went ahead, so it ends the wait and is recorded as it always was.
 func (m *chatModel) noteActivity(a protocol.ToolActivity) tea.Cmd {
+	if a.Phase == protocol.ToolPhaseStep && a.Tool == protocol.ToolWriting {
+		m.rateWait.writing, m.rateWait.writingAt = oneLine(sanitizeText(a.Detail)), time.Now() // waitsilence.go
+		return nil
+	}
+	m.rateWait.writing = ""
 	if a.Phase == protocol.ToolPhaseStep && a.Tool == protocol.ToolWaiting {
 		wait := time.Duration(a.DurationMS) * time.Millisecond
 		m.rateWait = rateWaitState{until: time.Now().Add(wait), gen: m.rateWait.gen + 1,
@@ -45,6 +55,7 @@ func (m *chatModel) noteActivity(a protocol.ToolActivity) tea.Cmd {
 	}
 	m.rateWait.until = time.Time{}
 	m.noteToolActivity(a)
+	m.recordFileChanges(a) // what it changed on disk, under its line (autoedits.go)
 	return nil
 }
 
@@ -78,7 +89,7 @@ func (m chatModel) waitText() string {
 		}
 		return fmt.Sprintf("%s — trying again in %ds", why, secs)
 	}
-	return ""
+	return m.quietText() // a call being written, or a provider saying nothing (waitsilence.go)
 }
 
 // handleRateWaitTick redraws the countdown, and once more when it runs out.

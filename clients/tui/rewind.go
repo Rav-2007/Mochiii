@@ -321,8 +321,8 @@ func (m chatModel) handleRewindDone(msg rewindDoneMsg) (tea.Model, tea.Cmd) {
 			m.fold = nil
 		}
 		m.chatRev, m.chatQuiet = msg.resp.ChatRevision, false
-		m.input.SetValue(question)
-		m.input.SetCursor(len(m.input.Value()))
+		m.input.SetValue(promptValue(question)) // its new lines as breaks (linebreak.go)
+		m.input.CursorEnd()
 	} else if msg.anchor >= 0 {
 		for i := msg.anchor; i < len(m.turns); i++ {
 			m.turns[i].mark = nil // put back: a second rewind has nothing of theirs to undo

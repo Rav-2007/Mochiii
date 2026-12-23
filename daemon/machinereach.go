@@ -66,7 +66,10 @@ const machineReachHeader = "WHAT YOU CAN REACH ON THIS MACHINE -- this is what y
 
 // machineReach is the section for a turn in which offered reports the built-in
 // tools on the menu. programs is what sandbox_exec will start.
-func machineReach(offered func(tool string) bool, mode string, programs []string) string {
+//
+// copied is whether the turn has a working copy (proposalSink.promisesCopy):
+// a turn without one was told it had one, and told its user so.
+func machineReach(offered func(tool string) bool, mode string, programs []string, copied bool) string {
 	var b strings.Builder
 	b.WriteString(machineReachHeader)
 
@@ -119,10 +122,14 @@ func machineReach(offered func(tool string) bool, mode string, programs []string
 	}
 
 	if offered(runCommandToolName) {
-		b.WriteString("\n- RUN ANY SHELL COMMAND with run_command, as the user would in their terminal: they approve each " +
-			"exact command, and it is not sandboxed. Inside the project it runs in this turn's working copy, so it sees " +
+		where := "Inside the project it runs in this turn's working copy, so it sees " +
 			"your edits and what it changes there is reviewed with them; package installs and git run in the user's " +
-			"real project, and git commands that write wait until the user has reviewed your changes.")
+			"real project, and git commands that write wait until the user has reviewed your changes."
+		if !copied {
+			where = "It runs in the user's real project, which has only the edits they have accepted."
+		}
+		b.WriteString("\n- RUN ANY SHELL COMMAND with run_command, as the user would in their terminal: they approve each " +
+			"exact command, and it is not sandboxed. " + where)
 	}
 	if offered(builtinSandboxExecName) {
 		b.WriteString("\n- RUN only build and test commands (" + strings.Join(programs, ", ") +
@@ -137,10 +144,10 @@ func machineReach(offered func(tool string) bool, mode string, programs []string
 // message, for the tools registry really offers this turn. It is a system note
 // like the working copy's (withSystemNote): a copy, and nothing at all on a
 // request that has no system message to add it to.
-func (s *Server) withMachineReach(ctx context.Context, registry *mcp.Registry, mode string, messages []chatMessage) []chatMessage {
+func (s *Server) withMachineReach(ctx context.Context, registry *mcp.Registry, mode string, copied bool, messages []chatMessage) []chatMessage {
 	offered := func(tool string) bool {
 		_, policy, err := registry.Lookup(ctx, mcp.BuiltinServerName+mcp.QualifiedNameSeparator+tool)
 		return err == nil && policy != mcp.PolicyDeny
 	}
-	return withSystemNote(messages, machineReach(offered, mode, s.execPrograms()))
+	return withSystemNote(messages, machineReach(offered, mode, s.execPrograms(), copied))
 }
