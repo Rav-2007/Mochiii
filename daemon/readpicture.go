@@ -30,7 +30,9 @@ func readFilePicture(full, shown string, size int64) (mcp.Result, error) {
 	}
 	part, refused := prepareImage(data)
 	if refused != "" {
-		return toolError("%s is a picture that cannot be shown: %s", shown, refused)
+		// Named as main's readtext.go names any binary file, with why it is not a picture.
+		return toolError("%s is a binary file, not text: read_file cannot show it. It starts like a picture, "+
+			"but %s", shown, refused)
 	}
 	format := imageFormat(data)
 	return mcp.Result{
