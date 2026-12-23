@@ -1070,6 +1070,10 @@ type ToolActivity struct {
 	// sees them as they see an edit's (filechanges.go). Only on the succeeded
 	// phase; bounded by the daemon.
 	Changes []FileChange `json:"changes,omitempty"`
+	// Agent names the swarm worker that made the call (docs/SWARM_DESIGN.md);
+	// "" for every other turn. Its CallID is then the worker's own, prefixed
+	// with this name, so two workers' calls never share a row. Additive.
+	Agent string `json:"agent,omitempty"`
 }
 
 // The kinds of FileChange.

@@ -47,10 +47,10 @@ type approvalDecision struct {
 	// by this much: mcp.budget.turn_timeout_seconds exists to bound MACHINE
 	// work, and killing the turn of a user who paused to read the arguments
 	// would punish exactly the care this prompt is asking them to take.
-	Waited time.Duration
-	Auto   bool // a plain yes the client's auto-approve mode gave (answeredByAutoApprove)
-	// Headless marks an answer an unattended run's flags gave (headless.go).
-	Headless bool
+	Waited     time.Duration
+	Auto       bool // a plain yes the client's auto-approve mode gave (answeredByAutoApprove)
+	Headless   bool // an answer an unattended run's flags gave (headless.go)
+	SwarmGrant bool // a yes the daemon gave itself, in a swarm, as auto's rule would (swarmbus.go)
 }
 
 func (d approvalDecision) approved() bool {
@@ -91,7 +91,7 @@ func denied(cause string, waited time.Duration) approvalDecision {
 // served by one goroutine (serveConn), and the loop asks one question at a time
 // by design.
 type connApprover struct {
-	enc    *json.Encoder
+	enc    messageEncoder // the connection's, or in a swarm its locked writer (swarmbus.go)
 	dec    *json.Decoder
 	lc     *limitedConn
 	logger *log.Logger

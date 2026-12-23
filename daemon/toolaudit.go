@@ -29,6 +29,7 @@ const (
 	auditConfigAllow  = "config_allow"          // policy allow: never prompted
 	auditUserApprove  = "user_approve"          // the human said yes to this call
 	auditAutoApprove  = "auto_approve"          // the client's auto-approve mode, turned on by the human, said yes
+	auditSwarmGrant   = "swarm_grant"           // a swarm the human started answered it by auto-approve's rule (swarmbus.go)
 	auditUserForTurn  = "user_approve_for_turn" // the human said yes and widened it to the turn
 	auditTurnGrant    = "turn_grant"            // covered by an earlier approve_for_turn
 	auditUserForSpec  = "user_approve_for_spec" // the human said yes while the spec is active
@@ -189,6 +190,11 @@ func auditFor(iteration int, mode string, qualified string, tool mcp.Tool, polic
 func auditSourceFor(d approvalDecision) (source, outcome string) {
 	switch d.Decision {
 	case protocol.ApprovalApprove:
+		// Before Headless: a headless swarm's grant is still the swarm's, and
+		// the log says which of the two answered.
+		if d.SwarmGrant {
+			return auditSwarmGrant, auditOutcomeOK
+		}
 		if d.Headless {
 			return auditHeadlessAllow, auditOutcomeOK
 		}

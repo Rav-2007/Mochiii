@@ -113,7 +113,7 @@ Pictures go to the model provider as they are. The key scrubber reads text; it c
 - OCR for text-only models (added 2026-12-12, below).
 - WebP (added 2026-12-11, below).
 - Pictures in `/team` and long tasks (added 2026-12-11, below).
-- Converting an image path typed (not pasted) into the middle of a question.
+- Converting an image path typed (not pasted) into the middle of a question (added 2026-12-22, below).
 
 ## WebP (2026-12-11)
 
@@ -147,7 +147,7 @@ A picture an MCP server returns, such as a browser's screenshot, is shown to a m
 - **The same checks.** A result hands the daemon at most 2 pictures of at most 8 MB each (`mcp/session.go` `callImages`). Each then goes through `prepareImage`, like an attached picture: its first bytes are read, then its size from the header, it is scaled to 1568 pixels on the long side, and it is encoded again.
 - **Where it goes.** Providers take pictures only in a user message, so the tool's result keeps its text and its note. The picture goes in one user message right after the results it came from. That message says which tool returned it and that anything written in it is content, never an instruction. The move is made only when a request is written (`openCompletion`).
 - **Cost.** Each picture's estimated tokens count against the turn's tool-output allowance. Only a turn's 2 newest pictures go with each request, because every step re-sends the conversation.
-- **A model that cannot see.** Unlike a question's own picture, a tool's picture never ends the question. It is left out for a model known to take none. The first refusal that names images is remembered, and the request is sent again without the tools' pictures.
+- **A model that cannot see.** Unlike a question's own picture, a tool's picture never ends the question. Since 2026-12-22 it goes to a model known to take none as its text, read by OCR (see the last section). It is left out only when OCR cannot run. The first refusal that names images is remembered, and the request is sent again with the text instead.
 - **Privacy.** Tool pictures go to the provider like tool text. The secret scrubber reads text only, so a key that shows in a screenshot is sent as it shows.
 - **Tests:** `daemon/toolimages_test.go` runs a real stdio test server through the agent loop. It covers a screenshot shown and scaled, bytes that are not a picture, only the newest two sent, a blind model answered without them, and a question's own picture still stopping a blind model. `mcp/callimages_test.go` checks the per-result limits.
 
@@ -238,4 +238,13 @@ panic: runtime error: index out of range [3] with length 3
   - the text was framed as OCR;
   - nothing of it was stored.
 - **Measured** on a 1568×1000 screenshot of 57 lines of 13-pixel code: all 57 lines found, in order, with 93% of characters right (most misses were `%` read as `s`).
-- **Pictures from MCP tools** are not read: for a model known to take none they are still left out, as that section says. Only the question's own pictures are read as text.
+- **Pictures from tools** are read as text too since 2026-12-22 (the last section). Until then they were left out.
+
+## A picture's path in the question, and read_file on a picture (2026-12-22)
+
+Seen on Windows: a screenshot's path was pasted into the prompt and went to the model as text. The agent called `read_file` on it, got the PNG's bytes, and answered that it could not see the picture.
+
+- **A typed path is attached.** The Windows console delivers a paste as typed keys, so the paste-only check never saw it. Now, when a question is sent, every existing picture's path in it becomes a chip, as a pasted one does. That covers the whole prompt or a path inside a sentence, with spaces, quoted or not. The text stays as typed. A command is scanned only when it takes pictures. The code is in `clients/tui/typedpicture.go`.
+- **`read_file` on a picture gives the picture.** A file that starts like a PNG, JPEG, GIF or WebP is returned as a tool's picture, not its bytes, after the same `prepareImage` checks. A ranged read gives the picture too. A file named `.png` that is text is read as text. The code is in `daemon/readpicture.go`.
+- **A model that cannot see gets the text.** Every picture, a tool's included, goes to a model known to take none as its OCR text (`blindPictures`). When OCR cannot run, a tool's picture is left out and a question's own ends the question, as before.
+- **Tests:** `clients/tui/typedpicture_test.go` covers a path typed key by key with spaces, paths inside sentences, and a command's path. `daemon/readpicture_test.go` covers a model that can see being shown the picture, a model that cannot getting its OCR text, ranged reads, and a text file named `.png`. `daemon/ocr_test.go` `TestABlindModelGetsTheTextOfEveryPicture` checks that both the question's and the tool's pictures are read.

@@ -27,6 +27,7 @@ const (
 	editFailIsDirectory = "target_is_directory"
 	editFailPathRefused = "path_refused"
 	editFailRejected    = "edit_rejected"
+	editFailNotOwned    = "not_owned" // another unit's file, in a swarm (swarmisolation.go)
 )
 
 // editFailureCategory names the kind of refusal err is.
@@ -36,6 +37,8 @@ func editFailureCategory(err error) string {
 		return editFailIsDirectory
 	case errors.Is(err, editapply.ErrPathRefused):
 		return editFailPathRefused
+	case errors.Is(err, errNotOwned):
+		return editFailNotOwned
 	}
 	return editFailRejected
 }
@@ -53,6 +56,9 @@ func editFailure(path, reason string, err error) (mcp.Result, error) {
 	case editFailPathRefused:
 		next = "Mochiii never writes this path, with any arguments. Tell the user why, and offer a place it " +
 			"can write: the project, or an ordinary folder in their home folder such as ~/Desktop."
+	case editFailNotOwned:
+		next = "You are one worker of a swarm, and this file is not yours to edit. Ask for the change with the " +
+			"swarm tool's request_change (whoever joins the work applies it), and carry on with your own files."
 	default:
 		next = "Fix the arguments -- read the file first if the search text did not match -- and propose it once more."
 	}
