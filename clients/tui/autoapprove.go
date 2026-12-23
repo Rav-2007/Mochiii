@@ -63,6 +63,9 @@ var (
 // answer the same call differently. A question without one is left to the
 // person -- and the daemon refuses an auto yes the rule did not give.
 func autoSkips(req protocol.ToolApprovalRequest) string {
+	if req.SwarmPlan != nil {
+		return "a swarm's plan is yours to start: its yes is the grant every worker runs under" // swarmplanedit.go
+	}
 	if req.Auto == nil {
 		return "the Mochiii service asking predates the shared auto-approve rule: update it, or restart it after updating"
 	}

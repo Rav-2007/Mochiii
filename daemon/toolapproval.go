@@ -54,6 +54,9 @@ type approvalDecision struct {
 	// SwarmGrant marks a yes the daemon gave itself, for a swarm the person
 	// started, to a call auto-approve's rule would answer (swarmbus.go).
 	SwarmGrant bool
+	// Revise is what the person asked to change about a swarm's plan, with
+	// their no to its card (swarmplanedit.go). "" for every other answer.
+	Revise string
 }
 
 func (d approvalDecision) approved() bool {
@@ -272,7 +275,8 @@ func (a *connApprover) Ask(ctx context.Context, req protocol.ToolApprovalRequest
 	if cause != "" {
 		a.logger.Printf("agent: refusing %s__%s: %s", req.Server, req.Tool, cause)
 	}
-	return approvalDecision{Decision: decision, Cause: cause, Waited: waited, Auto: auto}
+	return approvalDecision{Decision: decision, Cause: cause, Waited: waited, Auto: auto,
+		Revise: planRevision(req, decision, cause, raw)}
 }
 
 // answersAnotherQuestion reports whether raw is a well-formed approval response

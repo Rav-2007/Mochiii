@@ -199,10 +199,14 @@ func (c *swarmConn) dropOne() {
 }
 
 // heldKey is what a held event is coalesced by: a tool call's id (already the
-// worker's own, activityFor). "" for anything that is never coalesced.
+// worker's own, activityFor), or a swarm's id for its status, which only the
+// latest of matters. "" for anything that is never coalesced.
 func heldKey(resp protocol.TokenResponse) string {
 	if a := resp.ToolActivity; a != nil && a.CallID != "" && a.Phase != protocol.ToolPhaseStep {
 		return a.CallID
+	}
+	if st := resp.SwarmStatus; st != nil {
+		return "\x00swarm status " + st.ID // no call id starts with a NUL
 	}
 	return ""
 }
@@ -236,9 +240,11 @@ type swarmGrant struct {
 // covers reports whether the grant answers req: only a call that carries an
 // auto verdict, and one that asks nothing. A question with no verdict, or one
 // whose verdict asks -- a credential, an account, a send, a delete, anything
-// auto-approve leaves to the person (autorule.go) -- goes to the person.
+// auto-approve leaves to the person (autorule.go) -- goes to the person. So
+// does every plan card: the grant is the person's yes to one plan, and a later
+// plan the master makes is a new question (swarmplanedit.go).
 func (g *swarmGrant) covers(req protocol.ToolApprovalRequest) bool {
-	return g != nil && req.Auto != nil && req.Auto.Asks == ""
+	return g != nil && req.Auto != nil && req.Auto.Asks == "" && req.SwarmPlan == nil
 }
 
 // swarmQuestions is a swarm's approval queue.
