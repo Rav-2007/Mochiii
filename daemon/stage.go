@@ -91,6 +91,9 @@ type stagedWorkspace struct {
 	// Never `touched`, which says an edit tool wrote the file.
 	byScript map[string]string
 	reshaped int // deletes, moves and restores of the real project followed (stage_fileops.go)
+	// owns is the files an edit may change in a swarm worker's copy
+	// (swarmisolation.go); nil, as in every other copy, is all of them.
+	owns *ownership
 }
 
 // A turn's skill scripts may offer at most this many new files, each text of
@@ -402,6 +405,13 @@ func (st *stagedWorkspace) apply(block editapply.EditBlock) (*editapply.Prepared
 	prepared, err := editapply.PrepareEdit(st.root, block)
 	if err != nil {
 		return nil, err
+	}
+	// A SWARM WORKER EDITS ONLY ITS OWN FILES (swarmisolation.go), judged by the
+	// path PrepareEdit resolved: a link in the copy cannot reach another's file.
+	if st.owns != nil {
+		if rel, err := filepath.Rel(st.root, prepared.TargetPath); err != nil || !st.owns.covers(rel) {
+			return nil, st.owns.refusal(block.FilePath)
+		}
 	}
 	if st.backupDir == "" {
 		dir, err := editapply.NewBackupSessionDir(st.root)

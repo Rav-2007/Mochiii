@@ -158,6 +158,8 @@ func (s *Server) runShellLine(ctx context.Context, line, dir string, extraEnv []
 
 	cmd := shellCommand(runCtx, line) // its environment: runCommandEnv
 	cmd.Env = append(cmd.Env, extraEnv...)
+	// A swarm worker's own TMPDIR and PORT (swarmisolation.go); none otherwise.
+	cmd.Env = append(cmd.Env, swarmWorkerEnvFrom(ctx).vars()...)
 	cmd.Dir = dir
 	cmd.Stdin = nil // reads as end-of-file: nothing can be typed into it
 	cmd.WaitDelay = runCommandDrain

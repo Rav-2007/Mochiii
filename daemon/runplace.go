@@ -293,9 +293,26 @@ func (s *Server) builtinRunCommandIn(ctx context.Context, raw json.RawMessage, p
 	if proposals != nil {
 		st = proposals.stage
 	}
+	// A SWARM'S WORKERS TAKE TURNS (swarmlanes.go): one command at a time in the
+	// real project, and a few builds or test runs at a time in their copies.
+	// Outside a swarm, neither waits.
+	lanes := swarmLanesFrom(ctx)
 	if inPlace || st == nil {
+		release, err := lanes.systemCall(ctx)
+		if err != nil {
+			return toolError("not run: the turn ended while another worker's command ran in the project")
+		}
+		defer release()
 		res, err := s.runInProject(ctx, raw, proposals)
 		return withBackgroundNote(res, raw, proposals), err // bgcommand.go
+	}
+	var args runCommandArgs
+	if json.Unmarshal(raw, &args) == nil && isVerifyingLine(args.Command) {
+		release, err := lanes.machineCall(ctx, args.Command)
+		if err != nil {
+			return toolError("not run: the turn ended while it waited for other workers' builds")
+		}
+		defer release()
 	}
 	return s.runInCopy(ctx, raw, st, proposals)
 }
