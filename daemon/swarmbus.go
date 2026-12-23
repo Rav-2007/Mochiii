@@ -330,3 +330,10 @@ func (q *swarmQuestions) leave(worker string) {
 		q.queue = slices.Delete(q.queue, i, i+1)
 	}
 }
+
+// messageEncoder is what writes one message to the connection: its
+// *json.Encoder, or in a swarm the swarm's locked writer, so a question and the
+// workers' activity are never written at the same moment (connApprover.enc).
+type messageEncoder interface {
+	Encode(v any) error
+}
