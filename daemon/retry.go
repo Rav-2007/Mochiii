@@ -181,6 +181,17 @@ func streamWithRetryOn(
 	// Whether a second attempt usually finishes is NOT measured -- it needs a
 	// real model -- so this is one retry and no more.
 	stallRetried := false
+	// A SWARM'S WORKERS SHARE ONE PROVIDER (swarmlanes.go): each attempt waits
+	// for a place in the swarm's lane and holds it only while it streams, never
+	// through a wait below; a rate limit narrows the lane for every worker, and
+	// a call that gives up on the provider itself counts toward its breaker.
+	// Outside a swarm, lanes is nil and none of it does anything.
+	lanes := swarmLanesFrom(ctx)
+	gaveUp := func(err error) {
+		if asModelError(err).Class == ClassUpstreamUnavailable {
+			lanes.providerFailed(apiBase)
+		}
+	}
 
 	// The loop runs to the larger limit; each failure says which limit is its
 	// own below (a rate limit gets more tries than a dropped connection).
@@ -199,12 +210,21 @@ func streamWithRetryOn(
 			streamed = true
 			return onToken(text)
 		}
-		calls, err := streamCompletion(ctx, apiBase, apiKey, model, messages, tools, routing,
-			func(token string) error { return emit(marks.feed(token)) },
-			onProvider,
-			onReasoning,
-			onFinish,
-		)
+		release, err := lanes.providerCall(ctx, apiBase)
+		if err != nil {
+			return nil, err // the turn ended while it waited for the provider
+		}
+		// Given back even if the stream panics: a place kept by a worker that
+		// died is a place every other worker waits for, in a wait no lease counts.
+		calls, err := func() ([]toolCall, error) {
+			defer release()
+			return streamCompletion(ctx, apiBase, apiKey, model, messages, tools, routing,
+				func(token string) error { return emit(marks.feed(token)) },
+				onProvider,
+				onReasoning,
+				onFinish,
+			)
+		}()
 		if err == nil {
 			// The stream ended, so what was held is ordinary text after all.
 			if err := emit(marks.flush()); err != nil {
@@ -229,6 +249,9 @@ func streamWithRetryOn(
 			return nil, ctx.Err()
 		}
 		modelErr := asModelError(err)
+		if modelErr.Class == ClassRateLimited {
+			lanes.providerRateLimited(apiBase)
+		}
 
 		if streamed {
 			// The client keeps everything the provider sent before it failed,
@@ -240,6 +263,7 @@ func streamWithRetryOn(
 				logger.Printf("model API: failed mid-stream, after output had already reached the client; not retrying (would duplicate it): %s",
 					modelErr.Detail())
 			}
+			gaveUp(err)
 			return nil, err
 		}
 		if !modelErr.Retryable() {
@@ -272,12 +296,16 @@ func streamWithRetryOn(
 			notice(delay)
 		}
 
+		waited := waitingFor(ctx, waitProviderBackoff) // not a stuck worker (swarmlanes.go)
 		select {
 		case <-ctx.Done():
+			waited()
 			return nil, ctx.Err()
 		case <-time.After(delay):
 		}
+		waited()
 	}
 
+	gaveUp(lastErr)
 	return nil, lastErr
 }
