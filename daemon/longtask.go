@@ -64,10 +64,10 @@ type taskRun struct {
 	// smaller to fit a provider's limit is once per turn, and a long task is
 	// one turn however many segments it runs (sizelimit.go).
 	shrunk bool
-	// investigate runs one investigation (investigate.go); set by runLongTask.
-	// investigateAll answers several at once (investigateparallel.go).
+	// investigate runs one investigation (investigate.go), investigateAll several at once (investigateparallel.go).
 	investigate    func(ctx context.Context, question string) (string, error)
 	investigateAll func(ctx context.Context, questions []string) []helperAnswer
+	swarm          *swarmWriterRun // a swarm writer's unit (swarmwriter.go); nil for every other task
 	// budgetStop is the run's budget verdict once there is one; it sticks.
 	budgetStop *protocol.IncompleteInfo
 	// judge compares each check with the ones before it (correction.go); nil
@@ -309,7 +309,7 @@ func (r *taskRun) save(p *proposalSink, logf func(string, ...any)) {
 			blocks = []editapply.EditBlock{} // "no changes" is saved too
 		}
 	}
-	if err := r.ledger.save(blocks); err != nil {
+	if err := r.saveLedger(blocks); err != nil { // swarmwriter.go: a writer's beside its swarm's
 		logf("task %s: saving its state failed: %v", r.ledger.ID, err)
 	}
 }
@@ -898,7 +898,7 @@ func (s *Server) builtinFinishTask(raw json.RawMessage, p *proposalSink) (mcp.Re
 	}
 	l := p.task.ledger
 	if status == "done" {
-		if why := finishRefusal(l.Mode, l, p); why != "" {
+		if why := finishGate(l.Mode, l, p); why != "" { // swarmwriter.go: a swarm writer's unit check first
 			if p.task.judging() {
 				p.task.judge.noteTried("finish_task was refused: " + why)
 			}

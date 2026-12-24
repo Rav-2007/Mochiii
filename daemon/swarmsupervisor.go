@@ -463,6 +463,9 @@ type swarmUnit struct {
 	Deps       []string `json:"deps,omitempty"`
 	Check      string   `json:"check,omitempty"`
 	Hypotheses []string `json:"hypotheses,omitempty"`
+	// Integrator marks the unit the join starts for a conflict, over the
+	// integration copy (S5). Never the master's: validateUnits refuses it.
+	Integrator bool `json:"integrator,omitempty"`
 }
 
 // cleanOwned is p as an owned path: project-relative, slash-separated, with
@@ -558,6 +561,9 @@ func validateUnits(accepted, adding []swarmUnit) error {
 			why = append(why, fmt.Sprintf("unit id %s is used twice", u.ID))
 		}
 		ids[u.ID] = true
+		if u.Integrator {
+			why = append(why, fmt.Sprintf("unit %s is marked integrator; the join starts the integrator, not a plan", u.ID))
+		}
 		if big := unitTooLarge(u); big != "" {
 			why = append(why, fmt.Sprintf("unit %s %s", truncateRunes(u.ID, swarmUnitIDRunes), big))
 		}

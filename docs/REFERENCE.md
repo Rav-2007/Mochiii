@@ -2267,6 +2267,15 @@ a card sums it up, with a timeline of when each writer worked.
 
 A swarm's budget is dollars and model calls, with no time limit; a request may
 ask for up to $20 and 4000 calls. Its record is kept under Mochiii's state
-folder, in `swarms/`. In this build the workers that carry out a plan are not
-built yet, so `/swarm <goal>` and `/swarm resume` say so; `review`, `diff` and
-`log` read saved swarms.
+folder, in `swarms/`.
+
+Each unit of the plan goes to a writer: a long task in its own copy, which may
+edit only the files its unit owns. A change it needs elsewhere goes to the
+master as a request. Its commands, and any server it leaves running, run in its
+copy with a `TMPDIR` and a `PORT` of their own, and stop when it ends. A unit is
+done when the check the plan named for it passes after its last edit. Done units
+are merged into one copy, saved beside the record so `/swarm resume` builds on
+them. When the swarm ends, everything it changed comes to you as one review, as
+any turn's changes do. With a model server on this machine, the swarm's model
+calls take turns. In this build a plan has writers only: readers, and a join
+that merges overlapping changes, are not built yet.

@@ -384,7 +384,7 @@ func (s *Server) runInCopy(ctx context.Context, raw json.RawMessage, st *stagedW
 	// sandbox_exec run is: what the check line above the review and Mochiii's
 	// record report. Reading a file or listing a folder checks nothing, and is
 	// not let stand as "checked: cat a.c passed".
-	if isVerifyingLine(args.Command) {
+	if isVerifyingLine(args.Command) || proposals.isUnitCheck(args.Command) { // swarmwriter.go: a writer's pinned check, whatever it runs
 		proposals.recordCheck(args.Command, raw, res, outcome)
 	}
 	res.Content += "\n[Mochiii: this ran in this turn's working copy of the project, which has your edits.]"

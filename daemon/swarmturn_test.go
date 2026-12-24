@@ -185,6 +185,9 @@ func TestASwarmTurnOverTheRealSocket(t *testing.T) {
 // refused before its turn, saying so, and no model is called.
 func TestASwarmWithNoWorkersSaysSo(t *testing.T) {
 	stateIn(t)
+	old := swarmHooksFor
+	swarmHooksFor = nil // a build without workers
+	t.Cleanup(func() { swarmHooksFor = old })
 	base, calls, _ := agentUpstream(t, textSSE("unscripted"))
 	addr, _, _ := agentSocketServer(t, base, MCPConfig{Enabled: true})
 	_, dec, _ := swarmRequestClient(t, addr, swarmGoal("split the parser"), swarmCaps)
@@ -253,7 +256,7 @@ func TestASwarmsOwnErrorIsSaidAsItIs(t *testing.T) {
 	s, turn := swarmServer(t)
 	s.workspace = filepath.Join(t.TempDir(), "gone") // no workspace: runSwarm cannot record the swarm
 	bus := newSwarmConn(func(protocol.TokenResponse) error { return nil }, json.NewEncoder(&bytes.Buffer{}), discardLogger())
-	res, err := s.runSwarmTurn(context.Background(), bus, allowAll{}, swarmGoal("split the parser"), time.Now(),
+	res, err := s.runSwarmTurn(context.Background(), bus, allowAll{}, nil, swarmGoal("split the parser"), time.Now(),
 		turn.registry, "m", nil, turn.routing, renewingStream{}, nil, nil)
 	if err != nil {
 		t.Fatalf("the swarm's own error came out as the turn's: %v", err)
@@ -269,6 +272,7 @@ func TestASwarmRequestThatCannotRunIsRefused(t *testing.T) {
 	withSwarmHooks(t, newFakeHooks())
 	s := &Server{cfg: &Config{MCP: MCPConfig{Enabled: true}}, logger: discardLogger()}
 	agent := protocol.HandshakeRequest{Capabilities: swarmCaps}
+	compact := protocol.HandshakeRequest{Capabilities: append([]string{protocol.CapCompactAgent}, swarmCaps...)}
 	withAction := func(action, id, child string) protocol.PromptRequest {
 		r := protocol.PromptRequest{Prompt: "/swarm " + action}
 		r.SwarmAction, r.SwarmID, r.SwarmChild = action, id, child
@@ -299,6 +303,9 @@ func TestASwarmRequestThatCannotRunIsRefused(t *testing.T) {
 		{"not a child", withAction(protocol.SwarmActionLog, "", "w2; rm -rf"), agent, "not a swarm child"},
 		{"no goal", swarmGoal("   "), agent, "work to split"},
 		{"a greeting", swarmGoal("hello!"), agent, "work to split"},
+		{"a compact agent's goal", goal, compact, "compact agent"},
+		{"a compact agent's resume", withAction(protocol.SwarmActionResume, protocol.SwarmLatest, ""), compact, "compact agent"},
+		{"a compact agent's log", withAction(protocol.SwarmActionLog, "20261223-120000-abcd", "w2"), compact, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := s.swarmRequestRefused(context.Background(), tc.req, tc.hs)

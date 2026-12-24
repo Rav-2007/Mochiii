@@ -1,0 +1,667 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"mochiii/daemon/mcp"
+	"mochiii/editapply"
+	"mochiii/protocol"
+)
+
+// THE SWARM'S WRITERS (S4; docs/SWARM_DESIGN.md, "Writers").
+//
+// A writer is one unit worked as a long task (runLongTask) in its own copy,
+// forked from the integration copy (swarmintegration.go), ended as soon as
+// the unit is done or fails:
+//
+//   - its copy edits only the unit's files (ownership, swarmisolation.go), and
+//     its commands get their own TMPDIR and PORT; what it leaves running
+//     (run_command keep_running) serves its copy and stops when it ends;
+//   - its tools are a writer's (swarmWriterTools), refused past the menu too;
+//   - it is done when the unit's own check passed after its last edit
+//     (unitCheckRefusal), and only then is its work merged;
+//   - its questions go through the swarm's queue under its name, and its
+//     lease is renewed by everything it streams (swarmwire.go);
+//   - the master's notes (tell) reach it at its next segment, inside the task
+//     state, defused as every note is;
+//   - its record is kept beside the swarm's, never among the person's tasks.
+//
+// The readers (runReader, ask) are S4b's; until then they are refused, and
+// the master is told so.
+
+var (
+	errReadersNotBuilt    = errors.New("readers are not built yet: plan writers only")
+	errIntegratorNotBuilt = errors.New("the integrator is not built yet")
+)
+
+// swarmWriterTools are what a writer may call: read, edit its own files, run
+// commands in its copy (and leave a server running there), keep its task's
+// record, and ask the master for a change to a file it does not own.
+var swarmWriterTools = map[string]bool{
+	"read_file": true, "list_directory": true, "grep": true, "search_code": true, "repo_map": true, "find_files": true,
+	"propose_edit": true, "propose_ast_edit": true,
+	"sandbox_exec": true, runCommandToolName: true, bgToolName: true,
+	"update_tasks": true, "record_finding": true, "finish_task": true, "checkpoint": true,
+	swarmToolName: true,
+}
+
+// providerLaneOnThisMachine is whether apiBase is a model on this computer,
+// whose swarm lane is one call wide (swarmlanes.go). A var so a test's
+// scripted model, which listens on this computer too, can serve writers at
+// once.
+var providerLaneOnThisMachine = isLoopbackBase // connect_handler.go
+
+// swarmWriterMaxNotes bounds the master's notes waiting for one writer.
+const swarmWriterMaxNotes = 8
+
+// swarmWorkers are a swarm's writers: the swarmHooks the master starts.
+type swarmWorkers struct {
+	env   swarmEnv
+	ports *portPicker
+
+	mu       sync.Mutex
+	run      *swarmRun
+	integ    *swarmIntegration
+	integErr error
+	inbox    map[string][]string // the master's notes, per writer, not yet given
+}
+
+func newSwarmWorkers(env swarmEnv) swarmHooks {
+	return &swarmWorkers{env: env, ports: newPortPicker(), inbox: map[string][]string{}}
+}
+
+// swarmTurnHooks are what the swarm's turn asks of real workers beyond
+// swarmHooks: the run, once it exists, and the integration copy at the end.
+// A test's fake workers need not have them.
+type swarmTurnHooks interface {
+	bind(r *swarmRun)
+	handOver() *stagedWorkspace
+	closeWorkers()
+}
+
+func (w *swarmWorkers) bind(r *swarmRun) {
+	w.mu.Lock()
+	w.run = r
+	w.mu.Unlock()
+}
+
+func (w *swarmWorkers) boundRun() *swarmRun {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.run
+}
+
+// integration is the swarm's integration copy, made at the first writer's
+// start: a swarm whose plan is never started copies nothing.
+func (w *swarmWorkers) integration(r *swarmRun) (*swarmIntegration, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.integ != nil || w.integErr != nil {
+		return w.integ, w.integErr
+	}
+	realRoot, err := w.env.s.realWorkspaceRoot()
+	if err != nil {
+		w.integErr = err
+		return nil, err
+	}
+	w.integ, w.integErr = newSwarmIntegration(realRoot, w.swarmSubdir(realRoot, r, "integration"))
+	return w.integ, w.integErr
+}
+
+// swarmSubdir is a folder beside the swarm's ledger, "" when the swarm keeps
+// no record.
+func (w *swarmWorkers) swarmSubdir(realRoot string, r *swarmRun, name ...string) string {
+	if r == nil || r.rec == nil {
+		return ""
+	}
+	dir, err := swarmDir(realRoot, r.snapshot().ID)
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(append([]string{dir}, name...)...)
+}
+
+// handOver gives the integration copy to the turn, to be its working copy.
+//
+// A RESUMED SWARM MAY START NO WRITER (every unit left was done, or the
+// master finished at once), and the integration copy is made at a writer's
+// start: what an earlier run merged and saved is opened here, so it still
+// reaches the review.
+func (w *swarmWorkers) handOver() *stagedWorkspace {
+	w.mu.Lock()
+	g := w.integ
+	w.mu.Unlock()
+	if g == nil && w.savedIntegration(w.boundRun()) {
+		g, _ = w.integration(w.boundRun())
+	}
+	if g == nil {
+		return nil
+	}
+	return g.handOver()
+}
+
+// savedIntegration reports whether an earlier run of this swarm saved an
+// integration copy.
+func (w *swarmWorkers) savedIntegration(r *swarmRun) bool {
+	realRoot, err := w.env.s.realWorkspaceRoot()
+	if err != nil {
+		return false
+	}
+	dir := w.swarmSubdir(realRoot, r, "integration")
+	if dir == "" {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, swarmIntegrationRecord))
+	return err == nil
+}
+
+func (w *swarmWorkers) closeWorkers() {
+	w.mu.Lock()
+	g := w.integ
+	w.mu.Unlock()
+	if g != nil {
+		g.closeCopy()
+	}
+}
+
+func (w *swarmWorkers) runReader(context.Context, string, string, string) error {
+	return errReadersNotBuilt
+}
+
+func (w *swarmWorkers) ask(context.Context, string, string) (string, error) {
+	return "", errReadersNotBuilt
+}
+
+// tell keeps the master's note for writer id's next segment.
+func (w *swarmWorkers) tell(id, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return errors.New("an empty note tells nothing")
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.inbox[id]) >= swarmWriterMaxNotes {
+		return fmt.Errorf("%s has %d notes it has not read yet", id, swarmWriterMaxNotes)
+	}
+	w.inbox[id] = append(w.inbox[id], text)
+	return nil
+}
+
+func (w *swarmWorkers) takeNotes(id string) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	notes := w.inbox[id]
+	delete(w.inbox, id)
+	return notes
+}
+
+// swarmWriterRun is what makes a long task a swarm writer's.
+type swarmWriterRun struct {
+	check string // the unit's check: finish_task waits for it (unitCheckRefusal)
+	dir   string // where its record is kept; "" keeps none
+}
+
+// runWriter works unit u in its own copy until its check passes after its
+// last edit, merges it, and reports to the master. Any other end is an error
+// the master is told.
+func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit, grant *swarmShare, hint string) error {
+	if u.Integrator {
+		return errIntegratorNotBuilt
+	}
+	r := w.boundRun()
+	if r == nil {
+		return errors.New("the writer started before its swarm existed")
+	}
+	s := w.env.s
+	integ, err := w.integration(r)
+	if err != nil {
+		return fmt.Errorf("the swarm's integration copy could not be made: %w", err)
+	}
+	copy, ancestor, err := integ.fork(u.Owns)
+	if err != nil {
+		return fmt.Errorf("its copy could not be made: %w", err)
+	}
+	sink := &proposalSink{stageFrom: copy.real, stage: copy, clientPID: w.env.clientPID}
+	defer sink.discard()
+	copy.owns = &ownership{worker: child} // a unit that owns nothing edits nothing
+	if len(u.Owns) > 0 {
+		if copy.owns, err = newOwnership(child, u.Owns); err != nil {
+			return err
+		}
+	}
+	env, err := newSwarmWorkerEnv(copy, w.ports)
+	if err != nil {
+		return fmt.Errorf("its own temporary folder or port could not be made: %w", err)
+	}
+	defer env.close()
+
+	run := w.writerTask(child, u, grant, copy.real, r)
+	sink.task = run
+	if hint = strings.TrimSpace(hint); hint != "" {
+		run.ledger.addNote("From the swarm's master: " + hint)
+	}
+	cfg, _ := s.agentConfig()
+	registry := s.builtinRegistry(cfg, s.logger, sink, modeTask)
+	defer func() { _ = registry.Close() }()
+	procs := &writerProcs{}
+	for _, b := range append(writerCommandTools(s, sink), w.writerSwarmTool(r, child), procs.tool()) {
+		if err := registry.RegisterBuiltin(b); err != nil {
+			return err
+		}
+	}
+
+	ctx = withSwarmWorkerEnv(ctx, env)
+	ctx = withSwarmWriter(ctx, &swarmWriterCtx{copy: copy, env: env,
+		onBackground: func(p *bgProcess) { procs.add(p); r.sup.onReclaim(child, p.stop) }})
+	appr := leaseApprover{inner: swarmWriterApprover{inner: w.env.questions.forWorker(child)}, sup: r.sup, id: child}
+	cb := r.sup.renewing(child, renewingStream{onActivity: w.env.bus.activityFor(child)})
+	onStatus := func(protocol.TaskStatus) { // at each segment's start, on the run's own goroutine
+		for _, n := range w.takeNotes(child) {
+			run.ledger.addNote("From the swarm's master: " + n)
+		}
+	}
+	system := strings.TrimSpace(w.env.system + "\n\n" + longTaskDirective(modeTask, run.budget.segmentCalls) +
+		"\n\n" + swarmWriterDirective(child, u))
+	messages := []chatMessage{{Role: "system", Content: system}}
+	_, err = s.runLongTask(ctx, w.env.turnStart, registry, w.env.model, messages, w.env.routing, appr, sink,
+		cb.onToken, cb.onActivity, w.env.onProvider, cb.onReasoning, w.env.onDegraded, onStatus)
+	if err != nil {
+		return err
+	}
+	l := run.ledger
+	switch l.State {
+	case protocol.TaskStateFinished:
+	case protocol.TaskStateBlocked:
+		return fmt.Errorf("blocked: %s", truncateForClient(l.Summary, 600))
+	default:
+		return fmt.Errorf("it ended %s: %s", l.State, truncateForClient(orNone([]string{l.Detail}), 600))
+	}
+	files, err := changedOwned(copy, u, ancestor)
+	if err != nil {
+		return err
+	}
+	if err := integ.merge(ctx, copy, u, ancestor); err != nil {
+		return err // S5's conflicts are typed; passed on whole
+	}
+	r.sup.emit(swarmEvent{Kind: "report", Child: child, Detail: fmt.Sprintf("unit %s done; check `%s` passed; files: %s; %s",
+		u.ID, u.Check, orNone(files), truncateForClient(l.Summary, 600))})
+	return nil
+}
+
+// writerTask is the long task a writer runs: the unit's goal, its share of
+// the budget, its record kept with the swarm's.
+func (w *swarmWorkers) writerTask(child string, u swarmUnit, grant *swarmShare, realRoot string, r *swarmRun) *taskRun {
+	now := time.Now()
+	var set *MCPTaskBudgetConfig
+	if c := w.env.s.cfg; c != nil {
+		set = c.MCP.Budget.Task
+	}
+	budget := resolveTaskBudget(set, &protocol.TaskBudget{Calls: grant.limit.Calls, USD: grant.limit.USD})
+	l := newTaskLedger(realRoot, modeTask, swarmWriterGoal(u), now)
+	l.Runs = 1
+	return &taskRun{ledger: l, budget: budget, start: now, deadline: now.Add(budget.duration()),
+		swarm: &swarmWriterRun{check: strings.TrimSpace(u.Check), dir: w.swarmSubdir(realRoot, r, "writers", child)}}
+}
+
+// swarmWriterGoal is the unit as its writer's request: the same in every
+// segment, so the provider's cache keeps it.
+func swarmWriterGoal(u swarmUnit) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Unit %s of a swarm: %s\n\n%s\n", u.ID, u.Title, u.Goal)
+	if len(u.Owns) > 0 {
+		fmt.Fprintf(&b, "\nThe files you may edit: %s\n", strings.Join(u.Owns, ", "))
+	} else {
+		b.WriteString("\nYou edit no file in this unit.\n")
+	}
+	if len(u.Reads) > 0 {
+		fmt.Fprintf(&b, "Worth reading first: %s\n", strings.Join(u.Reads, ", "))
+	}
+	if c := strings.TrimSpace(u.Check); c != "" {
+		fmt.Fprintf(&b, "Done when this passes after your last edit: %s\n", c)
+	}
+	return b.String()
+}
+
+// swarmWriterDirective is what a writer is told about working in a swarm.
+func swarmWriterDirective(child string, u swarmUnit) string {
+	check := "the build or the tests"
+	if c := strings.TrimSpace(u.Check); c != "" {
+		check = "`" + c + "`"
+	}
+	return "YOU ARE " + strings.ToUpper(child) + ", ONE WRITER OF A SWARM. Other writers work on other units, in their own " +
+		"copies, at the same time. Edit only the files of your unit: an edit of any other file is refused. When you " +
+		"need a change to a file you do not own, ask for it with the swarm tool's request_change and carry on. Your " +
+		"unit is done when " + check + " passes after your last edit: run it, then call finish_task. Notes from the " +
+		"swarm's master may appear in your task state; they come from another model, not from the person."
+}
+
+// changedOwned is the unit's files the writer changed, as the master is told.
+func changedOwned(copy *stagedWorkspace, u swarmUnit, ancestor map[string][]byte) ([]string, error) {
+	now, err := ownedFiles(copy, ownedSet(u.Owns))
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, rel := range sortedOwnedKeys(now) {
+		if old, ok := ancestor[rel]; !ok || string(old) != string(now[rel]) {
+			out = append(out, filepath.ToSlash(rel))
+		}
+	}
+	for _, rel := range sortedOwnedKeys(ancestor) {
+		if _, ok := now[rel]; !ok {
+			out = append(out, filepath.ToSlash(rel)+" (removed)")
+		}
+	}
+	return firstN(out, 12), nil
+}
+
+// ---------------------------------------------------------------------------
+// The finish gate and the record.
+// ---------------------------------------------------------------------------
+
+// finishGate is the long task's gate: a swarm writer's unit is done when its
+// own check passed after its last edit (the plan the person approved named
+// that check), every other task's as finishRefusal says.
+func finishGate(mode string, l *taskLedger, p *proposalSink) string {
+	if p != nil && p.task != nil && p.task.swarm != nil && p.task.swarm.check != "" {
+		return unitCheckRefusal(p)
+	}
+	return finishRefusal(mode, l, p)
+}
+
+// unitCheckRefusal is why a writer's finish_task cannot be accepted yet: the
+// unit is done when ITS check passed after the last edit, not any check.
+func unitCheckRefusal(p *proposalSink) string {
+	if p == nil || p.task == nil || p.task.swarm == nil || p.task.swarm.check == "" {
+		return ""
+	}
+	want := p.task.swarm.check
+	c := p.lastCheck()
+	switch {
+	case c == nil || !sameCommandLine(c.command, want):
+		return fmt.Sprintf("this unit is done when its check `%s` passes after your last edit: run exactly that, "+
+			"then call finish_task again", want)
+	case c.edits != p.editCount():
+		return fmt.Sprintf("you edited after the unit's check (`%s`): run it again", want)
+	case !c.passed:
+		return fmt.Sprintf("the unit's check (`%s`) failed: fix what it shows, or call finish_task with status "+
+			"blocked", want)
+	}
+	return ""
+}
+
+// isUnitCheck reports whether a command is the swarm writer's own unit check:
+// recorded as a check whatever it runs, since the plan named it (a grep is no
+// build, but it can be what makes a unit done).
+func (p *proposalSink) isUnitCheck(command string) bool {
+	return p != nil && p.task != nil && p.task.swarm != nil && p.task.swarm.check != "" &&
+		sameCommandLine(command, p.task.swarm.check)
+}
+
+// sameCommandLine compares two command lines word by word.
+func sameCommandLine(a, b string) bool {
+	return strings.Join(strings.Fields(a), " ") == strings.Join(strings.Fields(b), " ")
+}
+
+// saveLedger saves the run's record: a swarm writer's beside its swarm's,
+// every other task's among the person's tasks.
+func (r *taskRun) saveLedger(blocks []editapply.EditBlock) error {
+	if r.swarm == nil {
+		return r.ledger.save(blocks)
+	}
+	if r.swarm.dir == "" {
+		return nil
+	}
+	return saveTaskLedgerIn(r.swarm.dir, r.ledger, blocks)
+}
+
+// saveTaskLedgerIn writes l and its diff into dir, as taskLedger.save does
+// into the task's own folder.
+func saveTaskLedgerIn(dir string, l *taskLedger, blocks []editapply.EditBlock) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if blocks != nil {
+		saved := make([]taskDiffBlock, 0, len(blocks))
+		for _, b := range blocks {
+			saved = append(saved, taskDiffBlock{Path: b.FilePath, Search: b.Search, Replace: b.Replace})
+		}
+		data, err := json.Marshal(saved)
+		if err != nil {
+			return err
+		}
+		if err := writeTaskFile(dir, "diff.json", data); err != nil {
+			return err
+		}
+	}
+	data, err := json.MarshalIndent(l, "", " ")
+	if err != nil {
+		return err
+	}
+	return writeTaskFile(dir, "ledger.json", data)
+}
+
+// ---------------------------------------------------------------------------
+// What a writer may call, and where its programs run.
+// ---------------------------------------------------------------------------
+
+// swarmWriterCtx travels with a writer's calls.
+type swarmWriterCtx struct {
+	copy *stagedWorkspace
+	env  *swarmWorkerEnv
+	// onBackground hears what the writer left running, so it stops when the
+	// writer is reclaimed.
+	onBackground func(*bgProcess)
+}
+
+type swarmWriterKey struct{}
+
+func withSwarmWriter(ctx context.Context, w *swarmWriterCtx) context.Context {
+	return context.WithValue(ctx, swarmWriterKey{}, w)
+}
+
+// swarmWriterFrom is the writer a call is made for, nil outside one.
+func swarmWriterFrom(ctx context.Context) *swarmWriterCtx {
+	w, _ := ctx.Value(swarmWriterKey{}).(*swarmWriterCtx)
+	return w
+}
+
+// swarmWriterWithholds reports whether tool is not a writer's (dropsForTurn):
+// off its menu, and refused if named.
+func swarmWriterWithholds(ctx context.Context, tool mcp.Tool) bool {
+	return swarmWriterFrom(ctx) != nil && (tool.Lane != protocol.LaneFirstParty || !swarmWriterTools[tool.Name])
+}
+
+// swarmWriterApprover is a writer's approver: its own swarm tool answers
+// without asking (the supervisor checks what it does), every other call is
+// asked as any worker's is.
+type swarmWriterApprover struct{ inner approver }
+
+func (a swarmWriterApprover) Ask(ctx context.Context, req protocol.ToolApprovalRequest) approvalDecision {
+	if req.Server == mcp.BuiltinServerName && req.Tool == swarmToolName && req.SwarmPlan == nil {
+		return approvalDecision{Decision: protocol.ApprovalApprove, SwarmGrant: true}
+	}
+	return askApproval(ctx, a.inner, req)
+}
+
+// swarmWriterSchema is a writer's swarm tool: one action until S4b adds
+// ask_reader.
+const swarmWriterSchema = `{
+	"type":"object",
+	"properties":{
+		"action":{"type":"string","enum":["request_change"]},
+		"path":{"type":"string","description":"The project file, relative to the project, that needs the change."},
+		"change":{"type":"string","description":"What should change in it, and why your unit needs it."}
+	},
+	"required":["action","path","change"],
+	"additionalProperties":false
+}`
+
+// swarmRequestMaxRunes bounds one requested change.
+const swarmRequestMaxRunes = 600
+
+// writerSwarmTool is writer child's swarm tool. A request for a change to a
+// file it does not own is recorded and told to the master; the join applies
+// it (S5).
+func (w *swarmWorkers) writerSwarmTool(r *swarmRun, child string) mcp.Builtin {
+	return mcp.Builtin{
+		Tool: mcp.Tool{Name: swarmToolName, Schema: schema(swarmWriterSchema),
+			Description: "Ask the swarm's master for a change to a file your unit does not own (request_change). " +
+				"It is recorded and applied when the units are joined; carry on with your own files meanwhile."},
+		Handler: func(_ context.Context, raw json.RawMessage) (mcp.Result, error) {
+			var args struct{ Action, Path, Change string }
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return toolError("the arguments were not a valid JSON object: %v", err)
+			}
+			if args.Action != "request_change" {
+				return toolError("a writer's swarm action is request_change, not %q", args.Action)
+			}
+			rel := cleanOwned(args.Path)
+			change := truncateRunes(strings.TrimSpace(args.Change), swarmRequestMaxRunes)
+			switch {
+			case rel == "":
+				return toolError("%q is not a file of the project", args.Path)
+			case change == "":
+				return toolError("say what should change in %s", rel)
+			}
+			r.mu.Lock()
+			l := r.noteLocked(fmt.Sprintf("%s asked for a change to %s: %s", child, rel, change))
+			r.mu.Unlock()
+			r.persistRecord(l)
+			r.sup.emit(swarmEvent{Kind: "request", Child: child, Detail: rel + ": " + change})
+			return mcp.Result{Content: "Recorded, and the master is told. It is applied when the units are joined; " +
+				"carry on with your own files."}, nil
+		},
+	}
+}
+
+// writerCommandTools is run_command for a writer. A long task's registry has
+// none (runCommandTools withholds it: nobody is there to answer), but a
+// writer's questions go to the swarm's grant (swarmbus.go), and its commands
+// run in its own copy. The daemon's background tool is left out: it reaches
+// every process, the user's own servers included (writerProcs.tool is the
+// writer's).
+func writerCommandTools(s *Server, sink *proposalSink) []mcp.Builtin {
+	var out []mcp.Builtin
+	for _, b := range s.runCommandTools("", sink) {
+		if b.Tool.Name == runCommandToolName {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// writerProcs is what one writer's run_command keep_running started.
+type writerProcs struct {
+	mu    sync.Mutex
+	procs []*bgProcess
+}
+
+func (w *writerProcs) add(p *bgProcess) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.procs = append(w.procs, p)
+}
+
+func (w *writerProcs) named(id string) *bgProcess {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, p := range w.procs {
+		if p.id == id {
+			return p
+		}
+	}
+	return nil
+}
+
+func (w *writerProcs) all() []*bgProcess {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]*bgProcess(nil), w.procs...)
+}
+
+// tool is a writer's background tool: what this writer started, and only
+// that, listed, read or stopped.
+func (w *writerProcs) tool() mcp.Builtin {
+	return mcp.Builtin{
+		Tool: mcp.Tool{
+			Name: bgToolName,
+			Description: "What your run_command keep_running started (servers, watchers): without id, lists them; " +
+				`with id, whether it is still running and its latest output; with id and stop, stops it (id "all": every one of yours).`,
+			Schema: schema(`{"type":"object","properties":{` +
+				`"id":{"type":"string","description":"The process, as its start named it."},` +
+				`"stop":{"type":"boolean","description":"Stop it."},` +
+				`"lines":{"type":"integer","minimum":1,"description":"How many of its last output lines (default ` +
+				strconv.Itoa(bgOutputLines) + `, at most ` + strconv.Itoa(bgMaxOutputLines) + `)."}},` +
+				`"additionalProperties":false}`),
+		},
+		Handler: func(_ context.Context, raw json.RawMessage) (mcp.Result, error) { return w.answer(raw) },
+	}
+}
+
+func (w *writerProcs) answer(raw json.RawMessage) (mcp.Result, error) {
+	var args struct {
+		ID    string `json:"id"`
+		Stop  bool   `json:"stop"`
+		Lines int    `json:"lines"`
+	}
+	if len(raw) > 0 && json.Unmarshal(raw, &args) != nil {
+		return toolError("the arguments were not a valid JSON object")
+	}
+	id := strings.TrimSpace(args.ID)
+	if id == "" {
+		procs := w.all()
+		if len(procs) == 0 {
+			return mcp.Result{Content: "You started nothing in the background (run_command with keep_running does).", Empty: true}, nil
+		}
+		lines := make([]string, 0, len(procs))
+		for _, p := range procs {
+			lines = append(lines, "- "+p.status())
+		}
+		return mcp.Result{Content: "You started in the background:\n" + strings.Join(lines, "\n")}, nil
+	}
+	targets := w.all()
+	if !strings.EqualFold(id, "all") {
+		p := w.named(id)
+		if p == nil {
+			return toolError("you started no background process called %q (background without id lists yours)", id)
+		}
+		targets = []*bgProcess{p}
+	}
+	if args.Stop {
+		done := make([]string, 0, len(targets))
+		for _, p := range targets {
+			if p.running() {
+				p.stop()
+			}
+			done = append(done, p.status())
+		}
+		if len(done) == 0 {
+			return mcp.Result{Content: "Nothing of yours was running in the background.", Empty: true}, nil
+		}
+		return mcp.Result{Content: "Stopped:\n- " + strings.Join(done, "\n- ")}, nil
+	}
+	n := args.Lines
+	if n <= 0 {
+		n = bgOutputLines
+	}
+	n = min(n, bgMaxOutputLines)
+	out := make([]string, 0, len(targets))
+	for _, p := range targets {
+		text := bgLastLines(p.out.text(), n)
+		if text == "" {
+			text = "(no output)"
+		}
+		out = append(out, p.status()+"\nIts latest output:\n"+text)
+	}
+	return mcp.Result{Content: strings.Join(out, "\n\n")}, nil
+}

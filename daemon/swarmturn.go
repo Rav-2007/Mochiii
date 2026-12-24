@@ -90,6 +90,11 @@ func (s *Server) swarmRequestRefused(ctx context.Context, req protocol.PromptReq
 		return fmt.Sprintf("%q is not a swarm child (master, r1, w2, ...)", req.SwarmChild)
 	case !s.agentModeEngaged(hs):
 		return "swarms need agent mode (tools); start the daemon with models.agent.json, as ./run-tui.sh does"
+	case (req.Swarm || req.SwarmAction == protocol.SwarmActionResume) && hs.HasCapability(protocol.CapCompactAgent):
+		// The compact agent's five tools have no swarm tool and none of a
+		// writer's commands: its master would answer in chat and plan nothing.
+		return "swarms need the full agent; this model on this computer runs as the compact agent (five tools), " +
+			"which cannot plan or work a swarm's units. /agent check tries it again"
 	case connFlagsOf(ctx).unattended:
 		return "a swarm needs a person to start its plan; headless swarms are not supported yet"
 	case req.Swarm && (strings.TrimSpace(req.Prompt) == "" || isGreetingOnly(req.Prompt)):
@@ -192,16 +197,29 @@ func mentionsChild(what, child string) bool {
 }
 
 // swarmEnv is what a swarm's writers and readers are built from (S4, S4b):
-// the bus they write through and the queue they ask in.
+// the bus they write through, the queue they ask in, and the turn they work
+// in.
 type swarmEnv struct {
-	bus       *swarmConn
-	questions *swarmQuestions
+	bus        *swarmConn
+	questions  *swarmQuestions
+	s          *Server
+	turnStart  time.Time
+	model      string
+	routing    providerRouting
+	system     string // the turn's system message, which each writer's opens with
+	onProvider func(string)
+	onDegraded func(protocol.Degradation)
+	clientPID  int // what a writer leaves running stops when this app quits (bgprocess.go)
 }
 
-// swarmHooksFor builds a swarm's writers and readers. Nil until they exist
-// (S4): a swarm is then refused before its turn, saying so. Tests put fakes
-// here.
-var swarmHooksFor func(swarmEnv) swarmHooks
+// swarmHooksFor builds a swarm's writers and readers (swarmwriter.go). Tests
+// put fakes here; nil refuses every swarm before its turn, saying so.
+var swarmHooksFor = newSwarmWorkers
+
+// swarmLaneWidth is how many of a swarm's children may call the provider at
+// once: the master, the readers, the writers and an integrator. A model on
+// this computer gets one (swarmlanes.go).
+const swarmLaneWidth = 1 + swarmMaxReaders + swarmMaxWriters + 1
 
 // turnQuestionEncoder is what a turn's approver writes its questions with:
 // the swarm's bus in a swarm's turn, the connection otherwise.
@@ -239,24 +257,42 @@ type swarmTurn struct {
 // runSwarmTurn runs a swarm in a turn: a new one from the request's goal, or a
 // saved one resumed. bus is the turn's writer and appr its approver, writing
 // through bus.
-func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver, req protocol.PromptRequest,
+func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver, proposals *proposalSink, req protocol.PromptRequest,
 	turnStart time.Time, registry *mcp.Registry, model string, messages []chatMessage, routing providerRouting,
 	stream renewingStream, onProvider func(string), onDegraded func(protocol.Degradation)) (agentResult, error) {
 	q := newSwarmQuestions(bus, appr, nil)
 	goal, _ := scrub(req.Prompt, s.noScrub())
 	t := &swarmTurn{s: s, q: q, total: swarmBudgetFor(req.TaskBudget), goal: goal}
+	system := ""
+	if len(messages) > 0 && messages[0].Role == "system" {
+		system = messages[0].Content
+	}
 	var hooks swarmHooks
 	if swarmHooksFor != nil {
-		hooks = swarmHooksFor(swarmEnv{bus: bus, questions: q})
+		env := swarmEnv{bus: bus, questions: q, s: s, turnStart: turnStart, model: model, routing: routing, system: system,
+			onProvider: onProvider, onDegraded: onDegraded}
+		if proposals != nil {
+			env.clientPID = proposals.clientPID
+		}
+		hooks = swarmHooksFor(env)
+	}
+	turnHooks, _ := hooks.(swarmTurnHooks)
+	if turnHooks != nil {
+		defer turnHooks.closeWorkers() // the integration copy, unless the review below took it
 	}
 	t.status = newSwarmStatusSender(bus, q, t.total, turnStart)
 	t.status.begin(swarmStatusTick)
 	defer t.status.end() // the last status goes out before the turn's Done
 
-	system := ""
-	if len(messages) > 0 && messages[0].Role == "system" {
-		system = messages[0].Content
-	}
+	// THE SWARM'S LANES (swarmlanes.go): its children share the provider, the
+	// machine's builds and the real project's one command at a time. A change
+	// of a provider lane's width is told to the master.
+	var bound atomic.Pointer[swarmRun]
+	ctx = withSwarmLanes(ctx, newSwarmLanes(swarmLaneWidth, s.logger, func(ev laneEvent) {
+		if r := bound.Load(); r != nil {
+			r.laneHeard(ev)
+		}
+	}))
 	// The master's steps are its own on the board, like every child's.
 	onActivity := stream.onActivity
 	stream.onActivity = func(a protocol.ToolActivity) {
@@ -277,7 +313,13 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 			onProvider: onProvider, onDegraded: onDegraded},
 		ConfirmPlan: t.confirmPlan,
 		OnChange:    t.status.changed,
-		OnRun:       t.status.onRun,
+		OnRun: func(r *swarmRun) {
+			bound.Store(r)
+			if turnHooks != nil {
+				turnHooks.bind(r)
+			}
+			t.status.onRun(r)
+		},
 	}
 	if req.SwarmAction == protocol.SwarmActionResume {
 		st.Goal, st.Resume = "", req.SwarmID
@@ -286,6 +328,17 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 		}
 	}
 	_, res, err := s.runSwarm(ctx, st)
+	// THE SWARM'S WORK IS REVIEWED AS ONE DIFF: the integration copy is the
+	// turn's working copy, which the turn's end offers as any turn's.
+	if turnHooks != nil && proposals != nil && ctx.Err() == nil {
+		if merged := turnHooks.handOver(); merged != nil {
+			proposals.discard()
+			proposals.stage, proposals.stageErr = merged, nil
+			if proposals.stageFrom == "" {
+				proposals.stageFrom = merged.real
+			}
+		}
+	}
 	var me *ModelError
 	switch {
 	case err == nil, ctx.Err() != nil, errors.As(err, &me):
