@@ -70,6 +70,9 @@ type serverExtras struct {
 	// githubCredPath is the file the GitHub token is kept in (githubcred.go).
 	// Empty means there is none -- every Server built outside main -- so a
 	// test never reads the developer's own token.
+	// background is what run_command keep_running started (bgprocess.go).
+	background backgroundSet
+
 	githubCredPath string
 	// github is what the daemon knows about GitHub (github.go).
 	github githubState

@@ -78,7 +78,8 @@ func forkFrom(base *stagedWorkspace) (*stagedWorkspace, error) {
 	}
 	st := &stagedWorkspace{real: base.real, root: root,
 		manifest: make(map[string]stagedFile, len(base.manifest)), touched: maps.Clone(base.touched),
-		byCommand: maps.Clone(base.byCommand), byScript: maps.Clone(base.byScript)}
+		byCommand: maps.Clone(base.byCommand), byScript: maps.Clone(base.byScript),
+		scope: base.scope.clone()} // a partial copy's fork is as partial (stagescope.go)
 	if st.touched == nil {
 		st.touched = map[string]bool{}
 	}

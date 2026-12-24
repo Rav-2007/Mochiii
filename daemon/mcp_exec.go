@@ -491,7 +491,7 @@ func (s *Server) builtinRepoMap(ctx context.Context) (mcp.Result, error) {
 		return toolError("this daemon has no workspace to map")
 	}
 	root := s.workspace
-	st := stageFromCtx(ctx)
+	st := stageFromCtx(ctx).whole() // a partial copy maps the real folder (stagescope.go)
 	if st != nil {
 		root = st.root
 	}
@@ -523,10 +523,10 @@ func (s *Server) builtinSandboxExecStaged(ctx context.Context, raw json.RawMessa
 	command := strings.TrimSpace(args.Command)
 
 	root := s.workspace
-	st, _ := proposals.workingCopy()
+	st := proposals.execCopy() // stagescope.go: nil for a partial copy that has reached no project
 	var before map[string]stagedState
 	if st != nil {
-		root = st.root
+		root = st.execRoot()
 		before = st.fileStates()
 	}
 	// A SWARM'S BUILDS SHARE THE MACHINE (swarmlanes.go); outside one, no wait.

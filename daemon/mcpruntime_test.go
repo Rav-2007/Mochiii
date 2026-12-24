@@ -285,6 +285,7 @@ func TestBuiltinListDirectoryHidesProtectedAndSecretNames(t *testing.T) {
 // even when consent is misconfigured.
 func TestBuiltinsAreConfinedAndReadOnly(t *testing.T) {
 	s := builtinTestServer(t)
+	withABackgroundProcess(s) // so the background tool is offered and checked
 	registry := mcp.NewRegistry(configPolicy{cfg: &Config{MCP: MCPConfig{Enabled: true}}}, 20)
 	for _, b := range s.builtinTools(&proposalSink{}, "") {
 		if err := registry.RegisterBuiltin(b); err != nil {
@@ -351,7 +352,10 @@ func TestBuiltinsAreConfinedAndReadOnly(t *testing.T) {
 		}
 		// run_skill_script (2026-12-08) writes as sandbox_exec does: only into the
 		// turn's working copy, whose changes reach the user as a reviewed diff.
-		if !tool.ReadOnlyHint && tool.Name != "sandbox_exec" && tool.Name != builtinRunSkillScriptName {
+		// background (2026-12-23) changes no file: it reads what run_command
+		// keep_running started printed, or stops that process.
+		if !tool.ReadOnlyHint && tool.Name != "sandbox_exec" && tool.Name != builtinRunSkillScriptName &&
+			tool.Name != bgToolName {
 			t.Errorf("built-in %q is not read-only. Lane A tools must not mutate the filesystem: "+
 				"a write tool belongs in the existing edit-proposal flow, where the user sees a diff", tool.Name)
 		}

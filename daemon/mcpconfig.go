@@ -1254,6 +1254,8 @@ var builtinToolClasses = map[string]builtinClass{
 	"restore_deleted": classChangesFiles,
 	// A real terminal command: unconfined, and it always asks (runcommand.go).
 	"run_command": classExecutes,
+	// Read and stop what run_command keep_running started, in this process (bgprocess.go).
+	"background": classConfined,
 	// Reads a skill the user or the project wrote, inside its folder (skills.go).
 	"read_skill":       classConfined,
 	"run_skill_script": classExecutes,

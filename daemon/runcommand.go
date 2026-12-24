@@ -55,7 +55,7 @@ func (s *Server) runCommandTools(mode string, proposals *proposalSink) []mcp.Bui
 	if isPlanMode(mode) || isCheckMode(mode) || isDocMode(mode) || isLongTaskMode(mode) {
 		return nil
 	}
-	return []mcp.Builtin{{
+	return append(s.backgroundTools(), mcp.Builtin{ // bgprocess.go: what keep_running started
 		Tool: mcp.Tool{
 			Name: runCommandToolName,
 			Description: "Run a shell command as if the user typed it in their own terminal: " +
@@ -67,11 +67,15 @@ func (s *Server) runCommandTools(mode string, proposals *proposalSink) []mcp.Bui
 				"wait until then. The copy leaves out .gitignored files (such as .env). Nothing can be typed into it: use " +
 				"non-interactive flags (-y, --yes); sudo cannot ask for a password, so tell the user to run such a command " +
 				"themselves. Output is kept to its last part. Times out after timeout_seconds (default " +
-				fmt.Sprintf("%d, at most %d).", int(runCommandTimeout/time.Second), int(maxRunCommandTimeout/time.Second)),
+				fmt.Sprintf("%d, at most %d). ", int(runCommandTimeout/time.Second), int(maxRunCommandTimeout/time.Second)) +
+				keepRunningSaid, // bgprocess.go
 			Schema: schema(`{"type":"object","properties":{` +
 				`"command":{"type":"string","description":"The command line, run by the user's shell."},` +
 				`"cwd":{"type":"string","description":"A folder inside the project to run it in; the project root when left out."},` +
-				`"timeout_seconds":{"type":"integer","minimum":1}},` +
+				`"timeout_seconds":{"type":"integer","minimum":1},` +
+				`"keep_running":{"type":"boolean","description":"Start something that keeps running -- a dev server, a backend, a watcher -- in the background, and return once it is serving."},` +
+				`"port":{"type":"integer","minimum":1,"maximum":65535,"description":"With keep_running: the port it should listen on. Set as PORT; moved to a free port if taken."},` +
+				`"wait_seconds":{"type":"integer","minimum":1,"description":"With keep_running: how long to wait for it to start serving (default 60 with a port, 15 without)."}},` +
 				`"required":["command"],"additionalProperties":false}`),
 			ExecutesCode: true,
 			Confined:     false,
@@ -83,7 +87,7 @@ func (s *Server) runCommandTools(mode string, proposals *proposalSink) []mcp.Bui
 		// project, and a call that may not run at all is refused before it (runplace.go).
 		Place:   func(raw json.RawMessage) (bool, string) { return s.runCommandPlacement(raw, proposals) },
 		WorkDir: proposals.copyRoot,
-	}}
+	})
 }
 
 // runCommandEnv is the daemon's environment without this product's

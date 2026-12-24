@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -489,7 +490,7 @@ func streamPromptWith(ctx context.Context, clientName, workspace, prompt, prompt
 		Session:         clientSession,
 		Conversation:    conversationID(), // conversation.go
 		Trace:           task.trace.ID(),
-		PromptExtras:    task.promptExtras(), // swarm.go: the skill, and a swarm's fields
+		PromptExtras:    task.promptExtras(os.Getpid()), // swarm.go; ClientPID: what it starts stops when this app quits
 	}); err != nil {
 		if ctx.Err() != nil {
 			return

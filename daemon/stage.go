@@ -90,7 +90,8 @@ type stagedWorkspace struct {
 	// are its leftovers, and those stay "created by a command, not offered".
 	// Never `touched`, which says an edit tool wrote the file.
 	byScript map[string]string
-	reshaped int // deletes, moves and restores of the real project followed (stage_fileops.go)
+	reshaped int         // deletes, moves and restores of the real project followed (stage_fileops.go)
+	scope    *stageScope // a partial copy's parts (stagescope.go); nil: the whole project
 	// owns is the files an edit may change in a swarm worker's copy
 	// (swarmisolation.go); nil, as in every other copy, is all of them.
 	owns *ownership
@@ -262,24 +263,23 @@ func newStagedWorkspace(realRoot string) (*stagedWorkspace, error) {
 	return st, nil
 }
 
-func (st *stagedWorkspace) copyFrom() error {
+func (st *stagedWorkspace) copyTree(start string) error { // copyFrom, takeIn: stagescope.go
 	ignore := newGitignoreMatcher(st.real)
-	var files int
-	var bytes int64
+	files, bytes := st.counters()
 	// THE COPIES ARE NEVER COPIED (found 2026-12-21). They live under the user's
 	// cache folder (stageParentDir), and a project that is the home folder, or
 	// holds it, holds that folder too: the walk went into the copy it was writing,
 	// and again inside that, until a name was too long and the turn had no working
 	// copy at all. Every turn's copies are left out, this one's and any other's.
 	copies := filepath.Dir(st.root)
-	return filepath.WalkDir(st.real, func(path string, d fs.DirEntry, err error) error {
+	return filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if path == st.real {
+			if path == start {
 				return err
 			}
 			return nil //nolint:nilerr // an unreadable entry is left out, never fatal
 		}
-		if path == st.real {
+		if path == start {
 			return nil
 		}
 		rel, err := filepath.Rel(st.real, path)
@@ -312,7 +312,7 @@ func (st *stagedWorkspace) copyFrom() error {
 		case !d.Type().IsRegular():
 			return nil
 		}
-		if ignore.matchFile(rel) {
+		if ignore.matchFile(rel) || st.copied(rel) {
 			return nil
 		}
 		info, err := d.Info()
@@ -321,7 +321,7 @@ func (st *stagedWorkspace) copyFrom() error {
 		}
 		// Counted as measureForCopy counts (stagesize.go), so the user is told
 		// which limit was crossed.
-		if err := stageCountLimit(st.real, &files, &bytes, info.Size()); err != nil {
+		if err := stageCountLimit(st.real, files, bytes, info.Size()); err != nil {
 			return err
 		}
 		if err := copyRegularFile(path, target, info.Mode().Perm()); err != nil {
@@ -804,7 +804,7 @@ func (s *Server) newTurnSink(mode string, spec *activeSpec, messages []chatMessa
 		checking:  isCheckMode(mode),
 		building:  isBuildMode(mode),
 	}
-	sink.stageFrom, sink.stageErr = measuredSource(sink.stageFrom) // stagesize.go: too large, no copy
+	sink.measureCopy() // stagescope.go: too large to copy whole, a copy of the projects worked on
 	// Not in a check: it edits nothing, and its own directive says its commands run in a throwaway copy.
 	if note := turnCopyNote(sink); note != "" && !sink.checking {
 		messages = withSystemNote(messages, note)

@@ -43,20 +43,14 @@ type approvalDecision struct {
 	// Cause names why a denial happened, for the audit record. Empty when the
 	// call was approved.
 	Cause string
-	// Waited is how long the human took. The caller pushes the turn deadline out
-	// by this much: mcp.budget.turn_timeout_seconds exists to bound MACHINE
-	// work, and killing the turn of a user who paused to read the arguments
-	// would punish exactly the care this prompt is asking them to take.
-	Waited time.Duration
-	Auto   bool // a plain yes the client's auto-approve mode gave (answeredByAutoApprove)
-	// Headless marks an answer an unattended run's flags gave (headless.go).
-	Headless bool
-	// SwarmGrant marks a yes the daemon gave itself, for a swarm the person
-	// started, to a call auto-approve's rule would answer (swarmbus.go).
-	SwarmGrant bool
-	// Revise is what the person asked to change about a swarm's plan, with
-	// their no to its card (swarmplanedit.go). "" for every other answer.
-	Revise string
+	// Waited is how long the human took. The caller pushes the turn deadline out by this much:
+	// mcp.budget.turn_timeout_seconds exists to bound MACHINE work, and killing the turn of a user
+	// who paused to read the arguments would punish exactly the care this prompt is asking them to take.
+	Waited     time.Duration
+	Auto       bool   // a plain yes the client's auto-approve mode gave (answeredByAutoApprove)
+	Headless   bool   // an answer an unattended run's flags gave (headless.go)
+	SwarmGrant bool   // a yes the daemon gave itself, in a swarm, as auto's rule would (swarmbus.go)
+	Revise     string // with a no to a swarm's plan card, what the person asked to change (swarmplanedit.go)
 }
 
 func (d approvalDecision) approved() bool {
@@ -97,10 +91,7 @@ func denied(cause string, waited time.Duration) approvalDecision {
 // served by one goroutine (serveConn), and the loop asks one question at a time
 // by design.
 type connApprover struct {
-	// enc writes the question. Usually the connection's *json.Encoder; in a
-	// swarm, the swarm's locked writer (swarmbus.go), so a question and the
-	// workers' activity are never written at the same moment.
-	enc    messageEncoder
+	enc    messageEncoder // the connection's, or in a swarm its locked writer (swarmbus.go)
 	dec    *json.Decoder
 	lc     *limitedConn
 	logger *log.Logger
@@ -121,11 +112,6 @@ type connApprover struct {
 	// remaining call in the turn would try to ask again on a decoder that can
 	// no longer produce anything.
 	closed bool
-}
-
-// messageEncoder is what writes one message to the connection.
-type messageEncoder interface {
-	Encode(v any) error
 }
 
 // Ask sends one approval request and waits for its answer.
@@ -275,8 +261,7 @@ func (a *connApprover) Ask(ctx context.Context, req protocol.ToolApprovalRequest
 	if cause != "" {
 		a.logger.Printf("agent: refusing %s__%s: %s", req.Server, req.Tool, cause)
 	}
-	return approvalDecision{Decision: decision, Cause: cause, Waited: waited, Auto: auto,
-		Revise: planRevision(req, decision, cause, raw)}
+	return approvalDecision{Decision: decision, Cause: cause, Waited: waited, Auto: auto, Revise: planRevision(req, decision, cause, raw)}
 }
 
 // answersAnotherQuestion reports whether raw is a well-formed approval response
