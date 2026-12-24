@@ -381,3 +381,18 @@ func (l *childLink) unreported(provider string) {
 		l.onBill(0, 0)
 	}
 }
+
+// addUnbilled counts a call whose bill never came. One cut off before it
+// (ended false) is addUnreported's. One that ended normally with no usage, as
+// a local server's do, adds nothing to the turn's tally (/usage says it does
+// not know rather than guessing) but is still a call to a swarm child's part:
+// otherwise a swarm's call budget never moves on such a server.
+func (t *usageTally) addUnbilled(provider string, ended bool) {
+	if !ended {
+		t.addUnreported(provider)
+		return
+	}
+	if t != nil && t.child != nil && t.child.onBill != nil {
+		t.child.onBill(0, 0)
+	}
+}
