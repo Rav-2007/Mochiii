@@ -725,14 +725,14 @@ func streamCompletion(ctx context.Context, apiBase, apiKey, model string, messag
 	// A CALL CUT OFF BEFORE ITS BILL ARRIVED STILL COUNTS (/usage). The usage
 	// chunk comes last, so a stop, a stall or a broken stream loses it, and the
 	// provider may have charged for the call all the same. It is counted with
-	// its cost unknown -- never estimated. A stream that ends normally with no
-	// usage (a local server that sends none) adds nothing, as before.
+	// its cost unknown -- never estimated. One that ends normally with no usage
+	// (a server that sends none) is still a call to a swarm's budget (usage.go).
 	billed, ended := false, false
 	// servedBy is the host that answered, once the stream names one.
 	servedBy := ""
 	defer func() {
-		if !billed && !ended {
-			usageTallyFrom(ctx).addUnreported(servedBy)
+		if !billed {
+			usageTallyFrom(ctx).addUnbilled(servedBy, ended)
 		}
 	}()
 
