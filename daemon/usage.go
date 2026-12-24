@@ -55,12 +55,7 @@ type usageTally struct {
 	// limits is an unattended run's own limits (headless.go), which each
 	// call's bill is counted toward as well; nil for every other connection.
 	limits *connLimits
-	// parent and onBill are set on a swarm child's tally (withChildTally):
-	// every call is also added to the turn's tally, which alone logs it and
-	// counts it toward the limits, and onBill charges it to the child's part
-	// of the swarm's budget.
-	parent *usageTally
-	onBill func(tokens int, usd float64)
+	child  *childLink // set on a swarm child's tally only (withChildTally)
 }
 
 type usageTallyKey struct{}
@@ -69,25 +64,6 @@ type usageTallyKey struct{}
 func withUsageTally(ctx context.Context) (context.Context, *usageTally) {
 	t := &usageTally{}
 	return context.WithValue(ctx, usageTallyKey{}, t), t
-}
-
-// withChildTally gives one child of a swarm its own tally inside the turn's.
-// The child's loop reads its own spend from it (a writer's long task is held
-// to its own share, not to the whole swarm's spend); every call still reaches
-// the turn's tally, so /usage, the session and day limits and an unattended
-// run's limits see all of it, counted once. onBill is told each call's bill,
-// including a call whose bill never came (as 0 tokens and $0: the call still
-// counts toward a call budget).
-//
-// The parent is always the TURN's tally, never another child's: a reader
-// answering the master's ask runs inside the master's call, and a chain would
-// charge that answer to the master's part as well as the readers'.
-func withChildTally(ctx context.Context, onBill func(tokens int, usd float64)) context.Context {
-	root := usageTallyFrom(ctx)
-	for root != nil && root.parent != nil {
-		root = root.parent
-	}
-	return context.WithValue(ctx, usageTallyKey{}, &usageTally{parent: root, onBill: onBill})
 }
 
 // usageTallyFrom returns the turn's tally, or nil outside a turn -- and a nil
@@ -131,10 +107,7 @@ func (t *usageTally) add(c chunkUsage, provider string) {
 	}
 	t.spend.add(t.session, c.PromptTokens+c.CompletionTokens, billed)
 	t.limits.bill(c.PromptTokens, c.CompletionTokens, c.Cost)
-	t.parent.add(c, provider)
-	if t.onBill != nil {
-		t.onBill(c.PromptTokens+c.CompletionTokens, billed)
-	}
+	t.child.billed(c, provider, billed)
 
 	if t.logger != nil {
 		cost := "not reported"
@@ -159,10 +132,7 @@ func (t *usageTally) addUnreported(provider string) {
 	t.u.CostMissing = true
 	t.mu.Unlock()
 	t.limits.unreported()
-	t.parent.addUnreported(provider)
-	if t.onBill != nil {
-		t.onBill(0, 0)
-	}
+	t.child.unreported(provider)
 
 	if t.logger != nil {
 		t.logger.Printf("model API usage: provider=%q -- the call ended before its usage arrived (cost unknown)", provider)
@@ -207,8 +177,8 @@ func (t *usageTally) spendReached() *spendStop {
 	if t == nil {
 		return nil
 	}
-	if t.parent != nil { // a swarm child is held to the turn's limits
-		return t.parent.spendReached()
+	if t.child != nil { // a swarm child is held to the turn's limits
+		return t.child.parent.spendReached()
 	}
 	if stop := t.limits.reached(); stop != nil {
 		return &spendStop{which: spendStopRun, run: stop}
@@ -223,8 +193,8 @@ func (t *usageTally) spendReached() *spendStop {
 // spendReport is where the two limits stand, for the turn's last message,
 // with the one-time warning when this turn passed the mark.
 func (t *usageTally) spendReport() *protocol.SpendStatus {
-	if t != nil && t.parent != nil {
-		return t.parent.spendReport()
+	if t != nil && t.child != nil {
+		return t.child.parent.spendReport()
 	}
 	if t == nil || t.spend == nil {
 		return nil
@@ -358,4 +328,56 @@ func (s *Server) sendDone(enc *json.Encoder, resp protocol.TokenResponse) error 
 		s.stopped.hold(resp.Usage)
 	}
 	return err
+}
+
+// withChildTally gives one child of a swarm its own tally inside the turn's.
+// The child's loop reads its own spend from it (a writer's long task is held
+// to its own share, not to the whole swarm's spend); every call still reaches
+// the turn's tally, so /usage, the session and day limits and an unattended
+// run's limits see all of it, counted once. onBill is told each call's bill,
+// including a call whose bill never came (as 0 tokens and $0: the call still
+// counts toward a call budget).
+//
+// The parent is always the TURN's tally, never another child's: a reader
+// answering the master's ask runs inside the master's call, and a chain would
+// charge that answer to the master's part as well as the readers'.
+func withChildTally(ctx context.Context, onBill func(tokens int, usd float64)) context.Context {
+	root := usageTallyFrom(ctx)
+	if root != nil && root.child != nil {
+		root = root.child.parent
+	}
+	return context.WithValue(ctx, usageTallyKey{}, &usageTally{child: &childLink{parent: root, onBill: onBill}})
+}
+
+// childLink ties a swarm child's tally to the turn's: every call is also added
+// to the turn's tally, which alone logs it and counts it toward the limits,
+// and onBill charges it to the child's part of the swarm's budget. Kept at the
+// end of the file, as withChildTally is, so usageTally.add keeps its place.
+type childLink struct {
+	parent *usageTally
+	onBill func(tokens int, usd float64)
+}
+
+// billed passes one call's bill on; a nil link (every tally but a swarm
+// child's) passes nothing.
+func (l *childLink) billed(c chunkUsage, provider string, usd float64) {
+	if l == nil {
+		return
+	}
+	l.parent.add(c, provider)
+	if l.onBill != nil {
+		l.onBill(c.PromptTokens+c.CompletionTokens, usd)
+	}
+}
+
+// unreported passes on a call whose bill never came, as 0 tokens and $0: the
+// call still counts toward a call budget.
+func (l *childLink) unreported(provider string) {
+	if l == nil {
+		return
+	}
+	l.parent.addUnreported(provider)
+	if l.onBill != nil {
+		l.onBill(0, 0)
+	}
 }
