@@ -75,9 +75,11 @@ type PromptExtras struct {
 	// TaskReview is how the review of Task's changes ended, sent with
 	// TaskActionReviewed (taskreview.go). Additive.
 	TaskReview *TaskReview `json:"task_review,omitempty"`
-	// Swarm is the goal of a swarm to start (swarm.go); with SwarmAction it
-	// may be empty. Sent only by a client that declared CapSwarm. Additive.
-	Swarm string `json:"swarm,omitempty"`
+	// Swarm says the prompt is the goal of a swarm to start (swarm.go). The
+	// goal goes only as the prompt, so the daemon scrubs it like any question
+	// before anything keeps it. Sent only by a client that declared CapSwarm.
+	// Additive.
+	Swarm bool `json:"swarm,omitempty"`
 	// SwarmAction is one of the SwarmAction* values; "" starts Swarm.
 	SwarmAction string `json:"swarm_action,omitempty"`
 	// SwarmID names the swarm an action is about: an ID from a SwarmStatus,

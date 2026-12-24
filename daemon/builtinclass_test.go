@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -54,6 +55,8 @@ func TestBuiltinClassTableMatchesTheTools(t *testing.T) {
 	s.github.loaded = true
 	s.github.cred = githubCredential{Token: "t", Repos: map[string]string{s.workspace: "o/r"}}
 	tools = append(tools, s.githubTools()...)
+	// And a swarm's tool, which exists only in a swarm's turn (swarmturn.go).
+	tools = append(tools, newSwarmRun(newSwarmSupervisor(context.Background()), newSwarmBudget(swarmAmount{Calls: 1, USD: 1}), nil).swarmTool())
 
 	// ANTI-VACUITY: a table checked against nothing agrees with everything.
 	if len(tools) < 10 {

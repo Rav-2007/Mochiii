@@ -51,7 +51,7 @@ type swarmFields struct {
 // promptExtras is the request's PromptExtras: the skill run for it, and a
 // swarm's fields.
 func (t taskFields) promptExtras() protocol.PromptExtras {
-	return protocol.PromptExtras{Skill: t.skill, Swarm: t.swarm.goal, SwarmAction: t.swarm.action,
+	return protocol.PromptExtras{Skill: t.skill, Swarm: t.swarm.goal != "", SwarmAction: t.swarm.action,
 		SwarmID: t.swarm.id, SwarmChild: t.swarm.child}
 }
 
@@ -78,6 +78,10 @@ type swarmState struct {
 	planShown, endShown string
 	// edit is the change being written to the plan card (swarmplanedit.go).
 	edit swarmPlanEdit
+	// stream is the stream of the turn the swarm's statuses came on: the board
+	// is drawn only while that turn is in flight, so a swarm stopped with esc
+	// is not drawn again under the next, ordinary turn.
+	stream chan tea.Msg
 	// budget is the next swarm's budget, from /swarm budget.
 	budget *protocol.TaskBudget
 }
@@ -149,6 +153,7 @@ func validSwarmChild(s string) bool {
 // beginSwarmTurn sends a swarm request as a turn.
 func (m chatModel) beginSwarmTurn(shown string, f swarmFields) (tea.Model, tea.Cmd) {
 	m.swarm.active = f.action == "" || f.action == protocol.SwarmActionResume
+	m.swarm.stream = nil // the first status of the turn says which stream is the swarm's
 	m.swarm.steps = map[string][]activityView{}
 	m.swarm.rev++
 	prompt := f.goal
@@ -162,11 +167,15 @@ func (m chatModel) beginSwarmTurn(shown string, f swarmFields) (tea.Model, tea.C
 	return m.beginTaskTurn(shown, prompt, "", taskFields{budget: budget, swarm: f})
 }
 
+// swarmDefaultBudgetText is the daemon's default budget for a swarm, as
+// daemon/swarmturn.go sets it (swarmDefaultUSD, swarmDefaultCalls).
+const swarmDefaultBudgetText = "$2.00 and 600 model calls"
+
 // setSwarmBudget sets the next swarm's budget; "" says what it is.
 func (m *chatModel) setSwarmBudget(args string) string {
 	if args == "" {
 		if m.swarm.budget == nil {
-			return "swarm budget: the daemon's default (models.json budget.swarm)"
+			return "swarm budget: the daemon's default, " + swarmDefaultBudgetText
 		}
 		return "swarm budget: " + describeTaskBudget(m.swarm.budget)
 	}
@@ -177,6 +186,11 @@ func (m *chatModel) setSwarmBudget(args string) string {
 	b, err := parseTaskBudget(args) // task.go: the same words as /task budget
 	if err != nil {
 		return "swarm budget: " + err.Error()
+	}
+	if b.Minutes > 0 {
+		// Taken and dropped would be worse than refused: the person would
+		// think the swarm stops at that time.
+		return "swarm budget: a swarm's budget is dollars and model calls; it has no time limit (/swarm budget $3 900 calls)"
 	}
 	m.swarm.budget = b
 	return "swarm budget for the next swarm: " + describeTaskBudget(b)
@@ -198,6 +212,9 @@ func (m chatModel) handleSwarmStatus(msg swarmStatusMsg) (tea.Model, tea.Cmd) {
 	}
 	st := msg.status
 	m.swarm.status = &st
+	if m.swarm.active && m.swarm.stream == nil {
+		m.swarm.stream = m.streamCh
+	}
 	if st.ID != "" && len(st.Units) > 0 && m.swarm.planShown != st.ID && st.Phase != protocol.SwarmPhasePlanning &&
 		st.Phase != protocol.SwarmPhaseWaiting {
 		m.swarm.planShown = st.ID

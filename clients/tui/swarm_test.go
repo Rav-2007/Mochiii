@@ -31,9 +31,11 @@ func TestTheSwarmCommandsReachTheWire(t *testing.T) {
 	} {
 		t.Run(c.raw, func(t *testing.T) {
 			_, req := typedRequest(t, newTestModel(), c.raw)
-			if req.Swarm != c.goal || req.SwarmAction != c.action || req.SwarmID != c.id || req.SwarmChild != c.child ||
+			// The goal goes once, as the prompt the daemon scrubs; Swarm only
+			// says it is a swarm's.
+			if req.Swarm != (c.goal != "") || req.SwarmAction != c.action || req.SwarmID != c.id || req.SwarmChild != c.child ||
 				req.Prompt != c.prompt {
-				t.Errorf("wire = swarm %q, action %q, id %q, child %q, prompt %q; want %q, %q, %q, %q, %q",
+				t.Errorf("wire = swarm %v, action %q, id %q, child %q, prompt %q; want goal %q, %q, %q, %q, %q",
 					req.Swarm, req.SwarmAction, req.SwarmID, req.SwarmChild, req.Prompt, c.goal, c.action, c.id, c.child, c.prompt)
 			}
 			if req.Mode != "" || req.Task != "" || req.TaskAction != "" {
@@ -47,9 +49,9 @@ func TestTheSwarmCommandsReachTheWire(t *testing.T) {
 // swarm that runs: a review spends nothing.
 func TestTheSwarmBudgetGoesWithTheNextSwarm(t *testing.T) {
 	m := newTestModel()
-	m.swarm.budget = &protocol.TaskBudget{Minutes: 30, USD: 1.5}
+	m.swarm.budget = &protocol.TaskBudget{Calls: 300, USD: 1.5}
 	_, req := typedRequest(t, m, "/swarm split the parser")
-	if req.TaskBudget == nil || req.TaskBudget.Minutes != 30 || req.TaskBudget.USD != 1.5 {
+	if req.TaskBudget == nil || req.TaskBudget.Calls != 300 || req.TaskBudget.USD != 1.5 {
 		t.Errorf("the swarm's budget did not go with it: %+v", req.TaskBudget)
 	}
 	_, req = typedRequest(t, m, "/swarm review")
@@ -63,7 +65,9 @@ func TestTheSwarmCommandsAnsweredHere(t *testing.T) {
 	for _, c := range []struct{ raw, want string }{
 		{"/swarm", "usage: /swarm <goal>"},
 		{"/swarm log", "usage: /swarm log <child>"},
-		{"/swarm budget 45m $2", "swarm budget for the next swarm"},
+		{"/swarm budget $2 300 calls", "swarm budget for the next swarm"},
+		{"/swarm budget 45m $2", "it has no time limit"}, // refused, not dropped
+		{"/swarm budget", "the daemon's default, $2.00 and 600 model calls"},
 		{"/swarm budget 1 hour", "swarm budget:"}, // a budget mistyped is not a goal
 	} {
 		t.Run(c.raw, func(t *testing.T) {
@@ -96,6 +100,7 @@ func swarmTurn() chatModel {
 	m.state = stateStreaming
 	m.streamCh = make(chan tea.Msg, 4)
 	m.swarm.active = true
+	m.swarm.stream = m.streamCh
 	return m
 }
 
@@ -239,6 +244,13 @@ func TestTheBoardShowsEachAgentAsATree(t *testing.T) {
 
 // The board is drawn only while a swarm's turn runs.
 func TestTheBoardIsDrawnOnlyWhileASwarmRuns(t *testing.T) {
+	// The first status of a swarm's turn ties the board to that turn.
+	fresh := swarmTurn()
+	fresh.swarm.stream = nil
+	next, _ := fresh.handleSwarmStatus(swarmStatusMsg{swarmStatus(protocol.SwarmPhaseRunning)})
+	if fresh = next.(chatModel); fresh.swarm.stream != fresh.streamCh || fresh.swarmTail() == "" {
+		t.Fatal("the swarm's first status did not tie the board to its turn")
+	}
 	m := swarmTurn()
 	st := swarmStatus(protocol.SwarmPhaseRunning)
 	m.swarm.status = &st
@@ -250,6 +262,9 @@ func TestTheBoardIsDrawnOnlyWhileASwarmRuns(t *testing.T) {
 		"turn over": func(m *chatModel) { m.state = stateIdle },
 		"not swarm": func(m *chatModel) { m.swarm.active = false },
 		"no status": func(m *chatModel) { m.swarm.status = nil },
+		// A swarm stopped with esc leaves its last status saying running; the
+		// next, ordinary turn has a stream of its own.
+		"another turn": func(m *chatModel) { m.streamCh = make(chan tea.Msg, 4) },
 	} {
 		mm := swarmTurn()
 		mm.swarm.status = &st

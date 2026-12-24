@@ -30,7 +30,7 @@ func (m *chatModel) swarmTail() string {
 // swarmBoard is the board of the swarm in flight, "" when none runs.
 func (m *chatModel) swarmBoard() string {
 	st := m.swarm.status
-	if !m.turnInFlight() || !m.swarm.active || st == nil || swarmEnded(st.Phase) {
+	if !m.turnInFlight() || !m.swarm.active || m.swarm.stream != m.streamCh || st == nil || swarmEnded(st.Phase) {
 		return ""
 	}
 	key := swarmBoardKey{status: st, rev: m.swarm.rev, width: m.viewport.Width, secs: m.elapsed.secs,

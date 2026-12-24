@@ -44,6 +44,14 @@ func (s *Server) runAgentTurn(
 	ctx, tw := newTurnWriter(ctx, enc)
 	defer tw.done()
 	writeToClient := tw.write
+	// A SWARM'S TURN writes everything through one bus (swarmturn.go,
+	// swarmbus.go): its children write at once, and a question being answered
+	// holds the rest back, so nothing in the turn may write past it.
+	var bus *swarmConn
+	if isSwarmRequest(promptReq) {
+		bus = newSwarmConn(tw.write, enc, s.logger)
+		writeToClient = bus.send
+	}
 
 	// What this turn reads from the web, so the answer can say so (websources.go).
 	ctx, pages := withPagesRead(ctx)
@@ -59,7 +67,7 @@ func (s *Server) runAgentTurn(
 	// the very connection the answer is streaming over, so it dies when the
 	// connection does. A per-turn grant the user gives inside it cannot outlive
 	// it either -- that state lives on agentTurn, not here and not on Server.
-	appr := forUnattended(ctx, &connApprover{enc: enc, dec: dec, lc: lc, logger: s.logger}) // headless.go
+	appr := forUnattended(ctx, &connApprover{enc: turnQuestionEncoder(bus, enc), dec: dec, lc: lc, logger: s.logger}) // headless.go
 
 	// A turn with an active spec may offer and honour a grant for one exact
 	// command while that spec stays active (specgrant.go). The grants come
@@ -182,6 +190,10 @@ func (s *Server) runAgentTurn(
 		// A rate limit is waited out, up to a minute or so (retry.go), and an answer the
 		// backup gave says so (fallback.go): a waiting task would look like a hung one.
 		ctx := withWaitCredit(withFallbackNotice(withRetryNotice(ctx, func(wait time.Duration) { onActivity(rateLimitWait(wait)) }), onDegraded)) // carryon.go
+		if bus != nil {
+			return s.runSwarmTurn(ctx, bus, appr, promptReq, turnStart, registry, model, messages, routing,
+				renewingStream{onToken: onToken, onReasoning: onReasoning, onActivity: onActivity}, onProvider, onDegraded)
+		}
 		if task != nil {
 			// A long task runs its own segments; a pipeline does not apply.
 			if len(phases) > 0 {

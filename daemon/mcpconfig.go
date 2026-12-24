@@ -1244,6 +1244,10 @@ var builtinToolClasses = map[string]builtinClass{
 	// It runs a read-only sub-search; each tool call inside it is asked about
 	// on its own (investigate.go).
 	"investigate": classConfined,
+	// Registered only in a swarm's turn, for its master (swarmmaster.go): it
+	// plans, starts and asks readers, waits and finishes; each child's own
+	// calls are asked about on their own (swarmturn.go).
+	"swarm": classConfined,
 	// They change real files when allowed, so they always ask (fileops.go).
 	"delete_path":     classChangesFiles,
 	"move_path":       classChangesFiles,
