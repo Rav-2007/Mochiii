@@ -247,6 +247,13 @@ func (b *swarmBudget) poolLeft(p swarmPool) bool {
 	return !b.left[p].spentOut(b.tokensBounded)
 }
 
+// leftIn is what p has left.
+func (b *swarmBudget) leftIn(p swarmPool) swarmAmount {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.left[p]
+}
+
 // spentFraction is the largest share of the total spent in any bounded
 // measure: 0.8 is when the master is told to finish.
 func (b *swarmBudget) spentFraction() float64 {

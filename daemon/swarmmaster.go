@@ -83,6 +83,10 @@ type swarmRun struct {
 	budget     *swarmBudget
 	hooks      swarmHooks
 	maxWriters int
+	// deadline is the swarm's one deadline (see swarmBudget): a long task's
+	// time budget (mcp.budget.task.max_minutes), from when its master starts.
+	// Set once, before any child runs.
+	deadline time.Time
 
 	mu        sync.Mutex
 	units     []swarmUnit
@@ -725,10 +729,18 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 		msgs[1].Content += "\n\n" + t.resume // fenced and neutralised by renderSwarmState
 	}
 	defer func() { r.recordEnd(r.outcome(ctx, err)) }()
+	if r.deadline.IsZero() {
+		r.deadline = time.Now().Add(resolveTaskBudget(s.cfg.MCP.Budget.Task, nil).duration())
+	}
+	// The master's steps are its pool's calls and its time is the swarm's,
+	// not an ordinary turn's 8 steps and 10 minutes: one spawn and a few waits
+	// used those up, and the master stopped with units still running.
 	stream := r.sup.renewing("master", t.stream)
 	appr := leaseApprover{inner: t.appr, sup: r.sup, id: "master"}
 	var loopErr error
 	spawnErr := r.sup.spawn("master", childMaster, func(mctx context.Context) error {
+		mctx = withOwnLimits(mctx, &loopLimits{role: &roleSwarmMaster,
+			calls: max(r.budget.leftIn(poolMaster).Calls, 1), deadline: r.deadline})
 		mctx = r.billed(mctx, "master", func(a swarmAmount) bool { return r.budget.spendPool(poolMaster, a) },
 			func() { _ = r.sup.stopWith("master", errMasterBudgetSpent) })
 		res, loopErr = s.runAgentLoop(mctx, t.turnStart, t.registry, t.model, t.mode, msgs, t.routing, appr,
@@ -785,4 +797,45 @@ func (r *swarmRun) outcome(ctx context.Context, err error) (state, detail string
 	defer r.mu.Unlock()
 	return swarmStateFinished, fmt.Sprintf("%d of %d unit(s) done, %d failed", r.countLocked(unitDone), len(r.units),
 		r.countLocked(unitFailed))
+}
+
+// loopLimits are a loop's own step and time ceilings, IN PLACE OF the turn's,
+// as a long task's segment has (segmentBudget, which says why replacing is
+// right): a swarm is the user choosing a size for the work, and its master's
+// calls are its pool of the swarm's budget, which stops it on its own
+// (swarmRun.billed). The session's and the day's limits, and an unattended
+// run's, still apply: they are asked through the turn's tally.
+//
+// They ride in the context but bind only the loop of the role they name, so
+// a loop started inside one of the master's tool calls is held to its own
+// turn's ceilings, not given the master's.
+type loopLimits struct {
+	role     *agentRole
+	calls    int
+	deadline time.Time
+}
+
+type loopLimitsKey struct{}
+
+func withOwnLimits(ctx context.Context, l *loopLimits) context.Context {
+	return context.WithValue(ctx, loopLimitsKey{}, l)
+}
+
+// ownLimitsFor is the limits set for role's loop, or nil.
+func ownLimitsFor(ctx context.Context, role *agentRole) *loopLimits {
+	l, _ := ctx.Value(loopLimitsKey{}).(*loopLimits)
+	if l == nil || role == nil || l.role != role {
+		return nil
+	}
+	return l
+}
+
+// apply puts the limits in place of bud's; nil limits leave bud as it is.
+func (l *loopLimits) apply(bud budget) budget {
+	if l == nil {
+		return bud
+	}
+	bud.maxIterations, bud.maxTurnIterations = l.calls, l.calls
+	bud.deadline, bud.deadlineIsPhaseShare = l.deadline, false
+	return bud
 }
