@@ -57,6 +57,7 @@ func everyTurnMode(t *testing.T) []string {
 func everyBuiltin(t *testing.T, s *Server) []mcp.Builtin {
 	t.Helper()
 	withASavedTask(t, s.workspace)
+	withABackgroundProcess(s) // background is offered only while one exists (bgprocess.go)
 	seen := map[string]bool{}
 	var tools []mcp.Builtin
 	for _, mode := range everyTurnMode(t) {
@@ -74,9 +75,13 @@ func everyBuiltin(t *testing.T, s *Server) []mcp.Builtin {
 // builtinModeFor is the first mode whose turn registers name: "" for an
 // ordinary turn's tools, a long task for recall and the long-task tools. It is
 // "" too when no mode registers name, so a lookup then fails on the name.
-// recall needs a saved task in s.workspace to be registered (recall.go).
+// recall needs a saved task in s.workspace to be registered (recall.go), and
+// background a process run_command keep_running started (bgprocess.go).
 func builtinModeFor(t *testing.T, s *Server, name string) string {
 	t.Helper()
+	if name == bgToolName {
+		withABackgroundProcess(s)
+	}
 	for _, mode := range everyTurnMode(t) {
 		for _, b := range s.builtinTools(&proposalSink{}, mode) {
 			if b.Tool.Name == name {

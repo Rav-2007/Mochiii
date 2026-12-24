@@ -568,6 +568,8 @@ func main() {
 	srv.lspBridge.Close()
 	// The MCP servers kept running between messages stop with the daemon (mcpkeep.go).
 	srv.stopAllKept()
+	// And what the agent started to keep running (bgprocess.go).
+	srv.background.stopAll()
 }
 
 // reclaimStaleSocket checks whether a file already exists at path. If a

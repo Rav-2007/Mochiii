@@ -234,6 +234,9 @@ var allBuiltinNames = []string{
 	"delete_path", "move_path", "restore_deleted",
 	// The real terminal (runcommand.go): it executes code, unconfined.
 	"run_command",
+	// What run_command keep_running started (bgprocess.go, 2026-12-23): reads its
+	// output or stops it, in this process. Offered only while one exists.
+	"background",
 	// A skill's text (skills.go): read inside its folder, never run.
 	"read_skill",
 	// This project's saved task ledgers (recall.go, 2026-12-08): read in this
@@ -288,6 +291,7 @@ func TestEveryBuiltinAnswersTheConfinementQuestion(t *testing.T) {
 	// state this list describes.
 	s.cfg.MCP.Enabled = true
 	withASavedTask(t, s.workspace) // so recall, registered only then, is on the list (recall.go)
+	withABackgroundProcess(s)      // and background, registered only while one exists (bgprocess.go)
 	advertisedIn := func(mode string) []string {
 		registry, _ := s.buildRegistry(context.Background(), s.logger, &proposalSink{}, mode)
 		t.Cleanup(func() { _ = registry.Close() })

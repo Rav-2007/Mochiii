@@ -70,7 +70,7 @@ func (s *Server) builtinGrep(ctx context.Context, raw json.RawMessage) (mcp.Resu
 
 	// The working copy when the turn has one, so the search sees its edits.
 	root := ""
-	if st := stageFromCtx(ctx); st != nil {
+	if st := stageFromCtx(ctx); st != nil && st.searchesCopy(args.Path) { // stagescope.go
 		root = st.root
 	} else if root, err = s.realWorkspaceRoot(); err != nil {
 		return toolError("cannot search: %v", err)
@@ -92,7 +92,7 @@ func (s *Server) builtinGrep(ctx context.Context, raw json.RawMessage) (mcp.Resu
 		start = full
 	}
 
-	g := grepScan{re: re, root: root, ignore: newGitignoreMatcher(root)}
+	g := grepScan{re: re, root: root, start: start, ignore: newGitignoreMatcher(root), apps: newAppDataSkipper(root)}
 	walkErr := filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
@@ -112,9 +112,12 @@ func (s *Server) builtinGrep(ctx context.Context, raw json.RawMessage) (mcp.Resu
 var errGrepFull = errors.New("grep: limit reached")
 
 type grepScan struct {
-	re     *regexp.Regexp
-	root   string
-	ignore *gitignoreMatcher
+	re       *regexp.Regexp
+	root     string
+	start    string // where the walk began: a search started inside a skipped folder searches it
+	ignore   *gitignoreMatcher
+	apps     appDataSkipper // homeskip.go
+	leftApps bool
 
 	out                       strings.Builder
 	matches, files, withMatch int
@@ -135,6 +138,10 @@ func (g *grepScan) visit(path string, d fs.DirEntry) error {
 		// Dependency folders are the project's inputs, not its code -- the
 		// working copy links them for the same reason (stageLinkedDirs).
 		if editapply.IsProtectedDirName(d.Name()) || stageLinkedDirs[d.Name()] || g.ignore.matchDir(rel) {
+			return fs.SkipDir
+		}
+		if g.apps.skips(rel) && path != g.start {
+			g.leftApps = true
 			return fs.SkipDir
 		}
 		return nil
@@ -187,14 +194,22 @@ func (g *grepScan) report(pattern string) string {
 		if g.stoppedBy != "" {
 			msg += " The search stopped early: " + g.stoppedBy + "; narrow it with path."
 		}
-		return msg
+		return msg + g.appsNote(" ")
 	}
 	head := fmt.Sprintf("%d matching line(s) in %d file(s):\n", g.matches, g.withMatch)
 	tail := ""
 	if g.stoppedBy != "" {
 		tail = "\n[the search stopped early: " + g.stoppedBy + "; there may be more -- narrow it with path or a more specific pattern]"
 	}
-	return head + g.out.String() + tail
+	return head + g.out.String() + tail + g.appsNote("\n")
+}
+
+// appsNote says, after sep, that applications' data was left out (homeskip.go).
+func (g *grepScan) appsNote(sep string) string {
+	if !g.leftApps {
+		return ""
+	}
+	return sep + appDataNote
 }
 
 // searchByMeaning reports whether search_code can answer in this daemon: there

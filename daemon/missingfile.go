@@ -64,7 +64,7 @@ const maxMissingSuggestions = 5
 // caller's own message stands.
 func (s *Server) missingPathAnswer(ctx context.Context, verb, asked string, wantDir bool) (answer string, ok bool) {
 	root := ""
-	if st := stageFromCtx(ctx); st != nil {
+	if st := stageFromCtx(ctx); st != nil && st.searchesCopy(asked) { // stagescope.go
 		root = st.root
 	} else {
 		var err error

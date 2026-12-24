@@ -129,7 +129,9 @@ func machineReach(offered func(tool string) bool, mode string, programs []string
 			where = "It runs in the user's real project, which has only the edits they have accepted."
 		}
 		b.WriteString("\n- RUN ANY SHELL COMMAND with run_command, as the user would in their terminal: they approve each " +
-			"exact command, and it is not sandboxed. " + where)
+			"exact command, and it is not sandboxed. " + where + " With keep_running it STARTS A SERVER -- frontend, backend " +
+			"or anything else that keeps running -- on a free port, and returns its address: start one yourself when the " +
+			"user wants to see or use their app, instead of telling them to.") // bgprocess.go
 	}
 	if offered(builtinSandboxExecName) {
 		b.WriteString("\n- RUN only build and test commands (" + strings.Join(programs, ", ") +

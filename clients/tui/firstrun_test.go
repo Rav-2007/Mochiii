@@ -53,7 +53,7 @@ func TestTheAppSaysWhenItStartsOutsideAProject(t *testing.T) {
 			}
 			continue
 		}
-		if !strings.Contains(note, c.want) || !strings.Contains(note, "cd into one") {
+		if !strings.Contains(note, c.want) || !strings.Contains(note, "cd into one") || !strings.Contains(note, "still works here") {
 			t.Errorf("%s on %s: said %q, want it named as %q with where to start instead", c.dir, c.goos, note, c.want)
 		}
 	}

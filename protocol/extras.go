@@ -72,6 +72,10 @@ type PromptExtras struct {
 	// TaskReview is how the review of Task's changes ended, sent with
 	// TaskActionReviewed (taskreview.go). Additive.
 	TaskReview *TaskReview `json:"task_review,omitempty"`
+	// ClientPID is the asking app's process id. What a question starts to keep
+	// running (run_command keep_running, daemon/bgprocess.go) stops when that
+	// process is gone: the daemon outlives the app. 0 when unknown. Additive.
+	ClientPID int `json:"client_pid,omitempty"`
 }
 
 // ApprovalExtras is embedded in ToolApprovalRequest.

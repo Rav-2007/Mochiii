@@ -87,7 +87,7 @@ func (s *Server) builtinFindFiles(ctx context.Context, raw json.RawMessage) (mcp
 	}
 
 	root := ""
-	if st := stageFromCtx(ctx); st != nil {
+	if st := stageFromCtx(ctx); st != nil && st.searchesCopy(args.Path) { // stagescope.go
 		root = st.root
 	} else if root, err = s.realWorkspaceRoot(); err != nil {
 		return toolError("cannot search: %v", err)
@@ -108,6 +108,7 @@ func (s *Server) builtinFindFiles(ctx context.Context, raw json.RawMessage) (mcp
 	}
 
 	ignore := newGitignoreMatcher(root)
+	apps, leftApps := newAppDataSkipper(root), false // homeskip.go
 	var found []string
 	walked, stoppedBy := 0, ""
 	errFull := errors.New("full")
@@ -129,6 +130,10 @@ func (s *Server) builtinFindFiles(ctx context.Context, raw json.RawMessage) (mcp
 		}
 		if d.IsDir() {
 			if editapply.IsProtectedDirName(d.Name()) || stageLinkedDirs[d.Name()] || ignore.matchDir(rel) {
+				return fs.SkipDir
+			}
+			if apps.skips(rel) && path != start {
+				leftApps = true
 				return fs.SkipDir
 			}
 			return nil
@@ -154,7 +159,11 @@ func (s *Server) builtinFindFiles(ctx context.Context, raw json.RawMessage) (mcp
 		return toolError("the search was stopped")
 	}
 	if len(found) == 0 {
-		return mcp.Result{Content: fmt.Sprintf("No file in the project matches %q.", pattern), Empty: true}, nil
+		msg := fmt.Sprintf("No file in the project matches %q.", pattern)
+		if leftApps {
+			msg += " " + appDataNote
+		}
+		return mcp.Result{Content: msg, Empty: true}, nil
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d file(s) match %q:\n", len(found), pattern)
@@ -164,6 +173,9 @@ func (s *Server) builtinFindFiles(ctx context.Context, raw json.RawMessage) (mcp
 	}
 	if stoppedBy != "" {
 		fmt.Fprintf(&b, "(Stopped early: %s. Give a narrower pattern or a path.)\n", stoppedBy)
+	}
+	if leftApps {
+		b.WriteString(appDataNote + "\n")
 	}
 	return mcp.Result{Content: b.String()}, nil
 }

@@ -41,6 +41,7 @@ func classFromFlags(t mcp.Tool) builtinClass {
 func TestBuiltinClassTableMatchesTheTools(t *testing.T) {
 	s := builtinTestServer(t)
 	withASavedTask(t, s.workspace) // recall: a long task's, with a past task (recall.go); modeDebug's list has it
+	withABackgroundProcess(s)      // background: offered only while one exists (bgprocess.go)
 	// Every mode's tools, not only the default's: record_criterion and
 	// update_tasks exist only in /spec check and build turns, so a table checked
 	// against the default set alone missed them, and the startup warning called
