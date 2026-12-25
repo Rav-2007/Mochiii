@@ -2311,3 +2311,15 @@ Each of these can be turned off in `models.json`:
 ```json
 { "mcp": { "swarm": { "race": false, "notes": false, "replan": false, "steering": false } } }
 ```
+
+A swarm can also run with no terminal, from a script or CI:
+
+```
+mochiii --swarm "add a status field end to end" --allow run,edit --max-usd 3
+```
+
+There is no plan card; `--allow` still decides every command, network call and
+other server's tool; `--allow run` is needed, since each unit is done only when
+its check passes in the sandbox; and `--max-usd` and `--max-calls` are the
+swarm's budget. It exits 0 only when the swarm's whole check passed. See
+[`HEADLESS.md`](HEADLESS.md#swarms---swarm).

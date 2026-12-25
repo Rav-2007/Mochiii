@@ -231,3 +231,36 @@ Some answers are given in a way the person should know about. The first such cas
 - **`--output stream-json`:** a line `{"type":"notice","component":"picture_read_as_text","detail":"…"}`, sent when it happens.
 
 The daemon's other notices (memory off, an index out of date, and so on) are not passed on, as before.
+
+## Swarms (`--swarm`)
+
+`mochiii --swarm "<goal>"` runs a swarm ([SWARM_DESIGN.md](SWARM_DESIGN.md)) with no terminal:
+the master plans, writers work their units at the same time, and the merged change comes back as
+any run's edits do.
+
+```bash
+mochiii --swarm "add a status field to the orders API, end to end" --allow run,edit --max-usd 3 --output stream-json
+```
+
+- **No plan card.** Running `--swarm` is your yes to the master's plans and to the swarm grant.
+- **`--allow` still decides.** The grant answers the workers' edits and steps. It never answers a command,
+  a network call or another server's tool: each goes to the run, which answers it from `--allow` at once,
+  as for any headless run.
+- **It needs `--allow run`.** A unit is done only when its check passes, and an unattended writer runs
+  commands only in the sandbox. So the master must give every unit a check `sandbox_exec` runs (such as
+  `go test ./pkg/...` or `make check`); a plan with any other check is refused, and the master is told why.
+- **Its budget is `--max-usd` and `--max-calls`.** Calls here are model calls, over every worker; the
+  defaults are $2.00 and 600 calls. `--timeout` stops the swarm; its record stays, so `/swarm resume` in the
+  terminal goes on from it.
+- **Not with** `-p` (the goal is `--swarm`'s), `--task`, `--plan`, `--skill`, `--image`, `--max-tokens`,
+  `--save`, or text piped in.
+
+| Output | What a swarm adds |
+|---|---|
+| text | on stderr, a line when the phase or a unit changes (`unit a1 running (w1): add the field`), and each tool line led by its worker (`w1 ● Read api/types.go`) |
+| `json` | `swarm`: the last status, with every unit and worker; each entry of `tools` has `agent`, the worker |
+| `stream-json` | `{"type":"swarm","swarm":{…}}` each time the status changes; each `tool` line has `agent` |
+
+Exit codes: 0 only when the swarm's whole check passed (`swarm.phase` is `done`); 5 when it failed or was
+stopped (`stop` is `incomplete:swarm_failed` or `incomplete:swarm_stopped`); 4 when a worker asked for
+something `--allow` did not give. That worker is told no, and the others go on.

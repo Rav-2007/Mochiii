@@ -57,6 +57,7 @@ func Main(args []string) {
 	fs.StringVar(&hf.save, "save", "", "unattended: keep the run as a saved chat with this name (not stored otherwise)")
 	fs.StringVar(&hf.task, "task", "", "unattended: run it as a long task: fix, debug, refactor or hunt")
 	fs.BoolVar(&hf.plan, "plan", false, "unattended: plan only, read-only")
+	fs.StringVar(&hf.swarm, "swarm", "", "unattended: run a swarm for this goal; needs --allow run; --max-usd and --max-calls are its budget (docs/HEADLESS.md)")
 	_ = fs.Parse(args) // ExitOnError: a bad flag has already exited
 	if *promptFlag == "" {
 		*promptFlag = *pFlag

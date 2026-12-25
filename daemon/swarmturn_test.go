@@ -319,8 +319,13 @@ func TestASwarmRequestThatCannotRunIsRefused(t *testing.T) {
 		t.Errorf("without agent mode: %q", got)
 	}
 	headless := withConnFlags(context.Background(), protocol.HandshakeRequest{Capabilities: append([]string{protocol.CapUnattended}, swarmCaps...)})
-	if got := s.swarmRequestRefused(headless, goal, agent); !strings.Contains(got, "headless") {
+	if got := s.swarmRequestRefused(headless, goal, agent); got != "" { // swarmheadless.go
 		t.Errorf("headless: %q", got)
+	}
+	limited := withConnFlags(context.Background(), protocol.HandshakeRequest{Capabilities: append([]string{protocol.CapUnattended,
+		protocol.CapMaxCallsPrefix + "40"}, swarmCaps...)})
+	if got := s.swarmRequestRefused(limited, goal, agent); !strings.Contains(got, "its budget") {
+		t.Errorf("headless with the connection's limits: %q", got)
 	}
 	if s.serveSwarmAction(context.Background(), json.NewEncoder(&bytes.Buffer{}), protocol.PromptRequest{Prompt: "hi"}, agent) {
 		t.Error("an ordinary prompt was taken for a swarm's")
