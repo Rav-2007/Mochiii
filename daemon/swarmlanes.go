@@ -211,7 +211,7 @@ func (l *swarmLanes) provider(apiBase string) *providerLane {
 	p := l.providers[apiBase]
 	if p == nil {
 		most := l.width
-		if isLoopbackBase(apiBase) { // connect_handler.go
+		if providerLaneOnThisMachine(apiBase) { // swarmwriter.go: a model on this computer serves one call at a time
 			most = 1
 		}
 		p = newProviderLane(most, time.Now)

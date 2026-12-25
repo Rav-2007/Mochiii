@@ -426,6 +426,14 @@ func (s *Server) startBackground(ctx context.Context, args runCommandArgs, propo
 	if c := strings.TrimSpace(args.Cwd); c != "" && c != "." {
 		shown = filepath.ToSlash(c)
 	}
+	// A SWARM WRITER'S SERVER serves its own copy, with its own TMPDIR and
+	// PORT, and stops when the writer ends (swarmwriter.go).
+	writer := swarmWriterFrom(ctx)
+	if writer != nil {
+		if dir, err = writer.copy.commandDir(args.Cwd); err != nil {
+			return toolError("not run: %v", err)
+		}
+	}
 	set := &s.background
 	for _, p := range set.runningOnes() {
 		if p.dir == dir && p.command == line {
@@ -441,6 +449,9 @@ func (s *Server) startBackground(ctx context.Context, args runCommandArgs, propo
 	port, moved, note := args.Port, 0, ""
 	if port <= 0 {
 		port = portInCommand(line)
+	}
+	if port <= 0 && writer != nil {
+		port = writer.env.port
 	}
 	if port > 0 && answers(port) {
 		holder := "another program"
@@ -464,6 +475,9 @@ func (s *Server) startBackground(ctx context.Context, args runCommandArgs, propo
 		}
 	}
 	env := runCommandEnv()
+	if writer != nil {
+		env = append(env, writer.env.vars()...) // its PORT, if it has another, follows below
+	}
 	if port > 0 {
 		env = append(env, "PORT="+strconv.Itoa(port))
 	}
@@ -498,6 +512,9 @@ func (s *Server) startBackground(ctx context.Context, args runCommandArgs, propo
 		close(p.done)
 	}()
 	set.add(p)
+	if writer != nil {
+		writer.onBackground(p)
+	}
 	set.watchClient(p.clientPID, s.logger.Printf)
 	s.logger.Printf("agent: background %s started in %s: %s", p.id, dir, truncateForClient(line, 200))
 

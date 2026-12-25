@@ -193,7 +193,7 @@ func (s *Server) runAgentTurn(
 		// backup gave says so (fallback.go): a waiting task would look like a hung one.
 		ctx := withWaitCredit(withFallbackNotice(withRetryNotice(ctx, func(wait time.Duration) { onActivity(rateLimitWait(wait)) }), onDegraded)) // carryon.go
 		if bus != nil {
-			return s.runSwarmTurn(ctx, bus, appr, promptReq, turnStart, registry, model, messages, routing,
+			return s.runSwarmTurn(ctx, bus, appr, proposals, promptReq, turnStart, registry, model, messages, routing,
 				renewingStream{onToken: onToken, onReasoning: onReasoning, onActivity: onActivity}, onProvider, onDegraded)
 		}
 		if task != nil {
