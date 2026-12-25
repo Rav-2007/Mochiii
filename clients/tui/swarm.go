@@ -197,7 +197,7 @@ func (m *chatModel) setSwarmBudget(args string) string {
 	return "swarm budget for the next swarm: " + describeTaskBudget(b)
 }
 
-// handleStatus takes a long task's status or a swarm's (chat.go hands both).
+// handleStatus takes a long task's status or a swarm's (chat.go routes both here).
 func (m chatModel) handleStatus(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if st, ok := msg.(swarmStatusMsg); ok {
 		return m.handleSwarmStatus(st)
@@ -205,8 +205,8 @@ func (m chatModel) handleStatus(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m.handleTaskStatus(msg.(taskStatusMsg))
 }
 
-// handleSwarmStatus keeps the latest status, and writes the plan into the chat
-// when the swarm starts and the end card when it ends.
+// handleSwarmStatus keeps the latest status, and adds the plan to the chat once
+// the swarm is under way, and the end card once it is over (swarmboard.go).
 func (m chatModel) handleSwarmStatus(msg swarmStatusMsg) (tea.Model, tea.Cmd) {
 	if m.streamCh == nil {
 		return m, nil // a stray message from an already-abandoned stream
@@ -216,26 +216,16 @@ func (m chatModel) handleSwarmStatus(msg swarmStatusMsg) (tea.Model, tea.Cmd) {
 	if m.swarm.active && m.swarm.stream == nil {
 		m.swarm.stream = m.streamCh
 	}
-	if st.ID != "" && len(st.Units) > 0 && m.swarm.planShown != st.ID && st.Phase != protocol.SwarmPhasePlanning &&
-		st.Phase != protocol.SwarmPhaseWaiting {
+	if st.ID != "" && len(st.Units) > 0 && m.swarm.planShown != st.ID && swarmUnderway(st) {
 		m.swarm.planShown = st.ID
 		m.appendTurn(turn{role: roleSystem, text: swarmPlanRecord(st)})
 	}
-	if swarmEnded(st.Phase) && st.ID != "" && m.swarm.endShown != st.ID && m.swarm.active {
+	if swarmOver(st) && st.ID != "" && m.swarm.endShown != st.ID && m.swarm.active {
 		m.swarm.endShown = st.ID
 		m.appendTurn(turn{role: roleAssistant, text: renderSwarmEnd(st), verbatim: true, local: true})
 	}
 	m.refreshViewport()
 	return m, waitForNext(m.streamCh)
-}
-
-// swarmEnded says whether a swarm in phase has ended.
-func swarmEnded(phase string) bool {
-	switch phase {
-	case protocol.SwarmPhaseDone, protocol.SwarmPhaseFailed, protocol.SwarmPhaseStopped:
-		return true
-	}
-	return false
 }
 
 // handleActivity sends a swarm child's step to the board, and every other
