@@ -898,12 +898,14 @@ func TestAWritersTimeEndsWithTheSwarms(t *testing.T) {
 }
 
 // writerEnvCommands are the writer's two commands in the shell run_command
-// uses: cmd.exe on Windows (%VAR%, & between commands, no sleep), a POSIX
-// shell elsewhere.
+// uses: cmd.exe on Windows (%VAR%, no sleep), a POSIX shell elsewhere. They
+// are joined with &&, not cmd.exe's &: startsInBackground reads a lone & as a
+// POSIX background start on every OS, and a line it thinks starts something
+// in the background runs in the real project, not the copy.
 func writerEnvCommands() (once, server string) {
 	if runtime.GOOS == "windows" {
-		return "echo port=%PORT% tmp=%TMPDIR%& type nul > made-by-the-writer",
-			"echo bgtmp=%TMPDIR% bgport=%PORT%& ping -n 61 127.0.0.1 > nul"
+		return "echo port=%PORT% tmp=%TMPDIR% && type nul > made-by-the-writer",
+			"echo bgtmp=%TMPDIR% bgport=%PORT% && ping -n 61 127.0.0.1 > nul"
 	}
 	return "echo port=$PORT tmp=$TMPDIR; touch made-by-the-writer", "echo bgtmp=$TMPDIR bgport=$PORT; sleep 60"
 }
