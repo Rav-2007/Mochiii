@@ -681,9 +681,6 @@ func TestAnIntegratorIsNotTheMasters(t *testing.T) {
 	if err := w.runWriter(context.Background(), "w1", swarmUnit{ID: "i", Integrator: true}, nil, ""); err != errIntegratorNotBuilt {
 		t.Errorf("a writer started as an integrator: %v", err)
 	}
-	if err := w.runReader(context.Background(), "r1", "api", ""); err != errReadersNotBuilt {
-		t.Errorf("a reader started: %v", err)
-	}
 }
 
 // A SWARM STOPPED MID-RUN FINISHES AFTER /swarm resume, building on the unit

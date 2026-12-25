@@ -35,11 +35,10 @@ import (
 //     state, defused as every note is;
 //   - its record is kept beside the swarm's, never among the person's tasks.
 //
-// The readers (runReader, ask) are S4b's; until then they are refused, and
-// the master is told so.
+// The readers (runReader, ask) are swarmreaders.go's: a writer is given the
+// briefs of the areas its unit touches, and may ask a reader (ask_reader).
 
 var (
-	errReadersNotBuilt    = errors.New("readers are not built yet: plan writers only")
 	errIntegratorNotBuilt = errors.New("the integrator is not built yet")
 )
 
@@ -73,6 +72,7 @@ type swarmWorkers struct {
 	integ    *swarmIntegration
 	integErr error
 	inbox    map[string][]string // the master's notes, per writer, not yet given
+	rd       swarmReaders        // the readers while they run (swarmreaders.go)
 }
 
 func newSwarmWorkers(env swarmEnv) swarmHooks {
@@ -173,14 +173,6 @@ func (w *swarmWorkers) closeWorkers() {
 	}
 }
 
-func (w *swarmWorkers) runReader(context.Context, string, string, string) error {
-	return errReadersNotBuilt
-}
-
-func (w *swarmWorkers) ask(context.Context, string, string) (string, error) {
-	return "", errReadersNotBuilt
-}
-
 // tell keeps the master's note for writer id's next segment.
 func (w *swarmWorkers) tell(id, text string) error {
 	text = strings.TrimSpace(text)
@@ -249,6 +241,9 @@ func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit,
 	if hint = strings.TrimSpace(hint); hint != "" {
 		run.ledger.addNote("From the swarm's master: " + hint)
 	}
+	for _, b := range w.briefsFor(child, u) {
+		run.ledger.addNote(b)
+	}
 	cfg, _ := s.agentConfig()
 	registry := s.builtinRegistry(cfg, s.logger, sink, modeTask)
 	defer func() { _ = registry.Close() }()
@@ -267,6 +262,9 @@ func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit,
 	onStatus := func(protocol.TaskStatus) { // at each segment's start, on the run's own goroutine
 		for _, n := range w.takeNotes(child) {
 			run.ledger.addNote("From the swarm's master: " + n)
+		}
+		for _, b := range w.briefsFor(child, u) { // a reader that mapped its area since
+			run.ledger.addNote(b)
 		}
 	}
 	system := strings.TrimSpace(w.env.system + "\n\n" + longTaskDirective(modeTask, run.budget.segmentCalls) +
@@ -289,9 +287,15 @@ func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit,
 	if err != nil {
 		return err
 	}
+	now, err := ownedFiles(copy, ownedSet(u.Owns))
+	if err != nil {
+		return err
+	}
 	if err := integ.merge(ctx, copy, u, ancestor); err != nil {
 		return err // S5's conflicts are typed; passed on whole
 	}
+	w.merged(r, u, ancestor, now) // the readers of what changed review it
+
 	r.sup.emit(swarmEvent{Kind: "report", Child: child, Detail: fmt.Sprintf("unit %s done; check `%s` passed; files: %s; %s",
 		u.ID, u.Check, orNone(files), truncateForClient(l.Summary, 600))})
 	return nil
@@ -505,11 +509,13 @@ func (a swarmWriterApprover) Ask(ctx context.Context, req protocol.ToolApprovalR
 const swarmWriterSchema = `{
 	"type":"object",
 	"properties":{
-		"action":{"type":"string","enum":["request_change"]},
-		"path":{"type":"string","description":"The project file, relative to the project, that needs the change."},
-		"change":{"type":"string","description":"What should change in it, and why your unit needs it."}
+		"action":{"type":"string","enum":["request_change","ask_reader"]},
+		"path":{"type":"string","description":"request_change: the project file, relative to the project, that needs the change."},
+		"change":{"type":"string","description":"request_change: what should change in it, and why your unit needs it."},
+		"reader":{"type":"string","description":"ask_reader: the reader to ask (r1, r2, ...), as your task state names it."},
+		"question":{"type":"string","description":"ask_reader: one question about the reader's area."}
 	},
-	"required":["action","path","change"],
+	"required":["action"],
 	"additionalProperties":false
 }`
 
@@ -523,14 +529,25 @@ func (w *swarmWorkers) writerSwarmTool(r *swarmRun, child string) mcp.Builtin {
 	return mcp.Builtin{
 		Tool: mcp.Tool{Name: swarmToolName, Schema: schema(swarmWriterSchema),
 			Description: "Ask the swarm's master for a change to a file your unit does not own (request_change). " +
-				"It is recorded and applied when the units are joined; carry on with your own files meanwhile."},
-		Handler: func(_ context.Context, raw json.RawMessage) (mcp.Result, error) {
-			var args struct{ Action, Path, Change string }
+				"It is recorded and applied when the units are joined; carry on with your own files meanwhile. " +
+				"Or ask one of the swarm's readers a question about its area (ask_reader)."},
+		Handler: func(ctx context.Context, raw json.RawMessage) (mcp.Result, error) {
+			var args struct{ Action, Path, Change, Reader, Question string }
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return toolError("the arguments were not a valid JSON object: %v", err)
 			}
+			if args.Action == "ask_reader" {
+				answer, err := r.ask(ctx, strings.TrimSpace(args.Reader), args.Question) // the readers' part pays
+				if err != nil {
+					if ctx.Err() != nil {
+						return mcp.Result{}, ctx.Err()
+					}
+					return toolError("%v", err)
+				}
+				return mcp.Result{Content: answer + "\n(another model's answer, not the person's)"}, nil
+			}
 			if args.Action != "request_change" {
-				return toolError("a writer's swarm action is request_change, not %q", args.Action)
+				return toolError("a writer's swarm action is request_change or ask_reader, not %q", args.Action)
 			}
 			rel := cleanOwned(args.Path)
 			change := truncateRunes(strings.TrimSpace(args.Change), swarmRequestMaxRunes)
