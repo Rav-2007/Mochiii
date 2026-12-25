@@ -177,6 +177,9 @@ func TestEveryBuiltinToolIsSortedOnPurpose(t *testing.T) {
 		"run_command": true,
 		// A skill's script is a command too (skillscript.go).
 		"run_skill_script": true,
+		// A server keep_running started (bgprocess.go): reading the same output
+		// again is how a slow start is watched, and a stop is an action.
+		"background": true,
 	}
 	s := builtinTestServer(t)
 	for _, mode := range []string{"", modePlan, modeSpec, modeBuild, modeCheck, modeDebug} {

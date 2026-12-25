@@ -77,8 +77,11 @@ func notAProjectNote(root, home, goos string) string {
 	if what == "" {
 		return ""
 	}
-	return fmt.Sprintf("Note: %s is %s, not a project folder. Mochiii works on the folder it starts in, "+
-		"so start it inside a project: cd into one and run mochiii there.\n", root, what)
+	// Since 2026-12-23 it works there: the daemon copies only the project an
+	// edit is in (daemon/stagescope.go) and searches the rest when asked.
+	return fmt.Sprintf("Note: %s is %s, not a project folder. Mochiii still works here: name the project or "+
+		"the files you mean, and it searches for them and copies only the project it changes. Starting inside "+
+		"a project is quicker: cd into one and run mochiii there.\n", root, what)
 }
 
 // sayIfNotAProject prints notAProjectNote for root, if there is one.

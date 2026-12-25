@@ -446,7 +446,7 @@ func runHeadless(prompt string, o headlessOptions, workspaceRoot string, env one
 		Mode:            o.mode(),
 		Tier:            o.model,
 		Session:         clientSession,
-		PromptExtras:    protocol.PromptExtras{Skill: o.skill},
+		PromptExtras:    protocol.PromptExtras{Skill: o.skill, ClientPID: os.Getpid()},
 		Attached:        headlessAttached(prompt, o.piped, o.images), // headlessattach.go
 	}); err != nil {
 		return fail("error:send", "sending the question: "+err.Error(), exitError)

@@ -89,6 +89,36 @@ func TestTheMastersCallsAreChargedToItsPart(t *testing.T) {
 	}
 }
 
+// A CALL WITH NO BILL STILL COUNTS AGAINST THE SWARM: a local server that
+// sends no usage left the swarm's call budget at zero however long it ran.
+// The turn's own tally still counts nothing for it (/usage does not guess).
+//
+// Neuter check: put back provider.go's `!billed && !ended` (or drop the
+// onBill call in addUnbilled) and the master's part spends no calls.
+func TestACallWithNoBillStillCountsAgainstTheSwarm(t *testing.T) {
+	total := swarmAmount{Calls: 600, USD: 2}
+	r, turn, tally := billedRun(t, total, newFakeHooks())
+	ctx, cancel := context.WithTimeout(turn, 30*time.Second)
+	defer cancel()
+	_, auto, _, _, err := runMasterOn(t, ctx, r, "",
+		swarmCall(t, "1", map[string]any{"action": "plan", "units": twoUnits}),
+		swarmCall(t, "2", map[string]any{"action": "spawn_writer", "unit": "c1"}),
+		swarmCall(t, "3", map[string]any{"action": "wait"}),
+		swarmCall(t, "4", map[string]any{"action": "spawn_writer", "unit": "w-a"}),
+		swarmCall(t, "5", map[string]any{"action": "finish"}),
+		textSSE("done"),
+	)
+	if err != nil || auto != "" {
+		t.Fatalf("err %v, autopilot %q", err, auto)
+	}
+	if m := poolSpent(r, poolMaster); m != (swarmAmount{Calls: 6}) {
+		t.Errorf("the master's part spent %+v; want 6 calls and nothing else", m)
+	}
+	if calls, usd := tally.spent(); calls != 0 || usd != 0 {
+		t.Errorf("the turn counted %d calls, $%.2f with no usage on the wire; want nothing", calls, usd)
+	}
+}
+
 // A MASTER WHOSE PART IS SPENT IS STOPPED, and the autopilot finishes its
 // plan: the master is not a single point of failure, and it cannot spend
 // the writers' money on its own thinking.

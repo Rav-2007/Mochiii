@@ -152,6 +152,10 @@ var fileKindSites = map[string]struct {
 	// it routes a script to an interpreter, never a file to a language server or
 	// a syntax check, and a skill's .sh needs no editing language.
 	"daemon/skillscript.go": {separateAxis, 1},
+	// hasProjectMarker (2026-12-23): whether a folder holds a .sln or .csproj,
+	// so a partial working copy takes that folder in as one project. A
+	// project-or-not axis, not a language: it routes nothing to a compiler.
+	"daemon/stagescope.go": {separateAxis, 1},
 }
 
 // scanRoots are the module directories whose production code could route on a

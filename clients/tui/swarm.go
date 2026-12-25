@@ -50,8 +50,9 @@ type swarmFields struct {
 
 // promptExtras is the request's PromptExtras: the skill run for it, and a
 // swarm's fields.
-func (t taskFields) promptExtras() protocol.PromptExtras {
-	return protocol.PromptExtras{Skill: t.skill, Swarm: t.swarm.goal != "", SwarmAction: t.swarm.action,
+func (t taskFields) promptExtras(clientPID int) protocol.PromptExtras {
+	// ClientPID: what the question starts to keep running stops when this app quits (daemon/bgprocess.go).
+	return protocol.PromptExtras{Skill: t.skill, ClientPID: clientPID, Swarm: t.swarm.goal != "", SwarmAction: t.swarm.action,
 		SwarmID: t.swarm.id, SwarmChild: t.swarm.child}
 }
 

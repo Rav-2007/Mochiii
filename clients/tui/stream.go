@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -277,11 +278,9 @@ type taskFields struct {
 	// with and is what the stream goroutine writes its lines to.
 	trace *tuitrace.Turn
 	// skill is the skill the user ran for this question (/skills <name> ...,
-	// skills.go): the daemon puts it beside the question and narrows the turn
-	// to its allowed-tools.
+	// skills.go): the daemon puts it beside the question and narrows the turn to its allowed-tools.
 	skill string
-	// swarm is a /swarm request's fields (swarm.go).
-	swarm swarmFields
+	swarm swarmFields // a /swarm request's fields (swarm.go)
 }
 
 // askForApproval hands the request to the UI and waits for the user's answer,
@@ -489,7 +488,7 @@ func streamPromptWith(ctx context.Context, clientName, workspace, prompt, prompt
 		Session:         clientSession,
 		Conversation:    conversationID(), // conversation.go
 		Trace:           task.trace.ID(),
-		PromptExtras:    task.promptExtras(), // swarm.go: the skill, and a swarm's fields
+		PromptExtras:    task.promptExtras(os.Getpid()), // swarm.go; ClientPID: what it starts stops when this app quits
 	}); err != nil {
 		if ctx.Err() != nil {
 			return
@@ -555,10 +554,7 @@ func streamPromptWith(ctx context.Context, clientName, workspace, prompt, prompt
 		}
 		// A long task's progress, as each segment starts and once more at the
 		// end -- including on the Done of a /task review.
-		if tok.TaskStatus != nil && !deliver(ctx, ch, taskStatusMsg{*tok.TaskStatus}) {
-			return
-		}
-		if tok.SwarmStatus != nil && !deliver(ctx, ch, swarmStatusMsg{*tok.SwarmStatus}) {
+		if tok.TaskStatus != nil && !deliver(ctx, ch, taskStatusMsg{*tok.TaskStatus}) || tok.SwarmStatus != nil && !deliver(ctx, ch, swarmStatusMsg{*tok.SwarmStatus}) { // swarm.go
 			return
 		}
 		// A skill drafted from a finished task, on the Done of /task skill

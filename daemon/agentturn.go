@@ -81,6 +81,7 @@ func (s *Server) runAgentTurn(
 	// One sink per turn: propose_edit files its validated edits here, and they
 	// join whatever the assistant text itself produced on the Done message.
 	proposals, messages := s.newTurnSink(promptReq.Mode, spec, messages)
+	proposals.clientPID = promptReq.ClientPID // bgprocess.go
 	// A build's task list goes to the client the moment it changes. Best
 	// effort, like every other optional notice: it must not fail the turn.
 	proposals.onTasks = func(tasks []protocol.TaskItem) {
@@ -103,7 +104,8 @@ func (s *Server) runAgentTurn(
 	// The model is told what these tools reach on the user's machine, once and
 	// before any phase runs, so every phase still opens with the same bytes
 	// (machinereach.go: asked what it could do, it said "only the project").
-	messages = s.withMachineReach(ctx, registry, promptReq.Mode, proposals.promisesCopy(), messages)
+	messages = s.withMachineReach(ctx, registry, promptReq.Mode, proposals.copiesProjects(), messages)
+	messages = s.withRunningBackground(offersTool(ctx, registry, runCommandToolName), messages) // bgprocess.go
 	// And what Mochiii itself is set up with: its servers, as this turn found
 	// them (agentsetup.go: asked which servers it had, it said "none").
 	messages = s.withAgentSetup(ctx, registry, promptReq.Mode, model, messages)

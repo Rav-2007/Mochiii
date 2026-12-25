@@ -3,8 +3,6 @@ package main
 import (
 	"strings"
 	"testing"
-
-	"mochiii/protocol"
 )
 
 // turnText is what a turn in s's project tells the model about where its
@@ -20,11 +18,12 @@ func turnText(t *testing.T, s *Server) (*proposalSink, string) {
 	return sink, text
 }
 
-// THE TURN IS TOLD THE TRUTH (stage.go): a project too large to copy is found
-// before the model is told anything, and nothing it is told claims a copy.
-// Found 2026-12-22: a model in a Windows home folder told its user "all
-// proposed edits are staged in this working copy" while auto-approve wrote
-// them to the real files.
+// THE TURN IS TOLD THE TRUTH (stage.go): a project too large to copy whole is
+// found before the model is told anything, and nothing it is told claims the
+// whole project is copied. Found 2026-12-22: a model in a Windows home folder
+// told its user "all proposed edits are staged in this working copy" while
+// auto-approve wrote them to the real files. Since then such a turn copies the
+// projects it works on (stagescope.go), and is told exactly that.
 func TestATooLargeProjectIsNeverToldItHasAWorkingCopy(t *testing.T) {
 	s, _ := stageProject(t, map[string]string{"a.txt": "one\n", "b.txt": "two\n"})
 	prev := stageMaxFiles
@@ -33,32 +32,37 @@ func TestATooLargeProjectIsNeverToldItHasAWorkingCopy(t *testing.T) {
 
 	sink, text := turnText(t, s)
 	if sink.promisesCopy() {
-		t.Error("a project too large to copy still has a working copy source")
+		t.Error("a project too large to copy whole is promised a copy of all of it")
 	}
-	for _, claim := range []string{"WORKING COPY. propose_edit", "runs in this turn's working copy",
-		"searches your working copy", "untouched until"} {
+	for _, claim := range []string{"WORKING COPY. propose_edit", "searches your working copy", "NO WORKING COPY"} {
 		if strings.Contains(text, claim) {
-			t.Errorf("a turn with no working copy is told %q", claim)
+			t.Errorf("a turn copying only the projects it works on is told %q", claim)
 		}
 	}
-	for _, want := range []string{"THIS TURN HAS NO WORKING COPY", "it holds more than 1 files",
-		"REAL files", "Never tell the user your changes are staged", "runs in the user's real project"} {
+	for _, want := range []string{"WORKING COPY OF THE PROJECT YOU WORK ON", "it holds more than 1 files",
+		"that project folder alone is copied", "outside the copied projects see the real files"} {
 		if !strings.Contains(text, want) {
-			t.Errorf("a turn with no working copy is not told %q:\n%s", want, text)
+			t.Errorf("a turn copying only the projects it works on is not told %q:\n%s", want, text)
 		}
 	}
-	// The edit falls back to a proposal, and the user is told which limit.
-	if out, isErr := propose(t, s, sink, "a.txt", "one", "ONE"); isErr {
-		t.Fatalf("the edit was refused: %s", out)
+	// a.txt is in no project, so it is copied alone, and the review offers it.
+	if out, isErr := propose(t, s, sink, "a.txt", "one", "ONE"); isErr || !strings.Contains(out, "working copy") {
+		t.Fatalf("the edit did not land in the copy: %s", out)
 	}
 	blocks, info, degraded := sink.finish()
-	if info != nil || len(blocks) != 1 {
-		t.Errorf("fallback: blocks=%+v info=%+v", blocks, info)
+	if info == nil || len(blocks) != 1 || len(degraded) != 0 {
+		t.Errorf("blocks=%+v info=%+v degraded=%+v", blocks, info, degraded)
 	}
-	if len(degraded) != 1 || degraded[0].Component != protocol.DegradedWorkingCopy ||
-		!strings.Contains(degraded[0].Detail, "holds more than 1 files") ||
-		!strings.Contains(degraded[0].Detail, "go to your real files when you accept them") {
-		t.Errorf("the user was not told which limit: %+v", degraded)
+}
+
+// A whole copy that could not be made after all -- the project grew past the
+// limits between the measure and the copy -- is still told it has none.
+func TestATurnWhoseCopyFailedIsToldItHasNone(t *testing.T) {
+	note := turnCopyNote(&proposalSink{stageErr: stageSizeError{root: t.TempDir(), byFiles: true}})
+	for _, want := range []string{"THIS TURN HAS NO WORKING COPY", "REAL files", "Never tell the user your changes are staged"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("not told %q: %s", want, note)
+		}
 	}
 }
 
@@ -94,13 +98,16 @@ func TestTheSizeMessageSaysWhatWasCounted(t *testing.T) {
 	t.Cleanup(func() { stageMaxFiles = prev })
 
 	sink, text := turnText(t, s)
-	if !strings.Contains(text, "HOME FOLDER") || !strings.Contains(text, "start Mochiii in that project's folder") {
+	if !strings.Contains(text, "HOME FOLDER") || !strings.Contains(text, "that project folder alone is copied") {
 		t.Errorf("the model is not told the project is the home folder:\n%s", text)
 	}
-	_, _, degraded := sink.finish()
-	if len(degraded) != 1 || !strings.Contains(degraded[0].Detail, "your home folder") ||
-		!strings.Contains(degraded[0].Detail, "Start Mochiii in your project's own folder") {
-		t.Errorf("the user is not told the home folder was counted: %+v", degraded)
+	if _, _, degraded := sink.finish(); len(degraded) != 0 {
+		t.Errorf("a turn copying the projects it works on told the user something was given up: %+v", degraded)
+	}
+	// What the user reads if a whole copy fails after all.
+	if detail := stageSizeDetail(stageSizeError{root: dir, byFiles: true}); !strings.Contains(detail, "your home folder") ||
+		!strings.Contains(detail, "Start Mochiii in your project's own folder") {
+		t.Errorf("the user is not told the home folder was counted: %s", detail)
 	}
 
 	bytes := stageSizeError{root: dir}

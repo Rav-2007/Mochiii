@@ -429,8 +429,11 @@ func TestTheSwarmStatusSaysWhatTheSnapshotSays(t *testing.T) {
 
 	// Later, both writers have ended and been reclaimed.
 	now = now.Add(time.Hour)
+	// The snapshot keeps how each ended (92910db), and when.
+	snap.Children[1].State, snap.Children[1].Ended = string(stateDone), start.Add(100*time.Second)
+	snap.Children[2].State, snap.Children[2].Ended = string(stateFailed), start.Add(50*time.Second)
 	for i := 1; i < 3; i++ {
-		snap.Children[i].State, snap.Children[i].LeaseAge = string(stateReclaimed), 0
+		snap.Children[i].Reclaimed, snap.Children[i].LeaseAge = true, 0
 	}
 	st = p.status(snap)
 	if st.Children[1].State != protocol.SwarmChildDone || st.Children[2].State != protocol.SwarmChildFailed {
@@ -438,6 +441,9 @@ func TestTheSwarmStatusSaysWhatTheSnapshotSays(t *testing.T) {
 	}
 	if st.Children[1].Seconds != 90 || st.Children[1].Idle != 0 {
 		t.Errorf("an ended child's time moved on: %+v", st.Children[1])
+	}
+	if st.Children[2].Seconds != 30 { // from its end, not from when it was last seen running (80)
+		t.Errorf("a child's time is to its end: %+v", st.Children[2])
 	}
 }
 

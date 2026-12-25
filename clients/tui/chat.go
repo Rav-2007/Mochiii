@@ -437,8 +437,7 @@ type chatModel struct {
 	// tasks is the in-flight build's task list (update_tasks), drawn under
 	// the transcript while the turn runs and kept in it when the turn ends.
 	tasks []protocol.TaskItem
-	// taskStatus is the last long task's progress (task.go): drawn as a meter
-	// under the transcript while it runs, and what /task shows after.
+	// taskStatus is the last long task's progress (task.go): drawn as a meter under the transcript while it runs, and what /task shows after.
 	taskStatus *protocol.TaskStatus
 	swarm      swarmState // swarm.go: the latest swarm, and the board's steps
 	// turnTaskAction is the task action (resume, review, discard) the turn in
@@ -2715,8 +2714,7 @@ func (m *chatModel) refreshViewport() {
 	// left out -- drawing it would put an empty header above the panel.
 	shown, _ := m.shownNow()
 	shown = m.takeLiveSteps(shown) // agentpanel.go: they are in the panel
-	// Wrapped BEFORE the panel, which is drawn to the width: wrapping its edges cost three
-	// allocations a token (repaintceiling_test.go). Wrapping is line by line: nothing else changes.
+	// Wrapped BEFORE the panel, which is drawn to the width: wrapping its edges cost three allocations a token (repaintceiling_test.go). Wrapping is line by line: nothing else changes.
 	content := wrapToWidth(m.transcriptOf(shown), m.viewport.Width) // inline.go: in inline mode, only what is not printed yet
 	if panel := m.workPanel(); panel != "" {
 		content = withIndicator(content, panel) // one concatenation, one allocation a token (working.go)

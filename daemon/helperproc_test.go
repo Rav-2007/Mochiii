@@ -36,6 +36,10 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == helperLifetimeRoleArg {
 		os.Exit(helperLifetimeRoleMain(os.Args[2:]))
 	}
+	// And the stand-in servers of the background tests (bgprocess_test.go).
+	if len(os.Args) > 1 && os.Args[1] == bgServeRoleArg {
+		os.Exit(bgServeRoleMain(os.Args[2:]))
+	}
 	// And the embedder helper: since 1.2.0 the daemon starts it as itself
 	// (resolveHelperProgram), and under `go test` itself is this binary.
 	if len(os.Args) > 1 && os.Args[1] == helperRoleArg {

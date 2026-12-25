@@ -198,6 +198,9 @@ var builtinToolSurface = []string{
 	"mcp_exec.go",
 	"mcp_lsp.go",
 	"webtools.go",
+	// background (2026-12-23): reads no file. What a process printed is kept in
+	// a ring of bgOutputTail bytes as it arrives, and its log is only written.
+	"bgprocess.go",
 	// Added 2026-10-08, when grep became an ordinary turn's tool and this
 	// list's own completeness test named it. It was a long-task tool before,
 	// registered only in a mode that test does not build.

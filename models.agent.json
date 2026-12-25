@@ -108,7 +108,8 @@
         "git_history": "ask",
         "checkpoint": "allow",
         "rename_symbol": "ask",
-        "investigate": "allow"
+        "investigate": "allow",
+        "background": "allow"
       }
     },
     "budget": {
