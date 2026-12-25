@@ -342,7 +342,8 @@ var notYetPorted = map[string]string{
 	// Long tasks (daemon/longtask.go) are terminal-first by the owner's
 	// decision (2026-09-30): the daemon side is client-neutral, and VS Code has
 	// no task meter or /task review yet.
-	"task": "long tasks are terminal-first (owner, 2026-09-30); VS Code gets them when it is ported",
+	"task":  "long tasks are terminal-first (owner, 2026-09-30); VS Code gets them when it is ported",
+	"swarm": "swarms are terminal-first: VS Code is left as it is until the owner says (2026-12-22)",
 	// Scheduled jobs (2026-12-10) are the terminal's by the owner's decision:
 	// `mochiii jobs` makes them, and /jobs reads their runs. Windows comes
 	// before the extension.

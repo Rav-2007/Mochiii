@@ -189,6 +189,15 @@ func TestRawByteStructuresHaveNoNewReaders(t *testing.T) {
 		// MOCHIII.md, and keeps its FilePath only to compare again. Draws
 		// nothing; what it sends the daemon is a fixed request.
 		"watchInstructionsReview": true,
+		// Reviewed 2026-12-23 (the swarm plan card, swarmplanedit.go): the three
+		// read only CallID and whether SwarmPlan is set, to know whose keys a
+		// key is and which card the editor belongs to; answerPlan sends the
+		// answer, then writes the plan's unit count and the person's own change
+		// (through sanitizeText) into the chat, and clears the request.
+		"onPlanCard":   true,
+		"editingPlan":  true,
+		"swarmPlanKey": true,
+		"answerPlan":   true,
 	}
 	fset, files := parsePackageSource(t)
 	seen := map[string]string{}

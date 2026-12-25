@@ -437,9 +437,9 @@ type chatModel struct {
 	// tasks is the in-flight build's task list (update_tasks), drawn under
 	// the transcript while the turn runs and kept in it when the turn ends.
 	tasks []protocol.TaskItem
-	// taskStatus is the last long task's progress (task.go): drawn as a meter
-	// under the transcript while it runs, and what /task shows after.
+	// taskStatus is the last long task's progress (task.go): drawn as a meter under the transcript while it runs, and what /task shows after.
 	taskStatus *protocol.TaskStatus
+	swarm      swarmState // swarm.go: the latest swarm, and the board's steps
 	// turnTaskAction is the task action (resume, review, discard) the turn in
 	// flight asked the daemon for, "" for any other turn. handleStreamErr reads
 	// it: a task action with no saved task to act on is an answer, not a failure.
@@ -609,7 +609,7 @@ func (m chatModel) update(msg tea.Msg) (tea.Model, tea.Cmd) { // Update (inline.
 		return m.handleHistory(msg)
 
 	case toolActivityMsg:
-		return m.handleToolActivity(msg)
+		return m.handleActivity(msg) // swarm.go: a swarm child's step goes to the board
 
 	case connectResultMsg:
 		return m.handleConnectResult(msg)
@@ -664,8 +664,8 @@ func (m chatModel) update(msg tea.Msg) (tea.Model, tea.Cmd) { // Update (inline.
 		m.refreshViewport()
 		return m, waitForNext(m.streamCh)
 
-	case taskStatusMsg:
-		return m.handleTaskStatus(msg)
+	case taskStatusMsg, swarmStatusMsg:
+		return m.handleStatus(msg) // swarm.go: a long task's status or a swarm's
 
 	case specReportMsg:
 		if m.streamCh == nil {
@@ -2476,7 +2476,7 @@ func (m chatModel) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 // answers only as a single keypress, after the question has been on screen and
 // after the person stopped typing.
 func (m chatModel) handleApprovalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.approvalScrollKey(msg) {
+	if m.swarmPlanKey(msg) || m.approvalScrollKey(msg) { // swarmplanedit.go: a swarm's plan card has its own keys
 		return m, nil
 	}
 	switch msg.String() {
@@ -2714,8 +2714,7 @@ func (m *chatModel) refreshViewport() {
 	// left out -- drawing it would put an empty header above the panel.
 	shown, _ := m.shownNow()
 	shown = m.takeLiveSteps(shown) // agentpanel.go: they are in the panel
-	// Wrapped BEFORE the panel, which is drawn to the width: wrapping its edges cost three
-	// allocations a token (repaintceiling_test.go). Wrapping is line by line: nothing else changes.
+	// Wrapped BEFORE the panel, which is drawn to the width: wrapping its edges cost three allocations a token (repaintceiling_test.go). Wrapping is line by line: nothing else changes.
 	content := wrapToWidth(m.transcriptOf(shown), m.viewport.Width) // inline.go: in inline mode, only what is not printed yet
 	if panel := m.workPanel(); panel != "" {
 		content = withIndicator(content, panel) // one concatenation, one allocation a token (working.go)
@@ -2727,6 +2726,7 @@ func (m *chatModel) refreshViewport() {
 	if m.turnInFlight() && m.taskRunning() {
 		tail += "\n\n" + renderTaskMeter(*m.taskStatus)
 	}
+	tail += m.swarmTail() // swarmboard.go: the board, while a swarm runs
 	if m.state == stateEditReview && m.reviewPrepared != nil {
 		tail += "\n\n" + renderReviewPanel(m.workspaceRoot, m.reviewIndex, len(m.reviewBlocks), m.reviewPrepared, m.viewport.Width)
 	}
@@ -2973,7 +2973,7 @@ func renderApprovalPanel(req protocol.ToolApprovalRequest, width int) string {
 	// repaint the question being answered -- forged consent. Nothing is
 	// TRUNCATED either: the approval binds to a digest of all of it, so all of
 	// it is shown.
-	question, code := editApproval(req, width) // diffview.go: an edit is asked in words, its lines under the card
+	question, code := swarmApproval(req, width) // swarm.go, diffview.go: the plan card, a worker's name; an edit in words, its lines under the card
 	body := []cardText{{question, assistantStyle, true}}
 	if risks := approvalRisks(req); len(risks) > 0 {
 		body = append(body, cardText{strings.Join(risks, " · "), diffRemovedStyle, true})
@@ -3136,7 +3136,7 @@ func (m chatModel) view() string { // View (inline.go) draws nothing once quitti
 		if m.taskRunning() {
 			keys = strings.Replace(keys, "for this turn", "for this whole task", 1)
 		}
-		bottomLine = m.promptBox(renderKeys(m.approvalKeysLine(keys, "n no · esc stop")))
+		bottomLine, help = m.approvalBottom(keys) // swarmplanedit.go: a plan card's keys, or its editor
 	} else {
 		popupStr, _ := m.renderSlashPopup()
 		if popupStr != "" {

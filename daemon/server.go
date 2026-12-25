@@ -642,7 +642,7 @@ func (s *Server) serveConn(conn net.Conn) {
 
 	// /task review and /task discard read or delete a saved task and call no
 	// model, so they are answered before anything is routed or searched.
-	if s.serveTaskAction(enc, promptReq) {
+	if s.serveTaskAction(enc, promptReq) || s.serveSwarmAction(ctx, enc, promptReq, hsReq) { // swarmturn.go: a swarm's review, diff, log, or refusal
 		return
 	}
 
@@ -973,7 +973,7 @@ func (s *Server) serveConn(conn net.Conn) {
 		messages = buildChatMessages(greetingSystemPrompt, nil, cleanPrompt)
 		s.logger.Printf("a greeting (%d bytes): answered without tools, history or the full system prompt", len(cleanPrompt))
 	}
-	if s.agentModeEngaged(hsReq) && !greeting && s.localModelTakesTools(decision.Slug) { // localprofile.go
+	if s.agentModeEngaged(hsReq) && (!greeting && s.localModelTakesTools(decision.Slug) || isSwarmRequest(promptReq)) { // localprofile.go; a swarm always (swarmturn.go)
 		// dec and lc go with enc because agent mode is the one path that reads
 		// from the client AFTER its request: an approval answer comes back on
 		// this same connection, needs this same decoder, and needs lc to widen

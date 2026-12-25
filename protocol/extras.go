@@ -37,6 +37,9 @@ type TokenExtras struct {
 	// daemon did with each file the question mentioned (attached.go). Sent
 	// only when the request carried one. Additive.
 	Attached []AttachedFile `json:"attached,omitempty"`
+	// SwarmStatus is a swarm's whole state (swarm.go), sent whenever it
+	// changes, only to a client that declared CapSwarm. Additive.
+	SwarmStatus *SwarmStatus `json:"swarm_status,omitempty"`
 }
 
 // HistoryRequestExtras is embedded in HistoryRequest.
@@ -72,6 +75,18 @@ type PromptExtras struct {
 	// TaskReview is how the review of Task's changes ended, sent with
 	// TaskActionReviewed (taskreview.go). Additive.
 	TaskReview *TaskReview `json:"task_review,omitempty"`
+	// Swarm says the prompt is the goal of a swarm to start (swarm.go). The
+	// goal goes only as the prompt, so the daemon scrubs it like any question
+	// before anything keeps it. Sent only by a client that declared CapSwarm.
+	// Additive.
+	Swarm bool `json:"swarm,omitempty"`
+	// SwarmAction is one of the SwarmAction* values; "" starts Swarm.
+	SwarmAction string `json:"swarm_action,omitempty"`
+	// SwarmID names the swarm an action is about: an ID from a SwarmStatus,
+	// or SwarmLatest. Additive.
+	SwarmID string `json:"swarm_id,omitempty"`
+	// SwarmChild names the child SwarmActionLog is about (w2, r1, master).
+	SwarmChild string `json:"swarm_child,omitempty"`
 	// ClientPID is the asking app's process id. What a question starts to keep
 	// running (run_command keep_running, daemon/bgprocess.go) stops when that
 	// process is gone: the daemon outlives the app. 0 when unknown. Additive.
@@ -90,6 +105,9 @@ type ApprovalExtras struct {
 	// person one at a time, so each says whose it is. "" for every other turn.
 	// Additive.
 	Agent string `json:"agent,omitempty"`
+	// SwarmPlan, when set, makes this question the plan card (swarm.go): yes
+	// starts the swarm and is its grant; no ends it. Additive.
+	SwarmPlan *SwarmPlan `json:"swarm_plan,omitempty"`
 }
 
 // AutoVerdict is whether auto-approve may answer one call.

@@ -105,6 +105,8 @@ func (m chatModel) handleExtraSlash(name, args string) (tea.Model, tea.Cmd) {
 		return m.commandsCommand(args) // usercommands.go
 	case "skills":
 		return m.skillsCommand(args) // skills.go
+	case "swarm":
+		return m.swarmCommand(args) // swarm.go
 	case "jobs":
 		return m.jobsCommand(args) // jobsview.go
 	case "rewind", "undo":

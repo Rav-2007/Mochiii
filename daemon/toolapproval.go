@@ -43,14 +43,14 @@ type approvalDecision struct {
 	// Cause names why a denial happened, for the audit record. Empty when the
 	// call was approved.
 	Cause string
-	// Waited is how long the human took. The caller pushes the turn deadline out
-	// by this much: mcp.budget.turn_timeout_seconds exists to bound MACHINE
-	// work, and killing the turn of a user who paused to read the arguments
-	// would punish exactly the care this prompt is asking them to take.
+	// Waited is how long the human took. The caller pushes the turn deadline out by this much:
+	// mcp.budget.turn_timeout_seconds exists to bound MACHINE work, and killing the turn of a user
+	// who paused to read the arguments would punish exactly the care this prompt is asking them to take.
 	Waited     time.Duration
-	Auto       bool // a plain yes the client's auto-approve mode gave (answeredByAutoApprove)
-	Headless   bool // an answer an unattended run's flags gave (headless.go)
-	SwarmGrant bool // a yes the daemon gave itself, in a swarm, as auto's rule would (swarmbus.go)
+	Auto       bool   // a plain yes the client's auto-approve mode gave (answeredByAutoApprove)
+	Headless   bool   // an answer an unattended run's flags gave (headless.go)
+	SwarmGrant bool   // a yes the daemon gave itself, in a swarm, as auto's rule would (swarmbus.go)
+	Revise     string // with a no to a swarm's plan card, what the person asked to change (swarmplanedit.go)
 }
 
 func (d approvalDecision) approved() bool {
@@ -261,7 +261,7 @@ func (a *connApprover) Ask(ctx context.Context, req protocol.ToolApprovalRequest
 	if cause != "" {
 		a.logger.Printf("agent: refusing %s__%s: %s", req.Server, req.Tool, cause)
 	}
-	return approvalDecision{Decision: decision, Cause: cause, Waited: waited, Auto: auto}
+	return approvalDecision{Decision: decision, Cause: cause, Waited: waited, Auto: auto, Revise: planRevision(req, decision, cause, raw)}
 }
 
 // answersAnotherQuestion reports whether raw is a well-formed approval response

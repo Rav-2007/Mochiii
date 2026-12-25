@@ -278,9 +278,9 @@ type taskFields struct {
 	// with and is what the stream goroutine writes its lines to.
 	trace *tuitrace.Turn
 	// skill is the skill the user ran for this question (/skills <name> ...,
-	// skills.go): the daemon puts it beside the question and narrows the turn
-	// to its allowed-tools.
+	// skills.go): the daemon puts it beside the question and narrows the turn to its allowed-tools.
 	skill string
+	swarm swarmFields // a /swarm request's fields (swarm.go)
 }
 
 // askForApproval hands the request to the UI and waits for the user's answer,
@@ -324,8 +324,8 @@ func askForApprovalTraced(ctx context.Context, sess *daemonSession, req protocol
 	// Auto-approve's yes is y's, marked so the daemon's audit can tell them
 	// apart (autoapprove.go).
 	auto := strings.HasPrefix(decision, autoDecisionPrefix)
-	decision = strings.TrimPrefix(decision, autoDecisionPrefix)
-	if err := sess.enc.Encode(protocol.ToolApprovalResponse{
+	decision, revise := splitRevision(strings.TrimPrefix(decision, autoDecisionPrefix)) // swarmplanedit.go
+	if err := sess.enc.Encode(withRevision(revise, protocol.ToolApprovalResponse{
 		ProtocolVersion: protocol.ProtocolVersion,
 		Approval: decision == protocol.ApprovalApprove || decision == protocol.ApprovalApproveForTurn ||
 			decision == protocol.ApprovalApproveForSpec,
@@ -333,7 +333,7 @@ func askForApprovalTraced(ctx context.Context, sess *daemonSession, req protocol
 		ArgumentsSHA256: req.ArgumentsSHA256,
 		Decision:        decision,
 		Auto:            auto,
-	}); err != nil {
+	})); err != nil {
 		if ctx.Err() != nil {
 			return false
 		}
@@ -417,7 +417,7 @@ func streamPromptWith(ctx context.Context, clientName, workspace, prompt, prompt
 		defer st.finish(ctx)
 	}
 	st.dialStart()
-	sess, err := connectWithPolicy(st, clientName, withInstructionsCap(withFoldCap(promptCapabilities()))) // localmodels.go, fold.go, instructions.go
+	sess, err := connectWithPolicy(st, clientName, withSwarmCap(withInstructionsCap(withFoldCap(promptCapabilities())))) // localmodels.go, fold.go, instructions.go, swarm.go
 	st.dialDone(err)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -488,7 +488,7 @@ func streamPromptWith(ctx context.Context, clientName, workspace, prompt, prompt
 		Session:         clientSession,
 		Conversation:    conversationID(), // conversation.go
 		Trace:           task.trace.ID(),
-		PromptExtras:    protocol.PromptExtras{Skill: task.skill, ClientPID: os.Getpid()}, // ClientPID: what it starts stops when this app quits
+		PromptExtras:    task.promptExtras(os.Getpid()), // swarm.go; ClientPID: what it starts stops when this app quits
 	}); err != nil {
 		if ctx.Err() != nil {
 			return
@@ -554,7 +554,7 @@ func streamPromptWith(ctx context.Context, clientName, workspace, prompt, prompt
 		}
 		// A long task's progress, as each segment starts and once more at the
 		// end -- including on the Done of a /task review.
-		if tok.TaskStatus != nil && !deliver(ctx, ch, taskStatusMsg{*tok.TaskStatus}) {
+		if tok.TaskStatus != nil && !deliver(ctx, ch, taskStatusMsg{*tok.TaskStatus}) || tok.SwarmStatus != nil && !deliver(ctx, ch, swarmStatusMsg{*tok.SwarmStatus}) { // swarm.go
 			return
 		}
 		// A skill drafted from a finished task, on the Done of /task skill

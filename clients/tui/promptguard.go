@@ -86,6 +86,13 @@ func (m chatModel) mayAnswer(msg tea.KeyMsg, standing bool) bool {
 	if msg.Type != tea.KeyRunes || len(msg.Runes) != 1 || msg.Paste || msg.Alt {
 		return false
 	}
+	return m.settled(standing)
+}
+
+// settled is mayAnswer's timing half, for an answer that is not a letter (the
+// plan card's enter, swarmplanedit.go): the question on screen long enough,
+// and nothing typed just before.
+func (m chatModel) settled(standing bool) bool {
 	settle, quiet := answerSettle, answerQuiet
 	if standing {
 		settle, quiet = grantSettle, grantQuiet

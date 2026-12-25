@@ -199,10 +199,14 @@ func (c *swarmConn) dropOne() {
 }
 
 // heldKey is what a held event is coalesced by: a tool call's id (already the
-// worker's own, activityFor). "" for anything that is never coalesced.
+// worker's own, activityFor), or a swarm's id for its status, which only the
+// latest of matters. "" for anything that is never coalesced.
 func heldKey(resp protocol.TokenResponse) string {
 	if a := resp.ToolActivity; a != nil && a.CallID != "" && a.Phase != protocol.ToolPhaseStep {
 		return a.CallID
+	}
+	if st := resp.SwarmStatus; st != nil {
+		return "\x00swarm status " + st.ID // no call id starts with a NUL
 	}
 	return ""
 }
@@ -236,16 +240,21 @@ type swarmGrant struct {
 // covers reports whether the grant answers req: only a call that carries an
 // auto verdict, and one that asks nothing. A question with no verdict, or one
 // whose verdict asks -- a credential, an account, a send, a delete, anything
-// auto-approve leaves to the person (autorule.go) -- goes to the person.
+// auto-approve leaves to the person (autorule.go) -- goes to the person. So
+// does every plan card: the grant is the person's yes to one plan, and a later
+// plan the master makes is a new question (swarmplanedit.go).
 func (g *swarmGrant) covers(req protocol.ToolApprovalRequest) bool {
-	return g != nil && req.Auto != nil && req.Auto.Asks == ""
+	return g != nil && req.Auto != nil && req.Auto.Asks == "" && req.SwarmPlan == nil
 }
 
 // swarmQuestions is a swarm's approval queue.
 type swarmQuestions struct {
 	conn  *swarmConn
-	inner approver    // the connection's approver, writing through conn.questionEncoder
-	grant *swarmGrant // nil: every question goes to the person
+	inner approver // the connection's approver, writing through conn.questionEncoder
+	// grant is nil until the person starts the plan (swarmturn.go): until
+	// then every question goes to them. Set once, while readers may already
+	// be asking, so it is read and set atomically.
+	grant atomic.Pointer[swarmGrant]
 	// turn holds a token while a question is open. A channel's blocked senders
 	// are woken oldest first, so the questions are put in the order they came.
 	turn chan struct{}
@@ -256,8 +265,13 @@ type swarmQuestions struct {
 }
 
 func newSwarmQuestions(conn *swarmConn, inner approver, grant *swarmGrant) *swarmQuestions {
-	return &swarmQuestions{conn: conn, inner: inner, grant: grant, turn: make(chan struct{}, 1)}
+	q := &swarmQuestions{conn: conn, inner: inner, turn: make(chan struct{}, 1)}
+	q.grant.Store(grant)
+	return q
 }
+
+// setGrant gives the swarm grant: the person's yes to the plan card.
+func (q *swarmQuestions) setGrant(g *swarmGrant) { q.grant.Store(g) }
 
 // forWorker is the approver worker asks with. A headless swarm wraps it in
 // forUnattended, so what an unattended run may never do is refused before the
@@ -281,7 +295,7 @@ type swarmWorkerApprover struct {
 
 func (a swarmWorkerApprover) Ask(ctx context.Context, req protocol.ToolApprovalRequest) approvalDecision {
 	req.Agent = a.worker
-	if a.q.grant.covers(req) {
+	if a.q.grant.Load().covers(req) {
 		return approvalDecision{Decision: protocol.ApprovalApprove, SwarmGrant: true}
 	}
 	return a.q.ask(ctx, a.worker, req)

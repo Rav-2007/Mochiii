@@ -2237,3 +2237,36 @@ from where they are in the file. Every character of the edit is shown. A call wi
 anything beyond the path, the old text and the new text is shown with its arguments
 written out, as any other call is. The step that records your answer names the file:
 `✓ Approved new file trail/login.html`.
+
+## Swarms (terminal)
+
+`/swarm <goal>` splits a goal into units that agents work at the same time, each
+in its own copy of the project, then joins them. The
+daemon directs them; a master agent plans and the plan is put to you as a card:
+
+- `enter` starts the swarm. It waits until the whole plan has been on screen and
+  you have stopped typing, because its yes is the grant every worker runs under:
+  auto-approve's rule, stopping for credentials, accounts and deletes.
+- `e` writes what should change, in one line; `enter` sends it and the master
+  plans again. `esc` goes back to the card.
+- `esc` or `n` drops the plan, and nothing starts. `q` stops the whole turn.
+
+Neither auto-approve nor the swarm grant ever answers a plan card. While a swarm
+runs, a board under the chat shows each agent as a tree with its latest step,
+its time and its calls, the spend, and the questions waiting; a question from a
+worker names it (`w3 asks: ...`) and only that worker waits. When the swarm ends
+a card sums it up, with a timeline of when each writer worked.
+
+```
+/swarm                      # where the latest swarm stands
+/swarm resume [id]          # carry on a swarm that was stopped
+/swarm review [id] · diff   # what it changed
+/swarm log <master|r1|w2>   # one agent's lines of the swarm's record
+/swarm budget $3 900 calls  # the next swarm's budget (default $2.00, 600 calls)
+```
+
+A swarm's budget is dollars and model calls, with no time limit; a request may
+ask for up to $20 and 4000 calls. Its record is kept under Mochiii's state
+folder, in `swarms/`. In this build the workers that carry out a plan are not
+built yet, so `/swarm <goal>` and `/swarm resume` say so; `review`, `diff` and
+`log` read saved swarms.
