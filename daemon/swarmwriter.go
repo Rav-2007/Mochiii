@@ -308,7 +308,14 @@ func (w *swarmWorkers) writerTask(child string, u swarmUnit, grant *swarmShare, 
 	budget := resolveTaskBudget(set, &protocol.TaskBudget{Calls: grant.limit.Calls, USD: grant.limit.USD})
 	l := newTaskLedger(realRoot, modeTask, swarmWriterGoal(u), now)
 	l.Runs = 1
-	return &taskRun{ledger: l, budget: budget, start: now, deadline: now.Add(budget.duration()),
+	// THE SWARM HAS ONE DEADLINE (swarmRun.deadline, set when its master
+	// starts): a writer started late in it gets what is left, not a task's
+	// whole time budget of its own.
+	deadline := now.Add(budget.duration())
+	if r != nil && !r.deadline.IsZero() && r.deadline.Before(deadline) {
+		deadline = r.deadline
+	}
+	return &taskRun{ledger: l, budget: budget, start: now, deadline: deadline,
 		swarm: &swarmWriterRun{check: strings.TrimSpace(u.Check), dir: w.swarmSubdir(realRoot, r, "writers", child)}}
 }
 

@@ -220,9 +220,7 @@ func swarmWriterServer(t *testing.T, base string) (protocol.Address, *Server, st
 	tick := swarmStatusTick
 	swarmStatusTick = 50 * time.Millisecond
 	t.Cleanup(func() { swarmStatusTick = tick })
-	cfg := MCPConfig{Enabled: true}
-	cfg.Budget.MaxIterations = 60 // the master's turn: plan, start, wait, finish (S3 bounds it by the turn's)
-	addr, _, srv := agentSocketServer(t, base, cfg)
+	addr, _, srv := agentSocketServer(t, base, MCPConfig{Enabled: true})
 	return addr, srv, filepath.Join(cache, "mochiii", "stages")
 }
 
@@ -862,5 +860,36 @@ func TestTheWritersShareOneProviderLane(t *testing.T) {
 	defer mu.Unlock()
 	if most != 1 {
 		t.Errorf("%d model calls were in flight at once on a one-call-wide provider", most)
+	}
+}
+
+// A WRITER ENDS BY THE SWARM'S DEADLINE: its run gets what is left of the
+// swarm's time when that is less than a task's own time budget, and its own
+// budget when the swarm's ends later or is not set.
+func TestAWritersTimeEndsWithTheSwarms(t *testing.T) {
+	stateIn(t)
+	w := &swarmWorkers{env: swarmEnv{s: &Server{cfg: &Config{}}}}
+	grant := &swarmShare{limit: swarmAmount{Calls: 50, USD: 0.5}}
+	unit := swarmUnit{ID: "u1", Title: "one", Owns: []string{"a.txt"}, Check: "true"}
+	own := resolveTaskBudget(nil, nil).duration()
+	for _, tc := range []struct {
+		name   string
+		swarm  time.Duration // from now; 0: not set
+		wantIn time.Duration
+	}{
+		{"the swarm ends first", time.Minute, time.Minute},
+		{"the task's budget ends first", own + time.Hour, own},
+		{"no swarm deadline", 0, own},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &swarmRun{}
+			if tc.swarm > 0 {
+				r.deadline = time.Now().Add(tc.swarm)
+			}
+			run := w.writerTask("w1", unit, grant, t.TempDir(), r)
+			if got := time.Until(run.deadline); got > tc.wantIn || got < tc.wantIn-5*time.Second {
+				t.Errorf("the writer's run ends in %v, want %v", got.Round(time.Second), tc.wantIn)
+			}
+		})
 	}
 }
