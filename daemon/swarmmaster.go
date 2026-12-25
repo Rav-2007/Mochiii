@@ -119,6 +119,9 @@ type swarmRun struct {
 	off   swarmExtrasOff // the extras the settings turned off (swarmconfig.go); set before any child runs
 	race  bool           // the person asked for a race (/swarm race): the plan must have a race unit (swarmrace.go)
 	notes swarmNotes     // what the workers posted for each other (swarmnotes.go)
+	// checkRefusal says why a unit's check cannot be run, or "": set for an
+	// unattended swarm, before any child runs (swarmheadless.go).
+	checkRefusal func(check string) string
 
 	// Set once, before the run starts (swarmentry.go): confirmPlan shows the
 	// person each plan before any of it can start (nil takes every plan);
@@ -322,7 +325,7 @@ func (r *swarmRun) plan(ctx context.Context, units []swarmUnit) (string, error) 
 			return "", fmt.Errorf("plan refused: unit %s: %s; plan it as an edit", u.ID, extraOff("the hypothesis race", "race"))
 		}
 	}
-	if why := r.raceMissing(units); why != "" {
+	if why := firstReason(r.raceMissing(units), r.checksRefused(units)); why != "" { // swarmrace.go, swarmheadless.go
 		return "", errors.New("plan refused: " + why)
 	}
 	r.mu.Lock()
@@ -760,6 +763,9 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	}
 	if r.race {
 		msgs[1].Content += "\n\n" + swarmRaceAsked
+	}
+	if r.checkRefusal != nil {
+		msgs[1].Content += "\n\n" + swarmUnattendedChecks
 	}
 	defer func() { r.recordEnd(r.outcome(ctx, err)) }()
 	if r.deadline.IsZero() {

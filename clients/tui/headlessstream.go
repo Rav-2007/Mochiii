@@ -13,9 +13,11 @@ import (
 //
 //	{"type":"start","schema":1}
 //	{"type":"text","text":"…"}                 a piece of the answer as it streams
-//	{"type":"tool","tool":"…","target":"…","phase":"running|succeeded|failed|denied"}
+//	{"type":"tool","tool":"…","target":"…","phase":"running|succeeded|failed|denied","agent":"w1"}
+//	                                           agent: the swarm worker that made the call
 //	{"type":"denied","tool":"…","needs":"--allow run"}
 //	{"type":"task","task":{…}}                 a long task's status
+//	{"type":"swarm","swarm":{…}}               a --swarm run's whole status, each time it changes
 //	{"type":"notice","component":"…","detail":"…"}  how the question was answered, e.g. a
 //	                                           picture read as text for a model that cannot see
 //	{"type":"result",…}                        the --output json object; always the last line
@@ -38,6 +40,9 @@ type streamEvent struct {
 	Detail    string `json:"detail,omitempty"`
 	// Attached is one file or picture the daemon attached, cut or refused.
 	Attached *protocol.AttachedFile `json:"attached,omitempty"`
+	// Agent is the swarm worker a tool event is from; Swarm a swarm's status.
+	Agent string                `json:"agent,omitempty"`
+	Swarm *protocol.SwarmStatus `json:"swarm,omitempty"`
 }
 
 // streamResult is the last line: the json output with its type.
@@ -69,7 +74,7 @@ func (s streamWriter) start() { s.line(streamEvent{Type: "start", Schema: headle
 func (s streamWriter) text(t string) { s.line(streamEvent{Type: "text", Text: t}) }
 
 func (s streamWriter) tool(a protocol.ToolActivity) {
-	s.line(streamEvent{Type: "tool", Tool: a.Tool, Target: sanitizeText(a.Target), Phase: a.Phase})
+	s.line(streamEvent{Type: "tool", Tool: a.Tool, Target: sanitizeText(a.Target), Phase: a.Phase, Agent: a.Agent})
 }
 
 func (s streamWriter) denied(tool, needs string) {
@@ -77,6 +82,8 @@ func (s streamWriter) denied(tool, needs string) {
 }
 
 func (s streamWriter) task(st *protocol.TaskStatus) { s.line(streamEvent{Type: "task", Task: st}) }
+
+func (s streamWriter) swarm(st *protocol.SwarmStatus) { s.line(streamEvent{Type: "swarm", Swarm: st}) }
 
 func (s streamWriter) notice(n headlessNoticeOut) {
 	s.line(streamEvent{Type: "notice", Component: n.Component, Detail: n.Detail})

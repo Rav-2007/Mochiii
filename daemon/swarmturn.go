@@ -103,8 +103,8 @@ func (s *Server) swarmRequestRefused(ctx context.Context, req protocol.PromptReq
 		// writer's commands: its master would answer in chat and plan nothing.
 		return "swarms need the full agent; this model on this computer runs as the compact agent (five tools), " +
 			"which cannot plan or work a swarm's units. /agent check tries it again"
-	case connFlagsOf(ctx).unattended:
-		return "a swarm needs a person to start its plan; headless swarms are not supported yet"
+	case connFlagsOf(ctx).limits != nil && (req.Swarm || req.SwarmAction == protocol.SwarmActionResume): // swarmheadless.go
+		return "an unattended swarm's limit is its budget (mochiii --swarm --max-usd, --max-calls), not the connection's limits"
 	case req.Swarm && (strings.TrimSpace(req.Prompt) == "" || isGreetingOnly(req.Prompt)):
 		return "a swarm needs work to split: /swarm <goal>"
 	case (req.Swarm || req.SwarmAction == protocol.SwarmActionResume) && swarmHooksFor == nil:
@@ -334,10 +334,11 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 		Turn: swarmMasterTurn{turnStart: turnStart, registry: registry, model: model, mode: req.Mode, system: system,
 			routing: routing, appr: swarmMasterApprover{inner: q.forWorker("master")}, stream: stream,
 			onProvider: onProvider, onDegraded: onDegraded},
-		ConfirmPlan: t.confirmPlan,
+		ConfirmPlan: planCardFor(ctx, t), // swarmheadless.go: none for an unattended swarm
 		OnChange:    t.status.changed,
 		OnRun: func(r *swarmRun) {
 			r.off, r.race = s.swarmExtrasOff(), req.SwarmRace // before any child runs
+			r.checkRefusal = unattendedCheckRefusal(ctx, s)   // swarmheadless.go
 			bound.Store(r)
 			if turnHooks != nil {
 				turnHooks.bind(r)
