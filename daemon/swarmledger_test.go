@@ -65,11 +65,22 @@ func saved(t *testing.T, r *swarmRun) *swarmLedger {
 	return l
 }
 
-func eventually(t *testing.T, what string, cond func() bool) {
+func eventually(t *testing.T, what string, cond func() (bool, error)) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
+	var lastErr error
+	for {
+		done, err := cond()
+		if done {
+			return
+		}
+		if err != nil {
+			lastErr = err
+		}
 		if time.Now().After(deadline) {
+			if lastErr != nil {
+				t.Fatalf("never: %s: last read: %v", what, lastErr)
+			}
 			t.Fatalf("never: %s", what)
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -112,7 +123,10 @@ func TestTheSwarmIsRecordedAtEveryChange(t *testing.T) {
 	}
 
 	close(h.hold["c1"])
-	eventually(t, "c1 done on disk", func() bool { return saved(t, r).Status["c1"] == unitDone })
+	eventually(t, "c1 done on disk", func() (bool, error) {
+		l, err := loadSwarmLedger(r.rec.base.Workspace, r.rec.base.ID)
+		return err == nil && l.Status["c1"] == unitDone, err
+	})
 	l = saved(t, r)
 	if l.Spent["writers"].Calls != 3 || len(l.Finishes) != 1 {
 		t.Errorf("spend not kept: %+v, %d finish(es)", l.Spent, len(l.Finishes))
@@ -240,7 +254,10 @@ func TestReadersComeBackUnderTheirNames(t *testing.T) {
 	if _, err := act(t, r, map[string]any{"action": "dismiss", "child": "r1"}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "r1 out of the record", func() bool { return len(saved(t, r).Readers) == 2 })
+	eventually(t, "r1 out of the record", func() (bool, error) {
+		l, err := loadSwarmLedger(r.rec.base.Workspace, r.rec.base.ID)
+		return err == nil && len(l.Readers) == 2, err
+	})
 	stop()
 	r.sup.shutdown(nil)
 	l := saved(t, r)
