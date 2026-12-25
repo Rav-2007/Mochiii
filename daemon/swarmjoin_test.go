@@ -92,7 +92,9 @@ func TestABinaryFileChangedOnBothSidesIsAConflict(t *testing.T) {
 // review); start no integrator (the unit fails); let observe take the
 // writer's end as the unit's (b is done while the integrator still works).
 func TestAMergeThatBreaksAnotherUnitIsRepaired(t *testing.T) {
-	const aCheck = "! grep -q bad b.txt && test -f a.txt"
+	// No "!" in a check: cmd.exe, which runs them on Windows, has none. b.txt
+	// starts as "clean", so `grep -qv bad` passes until a line says bad.
+	const aCheck = "grep -qv bad b.txt && test -f a.txt"
 	units := []swarmUnit{
 		{ID: "a", Title: "the a file", Kind: "edit", Owns: []string{"a.txt"}, Reads: []string{"b.txt"}, Check: aCheck},
 		{ID: "b", Title: "the b file", Kind: "edit", Owns: []string{"b.txt"}, Deps: []string{"a"}, Check: "grep -q new b.txt"},
@@ -104,7 +106,7 @@ func TestAMergeThatBreaksAnotherUnitIsRepaired(t *testing.T) {
 		}
 	})
 	m.script["a"] = editCheckFinish("a.txt", "a\n", aCheck)
-	writer := editCheckFinish("b.txt", "new bad\n", "grep -q new b.txt")
+	writer := integratorScript("b.txt", "clean", "new bad", "grep -q new b.txt")
 	integrator := func(n int, _ []byte) []string {
 		switch n {
 		case 0:
@@ -128,7 +130,10 @@ func TestAMergeThatBreaksAnotherUnitIsRepaired(t *testing.T) {
 		}
 		return writer(n, body)
 	}
-	addr, _, stages := swarmWriterServer(t, m.serve(t))
+	addr, srv, stages := swarmWriterServer(t, m.serve(t))
+	if err := os.WriteFile(filepath.Join(srv.workspace, "b.txt"), []byte("clean\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	res := runSwarmClient(t, addr, swarmGoal("a and b"), nil)
 	if res.done.Error != "" {
@@ -192,7 +197,7 @@ func TestAMergeThatBreaksAnotherUnitIsRepaired(t *testing.T) {
 			break
 		}
 	}
-	if !strings.Contains(diff.String(), "--- b.txt (new)\n@@ line 1\n+new good\n") {
+	if !strings.Contains(diff.String(), "--- b.txt\n@@ line 1\n-clean\n+new good\n") {
 		t.Errorf("/swarm diff:\n%s", diff.String())
 	}
 }
@@ -363,10 +368,11 @@ func writerOrIntegrator(t *testing.T, writer, integrator func(int, []byte) []str
 func TestTheWholeCheckAtTheEnd(t *testing.T) {
 	for _, repairable := range []bool{true, false} {
 		t.Run(map[bool]string{true: "repaired", false: "failing"}[repairable], func(t *testing.T) {
-			const aCheck = "grep -q ok a.txt || ! test -f b.txt"
+			// b.txt starts as "none" (no "!" in a check: cmd.exe has none).
+			const aCheck = "grep -q ok a.txt || grep -q none b.txt"
 			units := []swarmUnit{
 				{ID: "a", Title: "the a file", Kind: "edit", Owns: []string{"a.txt"}, Check: aCheck},
-				{ID: "b", Title: "the b file", Kind: "edit", Owns: []string{"b.txt"}, Check: "test -f b.txt"},
+				{ID: "b", Title: "the b file", Kind: "edit", Owns: []string{"b.txt"}, Check: "grep -q made b.txt"},
 			}
 			m := newSwarmModel(t, units)
 			t.Cleanup(func() {
@@ -385,7 +391,7 @@ func TestTheWholeCheckAtTheEnd(t *testing.T) {
 			m.script["a"] = writerOrIntegrator(t, editCheckFinish("a.txt", "a\n", aCheck), fix, &goals, &mu)
 			// b finishes only once a is merged, so no merge sees the two
 			// together: only the whole check can.
-			b := editCheckFinish("b.txt", "b\n", "test -f b.txt")
+			b := integratorScript("b.txt", "none", "made", "grep -q made b.txt")
 			m.script["b"] = func(n int, body []byte) []string {
 				if n == 2 {
 					for deadline := time.Now().Add(10 * time.Second); !strings.Contains(m.masterText(), "unit a done"); {
@@ -398,14 +404,17 @@ func TestTheWholeCheckAtTheEnd(t *testing.T) {
 				}
 				return b(n, body)
 			}
-			addr, _, stages := swarmWriterServer(t, m.serve(t))
+			addr, srv, stages := swarmWriterServer(t, m.serve(t))
+			if err := os.WriteFile(filepath.Join(srv.workspace, "b.txt"), []byte("none\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 
 			res := runSwarmClient(t, addr, swarmGoal("a and b"), nil)
 			if res.done.Error != "" {
 				t.Fatalf("the turn failed: %s (text %q)", res.done.Error, res.text)
 			}
 			wc := res.done.WorkingCopy
-			if wc == nil || !strings.Contains(wc.Checked, aCheck) || !strings.Contains(wc.Checked, "test -f b.txt") {
+			if wc == nil || !strings.Contains(wc.Checked, aCheck) || !strings.Contains(wc.Checked, "grep -q made b.txt") {
 				t.Fatalf("the review does not carry the whole check: %+v", wc)
 			}
 			last := res.statuses[len(res.statuses)-1]
