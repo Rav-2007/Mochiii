@@ -45,6 +45,10 @@ type swarmIntegration struct {
 	// what is saved, and what a resume puts back.
 	merged  map[string]bool
 	removed map[string]bool
+	// checker runs one check in a copy (swarmjoin.go joinChecker); nil runs
+	// none. done is every unit merged so far, whose checks it may run again.
+	checker func(ctx context.Context, st *stagedWorkspace, command string) (passed bool, output string, err error)
+	done    []swarmUnit
 }
 
 // errIntegrationClosed is a fork or merge after the swarm ended.
@@ -87,10 +91,20 @@ func (g *swarmIntegration) fork(owns []string) (*stagedWorkspace, map[string][]b
 }
 
 // merge takes the passing writer's work on u's files into the integration
-// copy. S5 replaces this body; ancestor is unused until it does.
-func (g *swarmIntegration) merge(_ context.Context, w *stagedWorkspace, u swarmUnit, _ map[string][]byte) error {
+// copy, three ways (swarmjoin.go merge3): ancestor is what the integration
+// copy held of them when the writer's copy was forked. A conflict is merged
+// with its markers and returned as *swarmMergeConflict; otherwise the checks
+// that the merge may have broken run in a copy of the result, and the first
+// that fails is returned as *swarmMergeCheckFailed. Either way the unit's
+// work is in: an integrator resolves what it broke.
+func (g *swarmIntegration) merge(ctx context.Context, w *stagedWorkspace, u swarmUnit, ancestor map[string][]byte) error {
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			g.mu.Unlock()
+		}
+	}()
 	if g.st == nil {
 		return errIntegrationClosed
 	}
@@ -103,35 +117,94 @@ func (g *swarmIntegration) merge(_ context.Context, w *stagedWorkspace, u swarmU
 	if err != nil {
 		return err
 	}
-	var changed []string
-	for _, rel := range sortedOwnedKeys(theirs) {
-		if old, ok := ours[rel]; ok && bytes.Equal(old, theirs[rel]) {
+	files := map[string]bool{}
+	for rel := range theirs {
+		files[rel] = true
+	}
+	for rel := range ancestor {
+		files[rel] = true
+	}
+	var changed, conflicts []string
+	for _, rel := range sortedOwnedKeys(files) {
+		t, inT := theirs[rel]
+		b, inB := ancestor[rel]
+		c, inC := ours[rel]
+		switch {
+		case inT && inC:
+			out, conflict := merge3(b, c, t, u.ID) // b is nil for a file both added: merged from nothing
+			switch {
+			case conflict:
+				conflicts = append(conflicts, filepath.ToSlash(rel))
+			case u.Integrator && hasConflictMarkers(out):
+				conflicts = append(conflicts, filepath.ToSlash(rel)+" (an integrator left conflict markers)")
+			}
+			if bytes.Equal(out, c) {
+				continue
+			}
+			t = out
+		case inT && inB: // the integration copy removed it since the fork
+			if bytes.Equal(t, b) {
+				continue // the writer did not change it: it stays removed
+			}
+			conflicts = append(conflicts, filepath.ToSlash(rel)+" (removed in the integration copy, changed by the unit)")
+		case !inT && inC: // the writer removed it
+			if !inB || !bytes.Equal(c, b) {
+				conflicts = append(conflicts, filepath.ToSlash(rel)+" (removed by the unit, changed in the integration copy)")
+				continue
+			}
+			if err := g.st.removeCopyFile(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("merging the removal of %s: %w", filepath.ToSlash(rel), err)
+			}
+			g.removed[rel], g.merged[rel] = true, false
+			changed = append(changed, rel)
 			continue
+		case !inT:
+			continue // removed on both sides
 		}
 		perm := os.FileMode(0o644)
 		if info, err := os.Stat(filepath.Join(w.root, rel)); err == nil {
 			perm = info.Mode().Perm()
 		}
-		if err := writeIntegrationFile(g.st, rel, theirs[rel], perm); err != nil {
+		if err := writeIntegrationFile(g.st, rel, t, perm); err != nil {
 			return fmt.Errorf("merging %s: %w", filepath.ToSlash(rel), err)
 		}
 		g.merged[rel], g.removed[rel] = true, false
 		changed = append(changed, rel)
 	}
-	for _, rel := range sortedOwnedKeys(ours) {
-		if _, kept := theirs[rel]; kept {
-			continue
-		}
-		if err := g.st.removeCopyFile(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("merging the removal of %s: %w", filepath.ToSlash(rel), err)
-		}
-		g.removed[rel], g.merged[rel] = true, false
-		changed = append(changed, rel)
-	}
 	for _, rel := range changed {
 		g.st.markTouched(rel)
 	}
-	return g.saveMergedLocked()
+	if err := g.saveMergedLocked(); err != nil {
+		return err
+	}
+	g.done = append(g.done, u)
+	if len(conflicts) > 0 {
+		return &swarmMergeConflict{Unit: u.ID, Files: conflicts}
+	}
+	checks := checksAfter(u, g.done)
+	if g.checker == nil || len(checks) == 0 {
+		return nil
+	}
+	// THE CHECKS RUN IN A COPY of the merged state, so what they write (a build,
+	// a cache) never reaches the integration copy, and the next writer can fork
+	// it meanwhile.
+	c, err := forkFrom(g.st)
+	if err != nil {
+		return fmt.Errorf("a copy to check the merge in could not be made: %w", err)
+	}
+	locked = false
+	g.mu.Unlock()
+	defer c.close()
+	for _, check := range checks {
+		passed, out, err := g.checker(ctx, c, check)
+		if err != nil {
+			return fmt.Errorf("checking the merge with `%s`: %w", check, err)
+		}
+		if !passed {
+			return &swarmMergeCheckFailed{Unit: u.ID, Check: check, Output: out}
+		}
+	}
+	return nil
 }
 
 // handOver gives the integration copy to the caller, who closes it: the
