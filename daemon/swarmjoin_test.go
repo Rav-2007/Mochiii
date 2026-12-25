@@ -111,11 +111,13 @@ func TestAMergeThatBreaksAnotherUnitIsRepaired(t *testing.T) {
 		switch n {
 		case 0:
 			return toolCallSSE("e", "builtin__propose_edit", `{"path":"b.txt","search":"new bad","replace":"new good"}`)
-		case 1:
+		case 1: // a.txt is a's, the unit b broke: the integrator owns it too, and its edit is merged
+			return toolCallSSE("r", "builtin__propose_edit", `{"path":"a.txt","search":"a","replace":"a repaired"}`)
+		case 2:
 			args, _ := json.Marshal(map[string]string{"command": aCheck})
 			return toolCallSSE("c", "builtin__run_command", string(args))
-		case 2:
-			return toolCallSSE("f", "builtin__finish_task", `{"status":"done","summary":"repaired b.txt"}`)
+		case 3:
+			return toolCallSSE("f", "builtin__finish_task", `{"status":"done","summary":"repaired b.txt and a.txt"}`)
 		}
 		return toolCallSSE("b", "builtin__finish_task", `{"status":"blocked","summary":"the check did not pass"}`)
 	}
@@ -142,6 +144,9 @@ func TestAMergeThatBreaksAnotherUnitIsRepaired(t *testing.T) {
 	got := proposedPaths(res.done)
 	if got["b.txt"] != "new good\n" {
 		t.Errorf("the review offers b.txt as %q, want the integrator's repair", got["b.txt"])
+	}
+	if got["a.txt"] != "a repaired\n" {
+		t.Errorf("the review offers a.txt as %q, want the integrator's edit to the unit it broke", got["a.txt"])
 	}
 	last := res.statuses[len(res.statuses)-1]
 	for _, u := range last.Units {

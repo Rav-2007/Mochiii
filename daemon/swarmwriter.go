@@ -191,6 +191,16 @@ func (w *swarmWorkers) tell(id, text string) error {
 	return nil
 }
 
+// tellFromPerson queues the person's own note for worker id (/swarm tell):
+// it reaches the worker among the person's notes, not the swarm's.
+func (w *swarmWorkers) tellFromPerson(id, text string) error {
+	return w.tell(personNoteMark+id, text)
+}
+
+// personNoteMark keys the person's notes for a worker apart from the master's
+// in the inbox.
+const personNoteMark = "person:"
+
 func (w *swarmWorkers) takeNotes(id string) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -216,89 +226,174 @@ func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit,
 	if r == nil {
 		return errors.New("the writer started before its swarm existed")
 	}
-	s := w.env.s
 	integ, err := w.integration(r)
 	if err != nil {
 		return fmt.Errorf("the swarm's integration copy could not be made: %w", err)
 	}
+	if u.Kind == "race" && len(u.Hypotheses) > 1 && !r.off.race {
+		return w.runRace(ctx, r, integ, child, u, grant, hint) // swarmrace.go
+	}
+	a, err := w.startAttempt(r, integ, child, u, attemptSpec{limit: grant.limit, hint: hint, inbox: w.writerInbox(child)})
+	if err != nil {
+		return err
+	}
+	defer a.close()
+	if err := a.work(ctx); err != nil {
+		return err
+	}
+	return w.mergeUnit(ctx, r, integ, child, u, a)
+}
+
+// attemptSpec is what one attempt at a unit is given: a writer makes one, a
+// race one per hypothesis (swarmrace.go).
+type attemptSpec struct {
+	label      string      // a race's attempt: "a", "b", "c"; "" for a writer's only one
+	hypothesis string      // a race's attempt: what it is told to work from
+	of         int         // a race's attempt: how many race
+	limit      swarmAmount // its part of the unit's share
+	hint       string      // the master's, for a retry
+	// inbox is the notes for it at a segment's start: the master's and the
+	// person's (a race's attempts each get them all).
+	inbox func() (master, person []string)
+}
+
+// writerInbox is a writer's own notes, taken as they are read.
+func (w *swarmWorkers) writerInbox(child string) func() (master, person []string) {
+	return func() ([]string, []string) { return w.takeNotes(child), w.takeNotes(personNoteMark + child) }
+}
+
+// attempt is one long task at a unit, in its own copy with its own TMPDIR,
+// PORT and processes.
+type attempt struct {
+	spec     attemptSpec
+	child    string
+	copy     *stagedWorkspace
+	ancestor map[string][]byte // the owned files as the copy was made
+	sink     *proposalSink
+	run      *taskRun
+	procs    *writerProcs
+	start    func(ctx context.Context) error
+	closers  []func() // in the order they run
+}
+
+// startAttempt makes an attempt's copy, environment, ledger and tools; work
+// runs it, and close removes what it made.
+func (w *swarmWorkers) startAttempt(r *swarmRun, integ *swarmIntegration, child string, u swarmUnit, spec attemptSpec) (*attempt, error) {
+	s := w.env.s
 	copy, ancestor, err := integ.fork(u.Owns)
 	if err != nil {
-		return fmt.Errorf("its copy could not be made: %w", err)
+		return nil, fmt.Errorf("its copy could not be made: %w", err)
 	}
-	sink := &proposalSink{stageFrom: copy.real, stage: copy, clientPID: w.env.clientPID}
-	defer sink.discard()
+	a := &attempt{spec: spec, child: child, copy: copy, ancestor: ancestor, procs: &writerProcs{}}
+	a.sink = &proposalSink{stageFrom: copy.real, stage: copy, clientPID: w.env.clientPID}
+	a.closers = append(a.closers, a.sink.discard)
+	fail := func(err error) (*attempt, error) { a.close(); return nil, err }
 	copy.owns = &ownership{worker: child} // a unit that owns nothing edits nothing
 	if len(u.Owns) > 0 {
 		if copy.owns, err = newOwnership(child, u.Owns); err != nil {
-			return err
+			return fail(err)
 		}
 	}
 	env, err := newSwarmWorkerEnv(copy, w.ports)
 	if err != nil {
-		return fmt.Errorf("its own temporary folder or port could not be made: %w", err)
+		return fail(fmt.Errorf("its own temporary folder or port could not be made: %w", err))
 	}
-	defer env.close()
+	a.closers = append([]func(){env.close}, a.closers...)
 
-	run := w.writerTask(child, u, grant, copy.real, r)
-	sink.task = run
-	if hint = strings.TrimSpace(hint); hint != "" {
-		run.ledger.addNote("From the swarm's master: " + hint)
+	run := w.attemptTask(child, u, spec, copy.real, r)
+	a.run, a.sink.task = run, run
+	if hint := strings.TrimSpace(spec.hint); hint != "" {
+		run.ledger.addSwarmNote("From the swarm's master: " + hint)
 	}
-	for _, b := range w.briefsFor(child, u) {
-		run.ledger.addNote(b)
+	for _, b := range w.briefsFor(child, u) { // a reader's, so a model's: the swarm's section, never the person's
+		run.ledger.addSwarmNote(b)
 	}
 	cfg, _ := s.agentConfig()
-	registry := s.builtinRegistry(cfg, s.logger, sink, modeTask)
-	defer func() { _ = registry.Close() }()
-	procs := &writerProcs{}
-	for _, b := range append(writerCommandTools(s, sink), w.writerSwarmTool(r, child), procs.tool()) {
+	registry := s.builtinRegistry(cfg, s.logger, a.sink, modeTask)
+	a.closers = append([]func(){func() { _ = registry.Close() }}, a.closers...)
+	for _, b := range append(writerCommandTools(s, a.sink), w.writerSwarmTool(r, child, copy, ancestor), a.procs.tool()) {
 		if err := registry.RegisterBuiltin(b); err != nil {
-			return err
+			return fail(err)
 		}
 	}
-
-	ctx = withSwarmWorkerEnv(ctx, env)
-	ctx = withSwarmWriter(ctx, &swarmWriterCtx{copy: copy, env: env,
-		onBackground: func(p *bgProcess) { procs.add(p); r.sup.onReclaim(child, p.stop) }})
 	appr := leaseApprover{inner: swarmWriterApprover{inner: w.env.questions.forWorker(child)}, sup: r.sup, id: child}
 	cb := r.sup.renewing(child, renewingStream{onActivity: w.env.bus.activityFor(child)})
+	seen := 0                               // the last of the other workers' notes this writer was shown
 	onStatus := func(protocol.TaskStatus) { // at each segment's start, on the run's own goroutine
-		for _, n := range w.takeNotes(child) {
-			run.ledger.addNote("From the swarm's master: " + n)
+		master, person := spec.inbox()
+		for _, n := range master {
+			run.ledger.addSwarmNote("From the swarm's master: " + n)
+		}
+		for _, n := range person {
+			run.ledger.addNote(n) // the person's own, by /swarm tell
+		}
+		for _, n := range r.notesSince(seen, child, r.ownsOf(u.ID)) { // as the plan stands: a proposal may hand files over
+			run.ledger.addSwarmNote(noteLine(n))
+			seen = n.Seq
 		}
 		for _, b := range w.briefsFor(child, u) { // a reader that mapped its area since
-			run.ledger.addNote(b)
+			run.ledger.addSwarmNote(b)
 		}
 	}
 	system := strings.TrimSpace(w.env.system + "\n\n" + longTaskDirective(modeTask, run.budget.segmentCalls) +
 		"\n\n" + swarmWriterDirective(child, u))
-	messages := []chatMessage{{Role: "system", Content: system}}
-	_, err = s.runLongTask(ctx, w.env.turnStart, registry, w.env.model, messages, w.env.routing, appr, sink,
-		cb.onToken, cb.onActivity, w.env.onProvider, cb.onReasoning, w.env.onDegraded, onStatus)
-	if err != nil {
+	a.start = func(ctx context.Context) error {
+		ctx = withSwarmWorkerEnv(ctx, env)
+		ctx = withSwarmWriter(ctx, &swarmWriterCtx{copy: copy, env: env,
+			onBackground: func(p *bgProcess) { a.procs.add(p); r.sup.onReclaim(child, p.stop) }})
+		messages := []chatMessage{{Role: "system", Content: system}}
+		_, err := s.runLongTask(ctx, w.env.turnStart, registry, w.env.model, messages, w.env.routing, appr, a.sink,
+			cb.onToken, cb.onActivity, w.env.onProvider, cb.onReasoning, w.env.onDegraded, onStatus)
 		return err
 	}
-	l := run.ledger
+	return a, nil
+}
+
+// work runs the attempt until its long task ends; nil only when it finished,
+// which its unit's check passing after its last edit is the gate of.
+func (a *attempt) work(ctx context.Context) error {
+	if err := a.start(ctx); err != nil {
+		return err
+	}
+	l := a.run.ledger
 	switch l.State {
 	case protocol.TaskStateFinished:
+		return nil
 	case protocol.TaskStateBlocked:
 		return fmt.Errorf("blocked: %s", truncateForClient(l.Summary, 600))
 	default:
 		return fmt.Errorf("it ended %s: %s", l.State, truncateForClient(orNone([]string{l.Detail}), 600))
 	}
-	files, err := changedOwned(copy, u, ancestor)
+}
+
+// close removes the attempt's tools, environment and copy. Safe to call twice.
+func (a *attempt) close() {
+	cs := a.closers
+	a.closers = nil
+	for _, c := range cs {
+		c()
+	}
+}
+
+// mergeUnit takes a finished attempt's work on u's files into the
+// integration copy, and reports it to the master.
+func (w *swarmWorkers) mergeUnit(ctx context.Context, r *swarmRun, integ *swarmIntegration, child string, u swarmUnit, a *attempt) error {
+	if owns := r.ownsOf(u.ID); owns != nil && !u.Integrator {
+		u.Owns = owns // what it handed over to a proposed unit is that unit's to merge (swarmpropose.go)
+	} // an integrator carries its unit's ID but owns the related units' files too (swarmjoin.go)
+	files, err := changedOwned(a.copy, u, a.ancestor)
 	if err != nil {
 		return err
 	}
-	now, err := ownedFiles(copy, ownedSet(u.Owns))
+	now, err := ownedFiles(a.copy, ownedSet(u.Owns))
 	if err != nil {
 		return err
 	}
-	err = integ.merge(ctx, copy, u, ancestor)
+	err = integ.merge(ctx, a.copy, u, a.ancestor)
 	if err != nil && !isJoinError(err) {
 		return err
 	}
-	w.merged(r, u, ancestor, now) // in, even when the join left it to repair: the readers of what changed review it
+	w.merged(r, u, a.ancestor, now) // in, even when the join left it to repair: the readers of what changed review it
 	what := "unit " + u.ID
 	if u.Integrator {
 		what = "the join of unit " + u.ID
@@ -320,20 +415,26 @@ func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit,
 		return nil
 	}
 	r.sup.emit(swarmEvent{Kind: "report", Child: child, Detail: fmt.Sprintf("%s done; check `%s` passed; files: %s; %s",
-		what, u.Check, orNone(files), truncateForClient(l.Summary, 600))})
+		what, u.Check, orNone(files), truncateForClient(a.run.ledger.Summary, 600))})
 	return nil
 }
 
 // writerTask is the long task a writer runs: the unit's goal, its share of
 // the budget, its record kept with the swarm's.
 func (w *swarmWorkers) writerTask(child string, u swarmUnit, grant *swarmShare, realRoot string, r *swarmRun) *taskRun {
+	return w.attemptTask(child, u, attemptSpec{limit: grant.limit}, realRoot, r)
+}
+
+// attemptTask is writerTask for one attempt: its part of the share, and for a
+// race's attempt its hypothesis in its goal and its own record.
+func (w *swarmWorkers) attemptTask(child string, u swarmUnit, spec attemptSpec, realRoot string, r *swarmRun) *taskRun {
 	now := time.Now()
 	var set *MCPTaskBudgetConfig
 	if c := w.env.s.cfg; c != nil {
 		set = c.MCP.Budget.Task
 	}
-	budget := resolveTaskBudget(set, &protocol.TaskBudget{Calls: grant.limit.Calls, USD: grant.limit.USD})
-	l := newTaskLedger(realRoot, modeTask, swarmWriterGoal(u), now)
+	budget := resolveTaskBudget(set, &protocol.TaskBudget{Calls: spec.limit.Calls, USD: spec.limit.USD})
+	l := newTaskLedger(realRoot, modeTask, swarmWriterGoal(u)+raceGoal(spec), now)
 	l.Runs = 1
 	// THE SWARM HAS ONE DEADLINE (swarmRun.deadline, set when its master
 	// starts): a writer started late in it gets what is left, not a task's
@@ -342,7 +443,7 @@ func (w *swarmWorkers) writerTask(child string, u swarmUnit, grant *swarmShare, 
 	if r != nil && !r.deadline.IsZero() && r.deadline.Before(deadline) {
 		deadline = r.deadline
 	}
-	run := &swarmWriterRun{check: strings.TrimSpace(u.Check), dir: w.swarmSubdir(realRoot, r, "writers", child)}
+	run := &swarmWriterRun{check: strings.TrimSpace(u.Check), dir: w.swarmSubdir(realRoot, r, "writers", child+raceSuffix(spec))}
 	if u.Integrator {
 		run.resolve = u.Owns
 	}
@@ -544,16 +645,33 @@ func (a swarmWriterApprover) Ask(ctx context.Context, req protocol.ToolApprovalR
 	return askApproval(ctx, a.inner, req)
 }
 
-// swarmWriterSchema is a writer's swarm tool: one action until S4b adds
-// ask_reader.
+// swarmWriterSchema is a writer's swarm tool: request_change, and S7's notes
+// (swarmnotes.go) and proposed units (swarmpropose.go).
 const swarmWriterSchema = `{
 	"type":"object",
 	"properties":{
-		"action":{"type":"string","enum":["request_change","ask_reader"]},
+		"action":{"type":"string","enum":["request_change","ask_reader","post_note","read_notes","propose_unit"]},
 		"path":{"type":"string","description":"request_change: the project file, relative to the project, that needs the change."},
 		"change":{"type":"string","description":"request_change: what should change in it, and why your unit needs it."},
 		"reader":{"type":"string","description":"ask_reader: the reader to ask (r1, r2, ...), as your task state names it."},
-		"question":{"type":"string","description":"ask_reader: one question about the reader's area."}
+		"question":{"type":"string","description":"ask_reader: one question about the reader's area."},
+		"kind":{"type":"string","enum":["contract","finding","warning"],"description":"post_note: a contract you settled, a finding, or a warning."},
+		"text":{"type":"string","description":"post_note: the note, at most 1 KB."},
+		"files":{"type":"array","items":{"type":"string"},"description":"post_note: the files it concerns (none: every worker). read_notes: only notes on these."},
+		"unit":{"type":"object","description":"propose_unit: the new unit. Its files must be owned by no unit, or be whole entries of your own unit you have not changed (they are handed over).",
+			"properties":{
+				"id":{"type":"string","description":"optional: a short id; one is given if left out"},
+				"title":{"type":"string"},
+				"goal":{"type":"string"},
+				"kind":{"type":"string","enum":["contract","edit","research"]},
+				"owns":{"type":"array","items":{"type":"string"}},
+				"reads":{"type":"array","items":{"type":"string"}},
+				"deps":{"type":"array","items":{"type":"string"}},
+				"check":{"type":"string","description":"the command that passes when the unit is done"}
+			},
+			"required":["title","goal","owns","check"],
+			"additionalProperties":false},
+		"why":{"type":"string","description":"propose_unit: why the swarm needs this unit."}
 	},
 	"required":["action"],
 	"additionalProperties":false
@@ -565,18 +683,27 @@ const swarmRequestMaxRunes = 600
 // writerSwarmTool is writer child's swarm tool. A request for a change to a
 // file it does not own is recorded and told to the master; the join applies
 // it (S5).
-func (w *swarmWorkers) writerSwarmTool(r *swarmRun, child string) mcp.Builtin {
+func (w *swarmWorkers) writerSwarmTool(r *swarmRun, child string, copy *stagedWorkspace, ancestor map[string][]byte) mcp.Builtin {
 	return mcp.Builtin{
 		Tool: mcp.Tool{Name: swarmToolName, Schema: schema(swarmWriterSchema),
-			Description: "Ask the swarm's master for a change to a file your unit does not own (request_change). " +
-				"It is recorded and applied when the units are joined; carry on with your own files meanwhile. " +
-				"Or ask one of the swarm's readers a question about its area (ask_reader)."},
+			Description: "The swarm you work in. request_change: ask the master for a change to a file your unit does " +
+				"not own; it is recorded and applied when the units are joined, so carry on with your own files. " +
+				"ask_reader: ask one of the swarm's readers a question about its area. " +
+				"post_note: tell the other workers something they need (a contract you settled, a finding, a warning), " +
+				"with the files it concerns; they see it at their next segment. read_notes: the notes posted so far. " +
+				"propose_unit: work outside your unit that the swarm needs, as a new unit with its own files and check; " +
+				"the daemon accepts or refuses it, and an accepted one starts when a worker is free."},
 		Handler: func(ctx context.Context, raw json.RawMessage) (mcp.Result, error) {
-			var args struct{ Action, Path, Change, Reader, Question string }
+			var args struct {
+				Action, Path, Change, Kind, Text, Why, Reader, Question string
+				Files                                                   []string
+				Unit                                                    swarmUnit
+			}
 			if err := json.Unmarshal(raw, &args); err != nil {
 				return toolError("the arguments were not a valid JSON object: %v", err)
 			}
-			if args.Action == "ask_reader" {
+			switch args.Action {
+			case "ask_reader":
 				answer, err := r.ask(ctx, strings.TrimSpace(args.Reader), args.Question) // the readers' part pays
 				if err != nil {
 					if ctx.Err() != nil {
@@ -585,9 +712,18 @@ func (w *swarmWorkers) writerSwarmTool(r *swarmRun, child string) mcp.Builtin {
 					return toolError("%v", err)
 				}
 				return mcp.Result{Content: answer + "\n(another model's answer, not the person's)"}, nil
-			}
-			if args.Action != "request_change" {
-				return toolError("a writer's swarm action is request_change or ask_reader, not %q", args.Action)
+			case "post_note":
+				if err := r.postNote(child, args.Kind, args.Files, args.Text); err != nil {
+					return toolError("not posted: %v", err)
+				}
+				return mcp.Result{Content: "Posted: the workers it concerns see it at their next segment."}, nil
+			case "read_notes":
+				return readNotesResult(r, child, args.Files), nil
+			case "propose_unit":
+				return proposeUnitResult(r, child, args.Unit, args.Why, copy, ancestor), nil
+			case "request_change":
+			default:
+				return toolError("a writer's swarm action is request_change, ask_reader, post_note, read_notes or propose_unit, not %q", args.Action)
 			}
 			rel := cleanOwned(args.Path)
 			change := truncateRunes(strings.TrimSpace(args.Change), swarmRequestMaxRunes)

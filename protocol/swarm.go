@@ -30,7 +30,18 @@ const (
 	SwarmActionDiff = "diff"
 	// SwarmActionLog answers with one child's log (SwarmChild names it).
 	SwarmActionLog = "log"
+	// The steering actions act on a running swarm, on a second connection
+	// while the first carries the swarm. SwarmChild names the worker:
+	// SwarmActionTell gives it SwarmText at its next segment;
+	// SwarmActionStop stops it (SwarmChild "all": every worker);
+	// SwarmActionRestart runs its unit again in a fresh copy.
+	SwarmActionTell    = "tell"
+	SwarmActionStop    = "stop"
+	SwarmActionRestart = "restart"
 )
+
+// SwarmChildAll is the SwarmChild that SwarmActionStop takes for every worker.
+const SwarmChildAll = "all"
 
 // SwarmStatus.Phase values.
 const (

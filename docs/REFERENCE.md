@@ -2294,3 +2294,35 @@ unit's check runs once more on the whole result, with up to two repairs. The
 review that comes to you says whether that whole check passed. A swarm whose
 whole check still fails ends as failed, and its changes are never applied
 without your yes.
+
+While a swarm runs, these act on it at once; they do not wait for the turn:
+
+```
+/swarm tell w2 use int32 for the status   # w2 reads it at its next segment, as your words
+/swarm stop w2                            # stops one worker; units that need its unit wait
+/swarm stop all                           # stops every worker; the master goes on
+/swarm restart w2                         # starts w2's unit again, in a fresh copy
+```
+
+Workers leave each other notes: a contract they settled, a finding or a warning,
+at most 1 KB each, 64 a swarm and 8 a worker. A note reaches the next segment of
+each worker whose files it names, marked as another model's words and never as
+yours, and nothing in it changes what anyone may run.
+
+A writer that finds work outside its unit may propose a new unit. The daemon,
+never a model, accepts it only if no unit owns its files (or they are the
+proposer's own, unchanged, and it hands them over), the plan stays at 12 units,
+and enough of the budget is left for its share. It starts when a worker is free.
+
+`/swarm race <goal>` asks for a race, and the master may plan one for a fault
+with more than one likely cause: two or three attempts at once, each in its own
+copy and from its own hypothesis. The first whose check passes is merged; of two
+that pass within a second, the smaller change. The others are stopped, and what
+they found is kept as notes. If none passes, nothing is merged.
+`/swarm race condition in the cache` is an ordinary goal.
+
+Each of these can be turned off in `models.json`:
+
+```json
+{ "mcp": { "swarm": { "race": false, "notes": false, "replan": false, "steering": false } } }
+```
