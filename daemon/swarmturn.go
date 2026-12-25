@@ -165,7 +165,11 @@ func (s *Server) serveSwarmAction(ctx context.Context, enc *json.Encoder, req pr
 		}
 		return false
 	}
-	_ = enc.Encode(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Token: swarmRecordText(l, req)})
+	text := swarmRecordText(l, req)
+	if req.SwarmAction == protocol.SwarmActionDiff {
+		text = swarmDiffText(realRoot, l, text) // swarmjoin.go: the integration copy as it stands
+	}
+	_ = enc.Encode(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Token: text})
 	_ = enc.Encode(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Done: true})
 	return true
 }
@@ -351,15 +355,19 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 			st.Resume = protocol.SwarmLatest
 		}
 	}
-	_, res, err := s.runSwarm(ctx, st)
+	r, res, err := s.runSwarm(ctx, st)
 	// THE SWARM'S WORK IS REVIEWED AS ONE DIFF: the integration copy is the
-	// turn's working copy, which the turn's end offers as any turn's.
+	// turn's working copy, which the turn's end offers as any turn's, with
+	// the whole check's result (swarmjoin.go) as its check.
 	if turnHooks != nil && proposals != nil && ctx.Err() == nil {
 		if merged := turnHooks.handOver(); merged != nil {
 			proposals.discard()
 			proposals.stage, proposals.stageErr = merged, nil
 			if proposals.stageFrom == "" {
 				proposals.stageFrom = merged.real
+			}
+			if c := r.endCheckResult(); c != nil {
+				proposals.checked, proposals.checkPassed, proposals.checkOutput = c.Checked, c.Passed, c.Output
 			}
 		}
 	}

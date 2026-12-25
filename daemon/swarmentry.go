@@ -104,7 +104,7 @@ func (s *Server) runSwarm(ctx context.Context, st swarmStart) (*swarmRun, agentR
 type swarmSnapshot struct {
 	ID        string
 	Goal      string
-	Phase     string // planning, running, finishing, done, failed, stopped (joining and checking come with S5)
+	Phase     string // planning, running, finishing, joining, done, failed, stopped
 	Autopilot string // why the master was replaced, "" while it is not
 	Units     []swarmUnitView
 	Children  []swarmChildView
@@ -140,6 +140,7 @@ const (
 	swarmPhasePlanning  = "planning"
 	swarmPhaseRunning   = "running"
 	swarmPhaseFinishing = "finishing"
+	swarmPhaseJoining   = "joining" // the requests, the whole check and its repairs (swarmjoin.go)
 	swarmPhaseDone      = "done"
 	swarmPhaseFailed    = "failed"
 	swarmPhaseStopped   = "stopped"
@@ -200,6 +201,9 @@ func (r *swarmRun) snapshot() swarmSnapshot {
 func (r *swarmRun) phaseLocked() string {
 	switch r.state {
 	case swarmStateFinished:
+		if r.endCheck != nil && !r.endCheck.Passed {
+			return swarmPhaseFailed // ended without a passing whole check (protocol.SwarmPhaseFailed)
+		}
 		return swarmPhaseDone
 	case swarmStateFailed:
 		return swarmPhaseFailed
@@ -207,6 +211,8 @@ func (r *swarmRun) phaseLocked() string {
 		return swarmPhaseStopped
 	}
 	switch {
+	case r.joining:
+		return swarmPhaseJoining
 	case len(r.units) == 0:
 		return swarmPhasePlanning
 	case r.finished && r.countLocked(unitRunning) > 0:

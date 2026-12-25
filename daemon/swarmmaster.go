@@ -97,6 +97,13 @@ type swarmRun struct {
 	readers   map[string]swarmReader // reader id → what it reads
 	nWriters  int
 	nReaders  int
+	// nIntegrators names the join's integrators (swarmjoin.go startIntegrator).
+	nIntegrators int
+	// The join (swarmjoin.go): the writers' requests kept for the end, whether
+	// the join at the end runs, and how its whole check went.
+	requests  []swarmRequest
+	joining   bool
+	endCheck  *swarmEndCheck
 	finished  bool
 	autopilot string // why the master was replaced, "" while it is not
 
@@ -135,8 +142,13 @@ func newSwarmRun(sup *swarmSupervisor, budget *swarmBudget, hooks swarmHooks) *s
 // reading the events (the master's wait, or nobody, in autopilot).
 func (r *swarmRun) observe(e swarmEvent) {
 	r.mu.Lock()
+	if e.Kind == "request" {
+		r.heardRequestLocked(e)
+	}
 	unit, ok := r.childUnit[e.Child]
-	if !ok {
+	if !ok || r.unitChild[unit] != e.Child {
+		// not a unit's child, or no longer its unit's: a writer whose merge
+		// started an integrator ends before the unit does (swarmjoin.go)
 		r.mu.Unlock()
 		return
 	}
@@ -784,6 +796,7 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 		if err := r.runAutopilot(ctx, why); err != nil {
 			return res, why, err
 		}
+		r.joinAtEnd(ctx)
 		return res, why, nil
 	}
 	// Finished: the writers already running end their units; nothing new starts.
@@ -795,6 +808,7 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 			return res, "", context.Cause(ctx)
 		}
 	}
+	r.joinAtEnd(ctx)
 	return res, "", nil
 }
 
