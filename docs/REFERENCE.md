@@ -2273,12 +2273,27 @@ Each unit of the plan goes to a writer: a long task in its own copy, which may
 edit only the files its unit owns. A change it needs elsewhere goes to the
 master as a request. Its commands, and any server it leaves running, run in its
 copy with a `TMPDIR` and a `PORT` of their own, and stop when it ends. A unit is
-done when the check the plan named for it passes after its last edit. Done units
-are merged into one copy, saved beside the record so `/swarm resume` builds on
-them. When the swarm ends, everything it changed comes to you as one review, as
-any turn's changes do. With a model server on this machine, the swarm's model
-calls take turns. In this build a plan has writers only: readers, and a join
-that merges overlapping changes, are not built yet.
+done when the check the plan named for it passes after its last edit. With a
+model server on this machine, the swarm's model calls take turns.
+
+The master may also start readers: read-only agents that map one area of the
+project and stay until the swarm ends. A writer whose unit touches that area is
+given the reader's notes, and may ask the reader a question. After a unit in its
+area is merged, the reader reviews the change, and what it finds goes to the
+master. Readers never ask you anything.
+
+Each done unit is merged into one copy of the project as soon as it ends, line
+by line against the copy it started from. That copy is saved beside the record,
+so `/swarm resume` builds on it, and `/swarm diff` shows it at any time. After
+each merge, the unit's check runs again in that copy, along with the checks of
+the merged units that share its files. If both sides changed the same lines, or
+a check now fails, a repair agent (`i1`) fixes it in place, paid from the share
+of the budget kept for the join. The unit counts as done only once that repair
+is done. When the units are done, the writers' requests are applied, then every
+unit's check runs once more on the whole result, with up to two repairs. The
+review that comes to you says whether that whole check passed. A swarm whose
+whole check still fails ends as failed, and its changes are never applied
+without your yes.
 
 While a swarm runs, these act on it at once; they do not wait for the turn:
 
