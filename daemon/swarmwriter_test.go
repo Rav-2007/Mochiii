@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -475,7 +476,7 @@ func TestAWritersFinishWaitsForItsUnitsCheck(t *testing.T) {
 // is forked fresh, without it, and passes; the review has the good file only.
 func TestAFailedWriterIsRetriedInAFreshCopy(t *testing.T) {
 	units := []swarmUnit{{ID: "c1", Title: "types", Kind: "contract", Owns: []string{"api/types.go"},
-		Check: "grep -q GOOD api/types.go && ! grep -q BROKEN api/types.go"}}
+		Check: "grep -q GOOD api/types.go"}} // no "!": cmd.exe runs it on Windows
 	m := newSwarmModel(t, units)
 	var mu sync.Mutex
 	tries := map[string]bool{} // writers seen, by their first body
@@ -529,12 +530,14 @@ func TestAWritersCommandsAndServersAreItsOwn(t *testing.T) {
 		Check: "grep -q Status api/types.go"}}
 	m := newSwarmModel(t, units)
 	rest := editCheckFinish("api/types.go", "package api\n\ntype Status int\n", units[0].Check)
+	once, server := writerEnvCommands()
 	m.script["c1"] = func(n int, body []byte) []string {
 		switch n {
 		case 0:
-			return toolCallSSE("p", "builtin__run_command", `{"command":"echo port=$PORT tmp=$TMPDIR; touch made-by-the-writer"}`)
+			return toolCallSSE("p", "builtin__run_command", writerArgs(t, map[string]any{"command": once}))
 		case 1:
-			return toolCallSSE("k", "builtin__run_command", `{"command":"echo bgtmp=$TMPDIR bgport=$PORT; sleep 60","keep_running":true,"wait_seconds":1}`)
+			return toolCallSSE("k", "builtin__run_command", writerArgs(t, map[string]any{"command": server,
+				"keep_running": true, "wait_seconds": 1}))
 		}
 		return rest(n-2, body)
 	}
@@ -554,7 +557,7 @@ func TestAWritersCommandsAndServersAreItsOwn(t *testing.T) {
 		return out
 	}(), "\n")
 	port := regexp.MustCompile(`port=([0-9]+)`).FindStringSubmatch(bodies)
-	tmp := regexp.MustCompile(`tmp=(/[^\s;"\\]+)`).FindStringSubmatch(bodies)
+	tmp := regexp.MustCompile(`tmp=([^\s;"%$]+)`).FindStringSubmatch(bodies)
 	if port == nil || port[1] == "0" {
 		t.Errorf("the writer's command had no PORT of its own: %s", firstLines(bodies, 0))
 	}
@@ -892,4 +895,25 @@ func TestAWritersTimeEndsWithTheSwarms(t *testing.T) {
 			}
 		})
 	}
+}
+
+// writerEnvCommands are the writer's two commands in the shell run_command
+// uses: cmd.exe on Windows (%VAR%, & between commands, no sleep), a POSIX
+// shell elsewhere.
+func writerEnvCommands() (once, server string) {
+	if runtime.GOOS == "windows" {
+		return "echo port=%PORT% tmp=%TMPDIR%& type nul > made-by-the-writer",
+			"echo bgtmp=%TMPDIR% bgport=%PORT%& ping -n 61 127.0.0.1 > nul"
+	}
+	return "echo port=$PORT tmp=$TMPDIR; touch made-by-the-writer", "echo bgtmp=$TMPDIR bgport=$PORT; sleep 60"
+}
+
+// writerArgs is a tool call's arguments as JSON.
+func writerArgs(t *testing.T, args map[string]any) string {
+	t.Helper()
+	b, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
