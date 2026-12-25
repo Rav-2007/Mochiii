@@ -100,8 +100,12 @@ func TestRunSwarmRunsANewSwarmToItsEnd(t *testing.T) {
 	kinds := map[string]string{}
 	for _, c := range snap.Children {
 		kinds[c.ID] = c.Kind + "/" + c.State + "/" + c.Unit
+		if !c.Reclaimed || c.Ended.Before(c.Started) || c.Ended.IsZero() {
+			t.Errorf("%s: reclaimed %v, ran %v to %v", c.ID, c.Reclaimed, c.Started, c.Ended)
+		}
 	}
-	if kinds["master"] != "master/reclaimed/" || kinds["w1"] != "writer/reclaimed/c1" || kinds["w2"] != "writer/reclaimed/w-a" {
+	// Each keeps how it ended, so the board can tell a failed writer from a finished one.
+	if kinds["master"] != "master/done/" || kinds["w1"] != "writer/done/c1" || kinds["w2"] != "writer/done/w-a" {
 		t.Errorf("children %v", kinds)
 	}
 	if snap.Children[0].ID != "master" || snap.Children[0].Calls != 6 {
@@ -239,5 +243,30 @@ func TestTheSwarmsPhase(t *testing.T) {
 	r.recordEnd(swarmStateStopped, "esc")
 	if p := r.snapshot().Phase; p != swarmPhaseStopped {
 		t.Errorf("after a stop: %s", p)
+	}
+}
+
+// A CHILD KEEPS HOW IT ENDED once it is reclaimed: the board tells a writer
+// that failed from one that finished, and says how long each ran.
+//
+// Neuter check: set c.state to a reclaimed state in reclaimChild again, and
+// w1 no longer shows failed.
+func TestASnapshotKeepsHowEachChildEnded(t *testing.T) {
+	r, h := testRun(t)
+	h.fail["c1"] = true
+	if _, err := act(t, r, map[string]any{"action": "plan", "units": fourUnits}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := act(t, r, map[string]any{"action": "spawn_writer", "unit": "c1"}); err != nil {
+		t.Fatal(err)
+	}
+	r.sup.wait("w1")
+	snap := r.snapshot()
+	if len(snap.Children) != 1 {
+		t.Fatalf("children %+v", snap.Children)
+	}
+	w1 := snap.Children[0]
+	if w1.State != string(stateFailed) || !w1.Reclaimed || w1.Ended.IsZero() || w1.Ended.Before(w1.Started) {
+		t.Errorf("w1: %+v", w1)
 	}
 }

@@ -123,6 +123,8 @@ type swarmChildView struct {
 	ID, Kind, State string
 	Unit            string // a writer's unit
 	Started         time.Time
+	Ended           time.Time     // when its reclaim finished; zero while it runs
+	Reclaimed       bool          // its copy, programs and budget are given back
 	LeaseAge        time.Duration // since its last progress; 0 once it has ended
 	Waiting         bool          // its lease is frozen: a lane, a backoff, a question
 	Calls           int           // billed model calls
@@ -150,7 +152,8 @@ func (s *swarmSupervisor) childViews() []swarmChildView {
 	now := s.now()
 	out := make([]swarmChildView, 0, len(s.children))
 	for _, c := range s.children {
-		v := swarmChildView{ID: c.id, Kind: string(c.kind), State: string(c.state), Started: c.started, Waiting: c.waits > 0}
+		v := swarmChildView{ID: c.id, Kind: string(c.kind), State: string(c.state), Started: c.started, Ended: c.ended,
+			Reclaimed: c.reclaimed, Waiting: c.waits > 0}
 		if !c.state.terminal() {
 			v.LeaseAge = now.Sub(c.lease)
 		}

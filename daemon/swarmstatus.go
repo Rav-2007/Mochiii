@@ -139,20 +139,17 @@ func (p *swarmStatusSender) status(snap swarmSnapshot) protocol.SwarmStatus {
 		st.Units = append(st.Units, protocol.SwarmUnit{ID: u.ID, Title: u.Title, Owns: u.Owns, Deps: u.Deps,
 			Check: u.Check, Status: u.Status, Child: u.Child, Attempts: u.Tries})
 	}
-	failedBy := map[string]bool{} // writers whose unit failed
-	for _, u := range snap.Units {
-		if u.Status == string(unitFailed) && u.Child != "" {
-			failedBy[u.Child] = true
-		}
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, c := range snap.Children {
 		ended := swarmChildState(c.State).terminal()
-		if !ended && !c.Started.IsZero() {
+		switch {
+		case !c.Ended.IsZero() && !c.Started.IsZero(): // how long it ran, to its end
+			p.secs[c.ID] = max(int(c.Ended.Sub(c.Started).Seconds()), 0)
+		case !ended && !c.Started.IsZero():
 			p.secs[c.ID] = max(int(now.Sub(c.Started).Seconds()), 0)
 		}
-		child := protocol.SwarmChild{ID: c.ID, Kind: c.Kind, State: wireChildState(c.State, failedBy[c.ID]), Unit: c.Unit,
+		child := protocol.SwarmChild{ID: c.ID, Kind: c.Kind, State: c.State, Unit: c.Unit,
 			Seconds: p.secs[c.ID], Calls: c.Calls}
 		if !c.Started.IsZero() {
 			child.StartedAt = max(int(c.Started.Sub(p.start).Seconds()), 0)
@@ -168,20 +165,6 @@ func (p *swarmStatusSender) status(snap swarmSnapshot) protocol.SwarmStatus {
 // wireAmount is a budget amount as the protocol carries it.
 func wireAmount(a swarmAmount) protocol.SwarmAmount {
 	return protocol.SwarmAmount{USD: a.USD, Calls: a.Calls, Tokens: int(a.Tokens)}
-}
-
-// wireChildState is a child's state in the protocol's words. An ended child
-// is "reclaimed" once its resources are given back, which hides how it ended
-// (swarmsupervisor.go reclaimChild): until the snapshot keeps that, a writer
-// whose unit failed is shown failed and every other ended child done.
-func wireChildState(s string, unitFailed bool) string {
-	if swarmChildState(s) != stateReclaimed {
-		return s
-	}
-	if unitFailed {
-		return protocol.SwarmChildFailed
-	}
-	return protocol.SwarmChildDone
 }
 
 // swarmPhaseEnded reports whether a swarm in phase has ended.
