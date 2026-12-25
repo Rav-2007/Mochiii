@@ -306,3 +306,21 @@ func swarmTimeline(st protocol.SwarmStatus) string {
 	fmt.Fprintf(&b, "speedup: %.1f× (the writers' %s in %s)\n", float64(work)/float64(wall), elapsedText(work), elapsedText(wall))
 	return b.String()
 }
+
+// swarmEnded says whether a swarm in phase has ended.
+func swarmEnded(phase string) bool {
+	switch phase {
+	case protocol.SwarmPhaseDone, protocol.SwarmPhaseFailed, protocol.SwarmPhaseStopped:
+		return true
+	}
+	return false
+}
+
+// swarmOver says whether the swarm st describes has ended.
+func swarmOver(st protocol.SwarmStatus) bool { return swarmEnded(st.Phase) }
+
+// swarmUnderway says whether st's plan was taken: the swarm is past planning
+// and past waiting for the person's yes.
+func swarmUnderway(st protocol.SwarmStatus) bool {
+	return st.Phase != protocol.SwarmPhasePlanning && st.Phase != protocol.SwarmPhaseWaiting
+}
