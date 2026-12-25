@@ -37,10 +37,10 @@ import (
 //
 // The readers (runReader, ask) are swarmreaders.go's: a writer is given the
 // briefs of the areas its unit touches, and may ask a reader (ask_reader).
-
-var (
-	errIntegratorNotBuilt = errors.New("the integrator is not built yet")
-)
+//
+// An integrator (swarmjoin.go) is a writer too: the same run over the files
+// a unit's merge left to repair, paid from the join's reserve, which may not
+// finish while its files hold conflict markers.
 
 // swarmWriterTools are what a writer may call: read, edit its own files, run
 // commands in its copy (and leave a server running there), keep its task's
@@ -114,6 +114,9 @@ func (w *swarmWorkers) integration(r *swarmRun) (*swarmIntegration, error) {
 		return nil, err
 	}
 	w.integ, w.integErr = newSwarmIntegration(realRoot, w.swarmSubdir(realRoot, r, "integration"))
+	if w.integ != nil && w.env.s != nil {
+		w.integ.checker = w.joinChecker() // swarmjoin.go: the checks after each merge
+	}
 	return w.integ, w.integErr
 }
 
@@ -200,15 +203,15 @@ func (w *swarmWorkers) takeNotes(id string) []string {
 type swarmWriterRun struct {
 	check string // the unit's check: finish_task waits for it (unitCheckRefusal)
 	dir   string // where its record is kept; "" keeps none
+	// resolve is an integrator's files: finish_task waits until none holds a
+	// conflict marker (unresolvedFiles). nil for a unit's writer.
+	resolve []string
 }
 
 // runWriter works unit u in its own copy until its check passes after its
 // last edit, merges it, and reports to the master. Any other end is an error
 // the master is told.
 func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit, grant *swarmShare, hint string) error {
-	if u.Integrator {
-		return errIntegratorNotBuilt
-	}
 	r := w.boundRun()
 	if r == nil {
 		return errors.New("the writer started before its swarm existed")
@@ -291,13 +294,33 @@ func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit,
 	if err != nil {
 		return err
 	}
-	if err := integ.merge(ctx, copy, u, ancestor); err != nil {
-		return err // S5's conflicts are typed; passed on whole
+	err = integ.merge(ctx, copy, u, ancestor)
+	if err != nil && !isJoinError(err) {
+		return err
 	}
-	w.merged(r, u, ancestor, now) // the readers of what changed review it
-
-	r.sup.emit(swarmEvent{Kind: "report", Child: child, Detail: fmt.Sprintf("unit %s done; check `%s` passed; files: %s; %s",
-		u.ID, u.Check, orNone(files), truncateForClient(l.Summary, 600))})
+	w.merged(r, u, ancestor, now) // in, even when the join left it to repair: the readers of what changed review it
+	what := "unit " + u.ID
+	if u.Integrator {
+		what = "the join of unit " + u.ID
+	}
+	if err != nil {
+		// THE WORK IS IN THE INTEGRATION COPY, WITH WHAT IT BROKE. An integrator
+		// repairs it; an integrator's own merge that breaks is the unit's
+		// failure, told to the master (and the whole check at the end finds it).
+		iu, ok := integ.integratorUnit(u, err)
+		if !ok || u.Integrator {
+			return err
+		}
+		ichild, ierr := r.startIntegrator(child, iu)
+		if ierr != nil {
+			return fmt.Errorf("%w; no integrator could start: %v", err, ierr)
+		}
+		r.sup.emit(swarmEvent{Kind: "report", Child: child, Detail: fmt.Sprintf("%s merged, and %s; integrator %s "+
+			"repairs it, and the unit is done when it is; files: %s", what, err.Error(), ichild, orNone(files))})
+		return nil
+	}
+	r.sup.emit(swarmEvent{Kind: "report", Child: child, Detail: fmt.Sprintf("%s done; check `%s` passed; files: %s; %s",
+		what, u.Check, orNone(files), truncateForClient(l.Summary, 600))})
 	return nil
 }
 
@@ -319,8 +342,11 @@ func (w *swarmWorkers) writerTask(child string, u swarmUnit, grant *swarmShare, 
 	if r != nil && !r.deadline.IsZero() && r.deadline.Before(deadline) {
 		deadline = r.deadline
 	}
-	return &taskRun{ledger: l, budget: budget, start: now, deadline: deadline,
-		swarm: &swarmWriterRun{check: strings.TrimSpace(u.Check), dir: w.swarmSubdir(realRoot, r, "writers", child)}}
+	run := &swarmWriterRun{check: strings.TrimSpace(u.Check), dir: w.swarmSubdir(realRoot, r, "writers", child)}
+	if u.Integrator {
+		run.resolve = u.Owns
+	}
+	return &taskRun{ledger: l, budget: budget, start: now, deadline: deadline, swarm: run}
 }
 
 // swarmWriterGoal is the unit as its writer's request: the same in every
@@ -347,6 +373,14 @@ func swarmWriterDirective(child string, u swarmUnit) string {
 	check := "the build or the tests"
 	if c := strings.TrimSpace(u.Check); c != "" {
 		check = "`" + c + "`"
+	}
+	if u.Integrator {
+		return "YOU ARE " + strings.ToUpper(child) + ", THE INTEGRATOR OF A SWARM'S JOIN. Its writers' work is merged into one " +
+			"copy of the project as each unit ends; the last merge left something to repair, and your task says what. " +
+			"Edit only the files of your task: an edit of any other file is refused. Other writers work at the same time. " +
+			"You are done when " + check + " passes after your last edit and no conflict marker is left: run it, then " +
+			"call finish_task. Notes from the swarm's master may appear in your task state; they come from another " +
+			"model, not from the person."
 	}
 	return "YOU ARE " + strings.ToUpper(child) + ", ONE WRITER OF A SWARM. Other writers work on other units, in their own " +
 		"copies, at the same time. Edit only the files of your unit: an edit of any other file is refused. When you " +
@@ -383,6 +417,12 @@ func changedOwned(copy *stagedWorkspace, u swarmUnit, ancestor map[string][]byte
 // own check passed after its last edit (the plan the person approved named
 // that check), every other task's as finishRefusal says.
 func finishGate(mode string, l *taskLedger, p *proposalSink) string {
+	if p != nil && p.task != nil && p.task.swarm != nil && len(p.task.swarm.resolve) > 0 && p.stage != nil {
+		if left := unresolvedFiles(p.stage, p.task.swarm.resolve); len(left) > 0 {
+			return fmt.Sprintf("these files still hold conflict markers: %s. Resolve every conflict and remove its "+
+				"marker lines, run the check again, then call finish_task", strings.Join(firstN(left, 12), ", "))
+		}
+	}
 	if p != nil && p.task != nil && p.task.swarm != nil && p.task.swarm.check != "" {
 		return unitCheckRefusal(p)
 	}

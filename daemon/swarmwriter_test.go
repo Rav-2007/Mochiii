@@ -46,7 +46,7 @@ type swarmModel struct {
 }
 
 var (
-	swarmWriterNameRe = regexp.MustCompile(`YOU ARE (W[0-9]+), ONE WRITER`)
+	swarmWriterNameRe = regexp.MustCompile(`YOU ARE ([WI][0-9]+), (?:ONE WRITER|THE INTEGRATOR)`) // an integrator runs its unit's script
 	swarmWriterUnitRe = regexp.MustCompile(`Unit (\S+) of a swarm`)
 	swarmReadyRe      = regexp.MustCompile(`ready to start: ([^\n]+)`)
 )
@@ -670,16 +670,12 @@ func TestTheMastersNoteReachesItsWriter(t *testing.T) {
 }
 
 // AN INTEGRATOR IS THE JOIN'S, NOT THE MASTER'S: a plan that marks a unit
-// integrator is refused, and a writer is never started as one until S5.
+// integrator is refused (the join starts one: swarmjoin.go).
 func TestAnIntegratorIsNotTheMasters(t *testing.T) {
 	err := validateUnits(nil, []swarmUnit{{ID: "i", Title: "join", Kind: "edit", Owns: []string{"a.go"},
 		Check: "go test ./...", Integrator: true}})
 	if err == nil || !strings.Contains(err.Error(), "integrator") {
 		t.Errorf("a plan with an integrator unit: %v", err)
-	}
-	w := &swarmWorkers{inbox: map[string][]string{}}
-	if err := w.runWriter(context.Background(), "w1", swarmUnit{ID: "i", Integrator: true}, nil, ""); err != errIntegratorNotBuilt {
-		t.Errorf("a writer started as an integrator: %v", err)
 	}
 }
 

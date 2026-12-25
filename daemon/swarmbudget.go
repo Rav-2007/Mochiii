@@ -130,10 +130,13 @@ func newSwarmBudget(total swarmAmount) *swarmBudget {
 	return b
 }
 
-// swarmShare is a share a writer holds while it runs.
+// swarmShare is a share a writer holds while it runs. pool is where it was
+// taken from, and where what it does not spend goes back: the writers' pool,
+// or the reserve for an integrator (admitIntegrator).
 type swarmShare struct {
 	b      *swarmBudget
 	unit   string
+	pool   swarmPool
 	limit  swarmAmount
 	used   swarmAmount
 	closed bool
@@ -186,7 +189,28 @@ func (b *swarmBudget) admitWriter(unit string) (*swarmShare, error) {
 	if b.pending > 0 {
 		b.pending--
 	}
-	g := &swarmShare{b: b, unit: unit, limit: share}
+	g := &swarmShare{b: b, unit: unit, pool: poolWriters, limit: share}
+	b.grants[g] = true
+	return g, nil
+}
+
+// errSwarmReserveShort is admitIntegrator's refusal.
+var errSwarmReserveShort = errors.New("not enough of the reserve is left for an integrator")
+
+// admitIntegrator takes an integrator's share from the reserve: half of what
+// is left of it, so a second repair (the whole check's, swarmjoin.go) still
+// finds some. Refused when that half is less than the least a writer starts
+// with. Nothing else takes from the reserve: it is what the join is sure of.
+func (b *swarmBudget) admitIntegrator(unit string) (*swarmShare, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	share := b.left[poolReserve].divide(2)
+	if !share.covers(swarmWriterFloor, b.tokensBounded) {
+		return nil, fmt.Errorf("%w: it would get %s, and a writer starts with %s", errSwarmReserveShort,
+			share.say(b.tokensBounded), swarmWriterFloor.say(b.tokensBounded))
+	}
+	b.left[poolReserve] = b.left[poolReserve].sub(share)
+	g := &swarmShare{b: b, unit: unit, pool: poolReserve, limit: share}
 	b.grants[g] = true
 	return g, nil
 }
@@ -200,13 +224,14 @@ func (g *swarmShare) spend(a swarmAmount) (exhausted bool) {
 		return true
 	}
 	g.used = g.used.add(a)
-	b.spent[poolWriters] = b.spent[poolWriters].add(a)
+	b.spent[g.pool] = b.spent[g.pool].add(a)
 	return g.limit.sub(g.used).spentOut(b.tokensBounded)
 }
 
-// release ends the grant: what was not spent goes back to the writers' pool,
-// and when the unit finished its work, what it spent becomes part of the
-// measure the next units are admitted against. Safe to call twice.
+// release ends the grant: what was not spent goes back to its pool, and when
+// a writer's unit finished its work, what it spent becomes part of the
+// measure the next units are admitted against (an integrator's is not: it
+// repairs a join, it is no unit). Safe to call twice.
 func (g *swarmShare) release(finished bool) {
 	b := g.b
 	b.mu.Lock()
@@ -218,10 +243,10 @@ func (g *swarmShare) release(finished bool) {
 	delete(b.grants, g)
 	unspent := g.limit.sub(g.used)
 	if unspent.Calls > 0 || unspent.USD > 0 || unspent.Tokens > 0 {
-		b.left[poolWriters] = b.left[poolWriters].add(swarmAmount{Calls: max(unspent.Calls, 0),
+		b.left[g.pool] = b.left[g.pool].add(swarmAmount{Calls: max(unspent.Calls, 0),
 			USD: max(unspent.USD, 0), Tokens: max(unspent.Tokens, 0)})
 	}
-	if finished {
+	if finished && g.pool == poolWriters {
 		b.finished = append(b.finished, g.used)
 	}
 }
