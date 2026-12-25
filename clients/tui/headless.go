@@ -131,10 +131,10 @@ func parseHeadlessFlags(f headlessFlags) (headlessOptions, error) {
 	}
 	switch f.task {
 	case "":
-	case modeFix, modeDebug, modeRefactor, modeHunt:
+	case modeTask, modeFix, modeDebug, modeRefactor, modeHunt:
 		o.task = f.task
 	default:
-		return o, fmt.Errorf("--task is fix, debug, refactor or hunt, not %q", f.task)
+		return o, fmt.Errorf("--task is task, fix, debug, refactor or hunt, not %q", f.task)
 	}
 	switch {
 	case o.task != "" && o.plan:

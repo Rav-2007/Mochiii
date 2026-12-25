@@ -1,0 +1,1 @@
+Customers get reminders twice and mail after they unsubscribed, because the same email address typed two ways is taken for two addresses. docs/emails.md says when two addresses are the same. Fix the rule everywhere it is decided: the server, the Go client library, the reminder job and notify. Keep each package's existing functions, and keep the existing tests passing.

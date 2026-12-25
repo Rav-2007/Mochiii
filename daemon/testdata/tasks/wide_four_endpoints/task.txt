@@ -1,0 +1,1 @@
+Build the four new API calls docs/api.md lists under "The four new calls": an order's shipments, its audit trail, its balance, and the refunds report. Each already has a route and a handler of its own in server/ that answers an error; make each one answer as the doc says. Keep the existing tests passing.

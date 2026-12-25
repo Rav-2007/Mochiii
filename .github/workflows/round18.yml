@@ -1,0 +1,269 @@
+# Round 18: does /swarm finish wide tasks as often as one long task, and sooner?
+# The rules are docs/SWARM_DESIGN.md, "Round 18", and its amendment "Round 18
+# runs on GitHub Actions". This file is that amendment, built.
+#
+# Words. A TRIAL is one task, one arm, one attempt. A JOB is one fresh machine
+# that runs one trial. A RUN is one start of this workflow by hand.
+#
+#   run 0        every task, L and W, against a scripted model: no key, no cost
+#   run 1, 2     trial 1, trial 2 of every task, L and W, against the real model
+#   run 3        W0 (the swarm with its four extras off), both trials
+#   run verdict  reads every run's records under the label and applies the rule
+#
+# Starts only by hand: never on a push or a pull request, so no fork can reach
+# the key. Runs 1 to 3 read the secret MOCHIII_ROUND18_KEY, set by the owner,
+# and refuse to start unless the round's request ceiling, the repository
+# variable ROUND18_CEILING, holds every trial they could run at its
+# --max-calls (scripts/round18/round18.py).
+#
+# The artifacts' names are the round's ledger: a later run, or "re-run failed
+# jobs", skips every trial that has a record, and a trial gets three tries.
+# A VOID fails its job so that "re-run failed jobs" retries it.
+name: round18
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "0 (scripted, free), 1, 2, 3 (W0), or verdict"
+        type: choice
+        options: ["0", "1", "2", "3", "verdict"]
+        required: true
+      label:
+        description: "The round's name, the same for every run of it (lower-case letters, digits, dashes)"
+        type: string
+        default: round18
+        required: true
+      ref:
+        description: "The commit under test. Runs 1 to 3: the full 40-character commit, the same in every run"
+        type: string
+        default: main
+        required: true
+      model:
+        description: "Runs 1 to 3: the model's name at the provider"
+        type: string
+        default: ""
+      base_url:
+        description: "Runs 1 to 3: the provider's OpenAI-compatible base URL (https://...)"
+        type: string
+        default: ""
+      max_calls:
+        description: "Each trial's --max-calls"
+        type: string
+        default: "150"
+      max_usd:
+        description: "Each swarm trial's --max-usd"
+        type: string
+        default: "5"
+
+# One run of a round at a time: the ceiling check counts what earlier runs
+# claimed, so two runs must not start together.
+concurrency:
+  group: round18-${{ inputs.label }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GO_VERSION: "1.26.12"
+  R18_LABEL: ${{ inputs.label }}
+  R18_RUN: ${{ inputs.run }}
+  R18_REF: ${{ inputs.ref }}
+  R18_MODEL_NAME: ${{ inputs.model }}
+  R18_BASE_URL: ${{ inputs.base_url }}
+  R18_CALLS: ${{ inputs.max_calls }}
+  R18_USD: ${{ inputs.max_usd }}
+  R18_CEILING: ${{ vars.ROUND18_CEILING }}
+
+jobs:
+  plan:
+    if: inputs.run != 'verdict'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      model: ${{ steps.plan.outputs.model }}
+      count: ${{ steps.plan.outputs.count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Check the inputs
+        env:
+          HAS_KEY: ${{ secrets.MOCHIII_ROUND18_KEY != '' }}
+        run: |
+          [[ "$R18_LABEL" =~ ^[a-z0-9-]+$ ]] || { echo "::error::the label is lower-case letters, digits and dashes"; exit 1; }
+          [[ "$R18_CALLS" =~ ^[0-9]+$ && "$R18_CALLS" -gt 0 ]] || { echo "::error::max_calls is a whole number"; exit 1; }
+          [[ "$R18_USD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::max_usd is a number"; exit 1; }
+          if [ "$R18_RUN" != 0 ]; then
+            [[ "$R18_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::a real run names the full commit under test, not $R18_REF"; exit 1; }
+            [ -n "$R18_MODEL_NAME" ] || { echo "::error::a real run names its model"; exit 1; }
+            [[ "$R18_BASE_URL" =~ ^https://[^[:space:]]+$ ]] || { echo "::error::a real run names its provider's https base URL"; exit 1; }
+            [ "$HAS_KEY" = true ] || { echo "::error::the secret MOCHIII_ROUND18_KEY is not set"; exit 1; }
+            [[ "$R18_CEILING" =~ ^[0-9]+$ ]] || { echo "::error::the repository variable ROUND18_CEILING (the agreed request ceiling) is not set"; exit 1; }
+          fi
+      - name: Plan the run
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=$(python3 scripts/round18/round18.py plan --run "$R18_RUN" --label "$R18_LABEL" \
+            --max-calls "$R18_CALLS" --ceiling "${R18_CEILING:-0}")
+          echo "$out"
+          {
+            echo "model=$(jq -r .model <<<"$out")"
+            echo "count=$(jq -r .count <<<"$out")"
+            echo "matrix=$(jq -c .matrix <<<"$out")"
+          } >> "$GITHUB_OUTPUT"
+
+  trial:
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.task }} ${{ matrix.arm }} t${{ matrix.trial }}
+    env:
+      R18_MODEL: ${{ needs.plan.outputs.model }}
+      R18_TASK: ${{ matrix.task }}
+      R18_ARM: ${{ matrix.arm }}
+      R18_TRIAL: ${{ matrix.trial }}
+      R18_NAME: r18.${{ inputs.label }}.${{ needs.plan.outputs.model }}.${{ matrix.task }}.${{ matrix.arm }}.t${{ matrix.trial }}.${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: The harness
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: harness
+          persist-credentials: false
+
+      - name: Does this trial still need running
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          go=$(python3 harness/scripts/round18/round18.py gate --label "$R18_LABEL" --model "$R18_MODEL" \
+            --task "$R18_TASK" --arm "$R18_ARM" --trial "$R18_TRIAL" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --max-calls "$R18_CALLS" --ceiling "${R18_CEILING:-0}")
+          echo "$go"
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
+      - name: The commit under test
+        if: steps.gate.outputs.go == 'run'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          path: sut
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        if: steps.gate.outputs.go == 'run'
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: "**/go.sum"
+
+      # The hidden tests and the warm-up run in the sandbox, as in the earlier
+      # rounds. GitHub's Ubuntu forbids unprivileged user namespaces by default;
+      # the job relaxes that on its own throwaway machine (as build.yml does) and
+      # the grader records VOID if the sandbox still cannot run.
+      - name: The sandbox
+        if: steps.gate.outputs.go == 'run'
+        run: |
+          command -v bwrap >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap; }
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo -n sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          fi
+          bwrap --ro-bind / / --unshare-user --die-with-parent /bin/true && echo "bwrap works"
+
+      - name: Build mochiii, the grader and the scripted model
+        if: steps.gate.outputs.go == 'run'
+        run: |
+          mkdir -p "$RUNNER_TEMP/r18"
+          (cd sut/daemon && go build -trimpath -o "$RUNNER_TEMP/r18/mochiii" .)
+          (cd harness/daemon && go test -c -tags eval -o "$RUNNER_TEMP/r18/r18grade" .)
+          (cd harness/daemon && go build -o "$RUNNER_TEMP/r18/round18fake" ./testdata/round18fake)
+          echo "R18_COMMIT=$(git -C sut rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # Before any model call: this try may spend up to --max-calls requests.
+      - name: Claim the try
+        if: steps.gate.outputs.go == 'run'
+        run: echo "$R18_CALLS" > "$RUNNER_TEMP/r18/claim.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.gate.outputs.go == 'run'
+        with:
+          name: ${{ env.R18_NAME }}.claim-m${{ inputs.max_calls }}
+          path: ${{ runner.temp }}/r18/claim.txt
+          retention-days: 90
+
+      - name: Run the trial
+        id: trial
+        if: steps.gate.outputs.go == 'run'
+        env:
+          MOCHIII_API_KEY: ${{ needs.plan.outputs.model == 'real' && secrets.MOCHIII_ROUND18_KEY || '' }}
+          MOCHIII_API_BASE: ${{ needs.plan.outputs.model == 'real' && inputs.base_url || '' }}
+          MOCHIII_MODEL: ${{ needs.plan.outputs.model == 'real' && inputs.model || '' }}
+        run: |
+          export R18_MOCHIII=$RUNNER_TEMP/r18/mochiii R18_GRADE=$RUNNER_TEMP/r18/r18grade \
+            R18_FAKE=$RUNNER_TEMP/r18/round18fake R18_OUT=$RUNNER_TEMP/r18/record.json \
+            R18_REF_ROOT=$GITHUB_WORKSPACE/sut R18_LIMIT=6000
+          bash harness/scripts/round18/trial.sh
+          echo "outcome=$(jq -r .outcome "$R18_OUT")" >> "$GITHUB_OUTPUT"
+
+      # The record, and what a lost trial is diagnosed from: the logs, the
+      # stream, the ledger in the trial's home folder. Never the binaries, the
+      # build cache or a stored key.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.trial.outputs.outcome != ''
+        with:
+          name: ${{ env.R18_NAME }}.${{ steps.trial.outputs.outcome }}
+          path: |
+            ${{ runner.temp }}/r18/record.json
+            ${{ runner.temp }}/r18-${{ matrix.task }}-${{ matrix.arm }}
+            !${{ runner.temp }}/r18-${{ matrix.task }}-${{ matrix.arm }}/bin
+            !${{ runner.temp }}/r18-${{ matrix.task }}-${{ matrix.arm }}/home/.cache
+            !${{ runner.temp }}/r18-${{ matrix.task }}-${{ matrix.arm }}/**/credentials*
+          retention-days: 90
+
+      - name: A VOID is retried
+        if: steps.trial.outputs.outcome == 'void'
+        run: |
+          echo "::error::VOID: $(jq -r .reason "$RUNNER_TEMP/r18/record.json"). Re-run failed jobs to try again (three tries in all)."
+          exit 1
+
+  # Run 0's own check: every scripted trial passed.
+  run0:
+    needs: [plan, trial]
+    if: always() && inputs.run == '0' && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: r18.${{ inputs.label }}.scripted.*
+          path: records
+      - run: python3 scripts/round18/verdict.py --scripted records
+
+  verdict:
+    if: inputs.run == 'verdict'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Every run's records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$R18_LABEL" =~ ^[a-z0-9-]+$ ]] || { echo "::error::the label is lower-case letters, digits and dashes"; exit 1; }
+          for id in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/round18.yml/runs?per_page=100" --jq '.workflow_runs[].id'); do
+            gh run download "$id" -R "$GITHUB_REPOSITORY" -p "r18.$R18_LABEL.real.*" -D "records/$id" 2>/dev/null || true
+          done
+      - run: python3 scripts/round18/verdict.py records | tee -a "$GITHUB_STEP_SUMMARY"
