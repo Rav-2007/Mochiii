@@ -378,9 +378,9 @@ func (a *attempt) close() {
 // mergeUnit takes a finished attempt's work on u's files into the
 // integration copy, and reports it to the master.
 func (w *swarmWorkers) mergeUnit(ctx context.Context, r *swarmRun, integ *swarmIntegration, child string, u swarmUnit, a *attempt) error {
-	if owns := r.ownsOf(u.ID); owns != nil {
+	if owns := r.ownsOf(u.ID); owns != nil && !u.Integrator {
 		u.Owns = owns // what it handed over to a proposed unit is that unit's to merge (swarmpropose.go)
-	}
+	} // an integrator carries its unit's ID but owns the related units' files too (swarmjoin.go)
 	files, err := changedOwned(a.copy, u, a.ancestor)
 	if err != nil {
 		return err
