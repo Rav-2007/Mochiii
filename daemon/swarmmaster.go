@@ -109,6 +109,9 @@ type swarmRun struct {
 	detail    string
 
 	calls map[string]int // child → billed model calls
+	off   swarmExtrasOff // the extras the settings turned off (swarmconfig.go); set before any child runs
+	race  bool           // the person asked for a race (/swarm race): the plan must have a race unit (swarmrace.go)
+	notes swarmNotes     // what the workers posted for each other (swarmnotes.go)
 
 	// Set once, before the run starts (swarmentry.go): confirmPlan shows the
 	// person each plan before any of it can start (nil takes every plan);
@@ -302,6 +305,14 @@ func (r *swarmRun) plan(ctx context.Context, units []swarmUnit) (string, error) 
 	if len(units) == 0 {
 		return "", errors.New("plan needs units")
 	}
+	for _, u := range units {
+		if u.Kind == "race" && r.off.race { // swarmconfig.go
+			return "", fmt.Errorf("plan refused: unit %s: %s; plan it as an edit", u.ID, extraOff("the hypothesis race", "race"))
+		}
+	}
+	if why := r.raceMissing(units); why != "" {
+		return "", errors.New("plan refused: " + why)
+	}
 	r.mu.Lock()
 	err := validateUnits(r.units, units)
 	r.mu.Unlock()
@@ -394,6 +405,13 @@ func (r *swarmRun) unitLocked(id string) (swarmUnit, bool) {
 // spawnWriter starts a writer for a planned unit whose dependencies are done.
 func (r *swarmRun) spawnWriter(unitID, hint string) (string, error) {
 	r.mu.Lock()
+	return r.spawnWriterLocked(unitID, hint)
+}
+
+// spawnWriterLocked is spawnWriter for a caller holding r.mu, which it
+// releases: retry plans a unit again and starts it under one hold, so no
+// other start (the master's, a steering restart's) comes between.
+func (r *swarmRun) spawnWriterLocked(unitID, hint string) (string, error) {
 	u, ok := r.unitLocked(unitID)
 	switch {
 	case !ok:
@@ -483,9 +501,9 @@ func (r *swarmRun) retry(unitID, hint string) (string, error) {
 	r.status[unitID] = unitPlanned
 	r.budget.setPending(r.countLocked(unitPlanned))
 	l := r.noteLocked("retry " + unitID + ": " + hint)
-	r.mu.Unlock()
-	r.persistRecord(l)
-	return r.spawnWriter(unitID, truncateForClient(hint, swarmEventMaxBytes))
+	out, err := r.spawnWriterLocked(unitID, truncateForClient(hint, swarmEventMaxBytes)) // releases r.mu
+	r.persistRecord(l)                                                                   // skipped when the start saved a later one
+	return out, err
 }
 
 // spawnReader starts a reader on an area; it stays until the swarm ends.
@@ -727,6 +745,9 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	}
 	if t.resume != "" {
 		msgs[1].Content += "\n\n" + t.resume // fenced and neutralised by renderSwarmState
+	}
+	if r.race {
+		msgs[1].Content += "\n\n" + swarmRaceAsked
 	}
 	defer func() { r.recordEnd(r.outcome(ctx, err)) }()
 	if r.deadline.IsZero() {

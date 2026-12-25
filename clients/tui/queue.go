@@ -117,6 +117,12 @@ func (m chatModel) queueThePrompt() (tea.Model, tea.Cmd, bool) {
 	if text == "" {
 		return m, nil, true
 	}
+	if verb, rest, ok := steerCommand(text); ok { // swarmsteer.go: it acts on the running swarm now, not after it
+		m.input.SetValue("")
+		m.resizeViewport()
+		next, cmd := m.swarmSteer(verb, rest)
+		return next, cmd, true
+	}
 	if len(m.queue.items) == maxQueued {
 		m.appendTurn(turn{role: roleSystem, text: fmt.Sprintf("↳ not queued: at most %d questions wait at once", maxQueued)})
 		m.refreshViewport()

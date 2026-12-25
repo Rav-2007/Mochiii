@@ -554,7 +554,7 @@ func streamPromptWith(ctx context.Context, clientName, workspace, prompt, prompt
 		}
 		// A long task's progress, as each segment starts and once more at the
 		// end -- including on the Done of a /task review.
-		if tok.TaskStatus != nil && !deliver(ctx, ch, taskStatusMsg{*tok.TaskStatus}) || tok.SwarmStatus != nil && !deliver(ctx, ch, swarmStatusMsg{*tok.SwarmStatus}) { // swarm.go
+		if tok.TaskStatus != nil && !deliver(ctx, ch, taskStatusMsg{*tok.TaskStatus}) || tok.SwarmStatus != nil && !deliver(ctx, ch, swarmStatusMsg{status: *tok.SwarmStatus}) { // swarm.go
 			return
 		}
 		// A skill drafted from a finished task, on the Done of /task skill

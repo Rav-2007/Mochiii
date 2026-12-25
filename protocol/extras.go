@@ -87,6 +87,11 @@ type PromptExtras struct {
 	SwarmID string `json:"swarm_id,omitempty"`
 	// SwarmChild names the child SwarmActionLog is about (w2, r1, master).
 	SwarmChild string `json:"swarm_child,omitempty"`
+	// SwarmText is what SwarmActionTell gives the worker. Additive.
+	SwarmText string `json:"swarm_text,omitempty"`
+	// SwarmRace asks, with a new swarm's goal, for competing attempts at it
+	// (/swarm race <goal>): the master must plan a race unit. Additive.
+	SwarmRace bool `json:"swarm_race,omitempty"`
 	// ClientPID is the asking app's process id. What a question starts to keep
 	// running (run_command keep_running, daemon/bgprocess.go) stops when that
 	// process is gone: the daemon outlives the app. 0 when unknown. Additive.
