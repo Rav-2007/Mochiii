@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,6 +20,10 @@ import (
 // reading .env), and only that call is told no: both units finish and reach
 // the review.
 func TestAHeadlessSwarmAsksNothingTheGrantCovers(t *testing.T) {
+	requireWorkingSandbox(t) // the units' checks run in sandbox_exec, for real
+	if _, err := exec.LookPath("make"); err != nil {
+		t.Skip("make is not installed; the units' checks need it")
+	}
 	units := []swarmUnit{
 		{ID: "a1", Title: "one", Kind: "edit", Owns: []string{"one.txt"}, Check: "make -s one"},
 		{ID: "b1", Title: "two", Kind: "edit", Owns: []string{"two.txt"}, Check: "make -s two"},
