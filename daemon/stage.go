@@ -701,6 +701,23 @@ func splitLinesKeep(s string) []string {
 // common subsequence over the middle. Hunks closer than twice the context are
 // merged, so no two blocks' context overlaps.
 func lineHunks(a, b []string) []lineHunk {
+	hunks := exactLineHunks(a, b)
+	merged := hunks[:0]
+	for _, h := range hunks {
+		if len(merged) > 0 && h.a0-merged[len(merged)-1].a1 <= 2*stageDiffContext {
+			last := &merged[len(merged)-1]
+			last.a1, last.b1 = h.a1, h.b1
+			continue
+		}
+		merged = append(merged, h)
+	}
+	return merged
+}
+
+// exactLineHunks is lineHunks without the merging: every changed run of lines
+// is a hunk of its own. A three-way merge needs these (swarmjoin.go): two
+// sides' edits a line apart are not one edit.
+func exactLineHunks(a, b []string) []lineHunk {
 	p := 0
 	for p < len(a) && p < len(b) && a[p] == b[p] {
 		p++
@@ -760,17 +777,7 @@ func lineHunks(a, b []string) []lineHunk {
 		}
 	}
 	shut()
-
-	merged := hunks[:0]
-	for _, h := range hunks {
-		if len(merged) > 0 && h.a0-merged[len(merged)-1].a1 <= 2*stageDiffContext {
-			last := &merged[len(merged)-1]
-			last.a1, last.b1 = h.a1, h.b1
-			continue
-		}
-		merged = append(merged, h)
-	}
-	return merged
+	return hunks
 }
 
 // workingCopySource is the project a turn in this mode copies, or "" for a

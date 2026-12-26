@@ -57,16 +57,20 @@ const (
 )
 
 type taskLedger struct {
-	Version   int                 `json:"version"`
-	ID        string              `json:"id"`
-	Workspace string              `json:"workspace"`
-	Mode      string              `json:"mode"`
-	Goal      string              `json:"goal"`
-	Notes     []string            `json:"notes,omitempty"`
-	Plan      []protocol.TaskItem `json:"plan,omitempty"`
-	Findings  []taskFinding       `json:"findings,omitempty"`
-	Handoff   string              `json:"handoff,omitempty"`
-	LastCheck *taskCheck          `json:"last_check,omitempty"`
+	Version   int      `json:"version"`
+	ID        string   `json:"id"`
+	Workspace string   `json:"workspace"`
+	Mode      string   `json:"mode"`
+	Goal      string   `json:"goal"`
+	Notes     []string `json:"notes,omitempty"`
+	// SwarmNotes is what a swarm writer heard from its swarm: the master and
+	// the other workers, all models (swarmnotes.go). Shown apart from Notes,
+	// which are the person's.
+	SwarmNotes []string            `json:"swarm_notes,omitempty"`
+	Plan       []protocol.TaskItem `json:"plan,omitempty"`
+	Findings   []taskFinding       `json:"findings,omitempty"`
+	Handoff    string              `json:"handoff,omitempty"`
+	LastCheck  *taskCheck          `json:"last_check,omitempty"`
 	// FilesChanged are the working copy's changed files at the last save.
 	FilesChanged []string `json:"files_changed,omitempty"`
 	Segments     int      `json:"segments"`
@@ -418,6 +422,7 @@ func (l *taskLedger) renderTaskState(b taskBudget, run taskSpend, segment int, c
 			s.WriteString("- " + neutralizeDelimiters(n) + "\n")
 		}
 	}
+	l.renderSwarmNotes(&s) // swarmnotes.go
 	if l.Handoff != "" {
 		s.WriteString("\nYour handoff from the last segment:\n" + neutralizeDelimiters(l.Handoff) + "\n")
 	}

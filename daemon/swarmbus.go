@@ -234,7 +234,8 @@ func heldBackNotice(n int) protocol.TokenResponse {
 // that swarm only. It lives in memory with the swarm and is never saved, so a
 // resumed swarm is granted again or not at all.
 type swarmGrant struct {
-	swarm string // the swarm it was given for
+	swarm      string // the swarm it was given for
+	unattended bool   // given by `mochiii --swarm`: what its --allow decides is not covered (swarmheadless.go)
 }
 
 // covers reports whether the grant answers req: only a call that carries an
@@ -244,7 +245,8 @@ type swarmGrant struct {
 // does every plan card: the grant is the person's yes to one plan, and a later
 // plan the master makes is a new question (swarmplanedit.go).
 func (g *swarmGrant) covers(req protocol.ToolApprovalRequest) bool {
-	return g != nil && req.Auto != nil && req.Auto.Asks == "" && req.SwarmPlan == nil
+	return g != nil && req.Auto != nil && req.Auto.Asks == "" && req.SwarmPlan == nil &&
+		!(g.unattended && leftToTheFlags(req))
 }
 
 // swarmQuestions is a swarm's approval queue.

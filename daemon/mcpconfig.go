@@ -138,6 +138,7 @@ type MCPConfig struct {
 
 	// Correction is how a long task judges the checks it runs (correction.go).
 	Correction MCPCorrectionConfig `json:"correction,omitempty"`
+	Swarm      MCPSwarmConfig      `json:"swarm,omitempty"` // turns /swarm's extras off, each on its own (swarmconfig.go)
 }
 
 // resolvedPipeline returns the configured phases, or nil for the unorchestrated

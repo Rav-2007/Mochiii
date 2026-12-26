@@ -584,8 +584,10 @@ func validateUnits(accepted, adding []swarmUnit) error {
 		default:
 			why = append(why, fmt.Sprintf("unit %s has kind %q; it must be contract, edit, research or race", u.ID, u.Kind))
 		}
-		if u.Kind == "race" && distinctCount(u.Hypotheses) < 2 {
+		if n := distinctCount(u.Hypotheses); u.Kind == "race" && n < 2 {
 			why = append(why, fmt.Sprintf("race unit %s needs at least two different hypotheses", u.ID))
+		} else if u.Kind == "race" && n > swarmRaceMaxAttempts {
+			why = append(why, fmt.Sprintf("race unit %s has %d hypotheses; a race runs at most %d attempts", u.ID, n, swarmRaceMaxAttempts))
 		}
 		for _, p := range u.Owns {
 			c := cleanOwned(p)

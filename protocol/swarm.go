@@ -30,7 +30,18 @@ const (
 	SwarmActionDiff = "diff"
 	// SwarmActionLog answers with one child's log (SwarmChild names it).
 	SwarmActionLog = "log"
+	// The steering actions act on a running swarm, on a second connection
+	// while the first carries the swarm. SwarmChild names the worker:
+	// SwarmActionTell gives it SwarmText at its next segment;
+	// SwarmActionStop stops it (SwarmChild "all": every worker);
+	// SwarmActionRestart runs its unit again in a fresh copy.
+	SwarmActionTell    = "tell"
+	SwarmActionStop    = "stop"
+	SwarmActionRestart = "restart"
 )
+
+// SwarmChildAll is the SwarmChild that SwarmActionStop takes for every worker.
+const SwarmChildAll = "all"
 
 // SwarmStatus.Phase values.
 const (
@@ -177,3 +188,12 @@ type SwarmPlanAnswer struct {
 // SwarmReviseMax is the most characters a plan change may carry; a client
 // stops taking more, and the daemon cuts what is longer.
 const SwarmReviseMax = 1000
+
+// FeatureSwarmUnattended: the daemon runs a swarm for an unattended client
+// (`mochiii --swarm "<goal>"`): no plan card, the grant given as the first
+// plan is taken, every command and network call still asked of the client,
+// and the request's TaskBudget as the swarm's whole budget. A client must not
+// send an unattended swarm to a daemon without it: an older daemon that does
+// not know Swarm would answer the goal as a question, and one that does
+// refuses an unattended swarm.
+const FeatureSwarmUnattended = "swarm_unattended"

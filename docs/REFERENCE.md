@@ -2273,9 +2273,68 @@ Each unit of the plan goes to a writer: a long task in its own copy, which may
 edit only the files its unit owns. A change it needs elsewhere goes to the
 master as a request. Its commands, and any server it leaves running, run in its
 copy with a `TMPDIR` and a `PORT` of their own, and stop when it ends. A unit is
-done when the check the plan named for it passes after its last edit. Done units
-are merged into one copy, saved beside the record so `/swarm resume` builds on
-them. When the swarm ends, everything it changed comes to you as one review, as
-any turn's changes do. With a model server on this machine, the swarm's model
-calls take turns. In this build a plan has writers only: readers, and a join
-that merges overlapping changes, are not built yet.
+done when the check the plan named for it passes after its last edit. With a
+model server on this machine, the swarm's model calls take turns.
+
+The master may also start readers: read-only agents that map one area of the
+project and stay until the swarm ends. A writer whose unit touches that area is
+given the reader's notes, and may ask the reader a question. After a unit in its
+area is merged, the reader reviews the change, and what it finds goes to the
+master. Readers never ask you anything.
+
+Each done unit is merged into one copy of the project as soon as it ends, line
+by line against the copy it started from. That copy is saved beside the record,
+so `/swarm resume` builds on it, and `/swarm diff` shows it at any time. After
+each merge, the unit's check runs again in that copy, along with the checks of
+the merged units that share its files. If both sides changed the same lines, or
+a check now fails, a repair agent (`i1`) fixes it in place, paid from the share
+of the budget kept for the join. The unit counts as done only once that repair
+is done. When the units are done, the writers' requests are applied, then every
+unit's check runs once more on the whole result, with up to two repairs. The
+review that comes to you says whether that whole check passed. A swarm whose
+whole check still fails ends as failed, and its changes are never applied
+without your yes.
+
+While a swarm runs, these act on it at once; they do not wait for the turn:
+
+```
+/swarm tell w2 use int32 for the status   # w2 reads it at its next segment, as your words
+/swarm stop w2                            # stops one worker; units that need its unit wait
+/swarm stop all                           # stops every worker; the master goes on
+/swarm restart w2                         # starts w2's unit again, in a fresh copy
+```
+
+Workers leave each other notes: a contract they settled, a finding or a warning,
+at most 1 KB each, 64 a swarm and 8 a worker. A note reaches the next segment of
+each worker whose files it names, marked as another model's words and never as
+yours, and nothing in it changes what anyone may run.
+
+A writer that finds work outside its unit may propose a new unit. The daemon,
+never a model, accepts it only if no unit owns its files (or they are the
+proposer's own, unchanged, and it hands them over), the plan stays at 12 units,
+and enough of the budget is left for its share. It starts when a worker is free.
+
+`/swarm race <goal>` asks for a race, and the master may plan one for a fault
+with more than one likely cause: two or three attempts at once, each in its own
+copy and from its own hypothesis. The first whose check passes is merged; of two
+that pass within a second, the smaller change. The others are stopped, and what
+they found is kept as notes. If none passes, nothing is merged.
+`/swarm race condition in the cache` is an ordinary goal.
+
+Each of these can be turned off in `models.json`:
+
+```json
+{ "mcp": { "swarm": { "race": false, "notes": false, "replan": false, "steering": false } } }
+```
+
+A swarm can also run with no terminal, from a script or CI:
+
+```
+mochiii --swarm "add a status field end to end" --allow run,edit --max-usd 3
+```
+
+There is no plan card; `--allow` still decides every command, network call and
+other server's tool; `--allow run` is needed, since each unit is done only when
+its check passes in the sandbox; and `--max-usd` and `--max-calls` are the
+swarm's budget. It exits 0 only when the swarm's whole check passed. See
+[`HEADLESS.md`](HEADLESS.md#swarms---swarm).

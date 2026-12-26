@@ -76,6 +76,7 @@ type headlessOptions struct {
 	skill                         string                    // a skill to run for the question (skills.go)
 	images                        []string                  // --image, absolute (headlessattach.go)
 	proposals                     *[]protocol.EditBlockWire // a job's run keeps the exact changes here (jobsapply.go)
+	swarm                         bool                      // --swarm: the question is a swarm's goal (headlessswarm.go)
 }
 
 // headlessFlags is what main.go read, before it is checked.
@@ -87,20 +88,21 @@ type headlessFlags struct {
 	timeout                          time.Duration
 	trustProject, plan, keepDaemon   bool
 	images                           *[]string // --image (newHeadlessFlags)
+	swarm                            string    // --swarm "<goal>" (headlessswarm.go)
 }
 
 // any reports whether any headless flag was given: only then is a run headless.
 func (f headlessFlags) any() bool {
 	return f.allow != "" || f.output != "" || f.model != "" || f.save != "" || f.task != "" ||
 		f.maxCalls != 0 || f.timeout != 0 || f.trustProject || f.plan || f.skill != "" ||
-		f.maxTokens != 0 || f.maxUSD != 0 || f.keepDaemon || len(f.imageFlagPaths()) > 0
+		f.maxTokens != 0 || f.maxUSD != 0 || f.keepDaemon || len(f.imageFlagPaths()) > 0 || f.swarm != ""
 }
 
 // parseHeadlessFlags checks the flags; an error is a usage error (exit 2).
 func parseHeadlessFlags(f headlessFlags) (headlessOptions, error) {
 	o := headlessOptions{output: "text", maxCalls: f.maxCalls, timeout: f.timeout, model: f.model,
 		trustProject: f.trustProject, save: f.save, plan: f.plan, skill: strings.TrimSpace(f.skill),
-		maxTokens: f.maxTokens, maxUSD: f.maxUSD, keepDaemon: f.keepDaemon}
+		maxTokens: f.maxTokens, maxUSD: f.maxUSD, keepDaemon: f.keepDaemon, swarm: strings.TrimSpace(f.swarm) != ""}
 	for _, item := range strings.Split(f.allow, ",") {
 		item = strings.TrimSpace(strings.ToLower(item))
 		switch {
@@ -154,7 +156,7 @@ func parseHeadlessFlags(f headlessFlags) (headlessOptions, error) {
 	case f.maxUSD > 0 && usdMicros(f.maxUSD) < 1:
 		return o, errors.New("--max-usd must be at least $0.000001")
 	}
-	return o, nil
+	return o, headlessSwarmFlagRefusal(o) // headlessswarm.go
 }
 
 // capabilities are what the run declares: unattended, and what it was allowed.
@@ -187,7 +189,7 @@ func (o headlessOptions) capabilities() []string {
 	for _, s := range o.allowMCP {
 		caps = append(caps, protocol.CapAllowMCPPrefix+s)
 	}
-	return caps
+	return headlessSwarmCaps(o, caps) // headlessswarm.go: a swarm's limit is its budget
 }
 
 // usdMicros is dollars in millionths, as protocol.CapMaxUSDMicrosPrefix takes them.
@@ -271,6 +273,8 @@ type headlessResult struct {
 	// Attached is what the daemon did with each @file and picture: attached,
 	// cut, or refused and why. Always present, empty when there were none.
 	Attached []protocol.AttachedFile `json:"attached"`
+	// Swarm is a --swarm run's last status (headlessswarm.go); absent otherwise.
+	Swarm *protocol.SwarmStatus `json:"swarm,omitempty"`
 }
 
 // headlessNoticeOut is one notice in the json: which, and in words.
@@ -302,6 +306,7 @@ type headlessTool struct {
 	Tool    string `json:"tool"`
 	Target  string `json:"target,omitempty"`
 	Outcome string `json:"outcome"`
+	Agent   string `json:"agent,omitempty"` // the swarm worker that made the call
 }
 
 type headlessUsage struct {
@@ -381,7 +386,7 @@ func runHeadless(prompt string, o headlessOptions, workspaceRoot string, env one
 		return fail("error:daemon", "the running daemon is older than this client and cannot take text piped in "+
 			"-- restart it: ./run-tui.sh --stop && ./run-tui.sh", exitError)
 	}
-	if why := headlessAttachRefusal(sess.handshake, prompt, o.images); why != "" { // headlessattach.go
+	if why := firstNonEmptyText(headlessAttachRefusal(sess.handshake, prompt, o.images), headlessSwarmRefusal(sess.handshake, o)); why != "" { // headlessattach.go, headlessswarm.go
 		_ = sess.Close()
 		return fail("error:daemon", why, exitError)
 	}
@@ -414,7 +419,7 @@ func runHeadless(prompt string, o headlessOptions, workspaceRoot string, env one
 	// then only a backstop, a little past them. A long task is held to them by
 	// a daemon with FeatureUnattendedSpend too; against an older one a --task
 	// run is stopped here as before.
-	daemonStops := hasFeature(sess.handshake, protocol.FeatureUnattendedLimits) &&
+	daemonStops := !o.swarm && hasFeature(sess.handshake, protocol.FeatureUnattendedLimits) && // a swarm's daemon stops at its budget, never at --timeout
 		(o.task == "" || hasFeature(sess.handshake, protocol.FeatureUnattendedSpend))
 	if o.timeout > 0 {
 		backstop := o.timeout
@@ -446,7 +451,8 @@ func runHeadless(prompt string, o headlessOptions, workspaceRoot string, env one
 		Mode:            o.mode(),
 		Tier:            o.model,
 		Session:         clientSession,
-		PromptExtras:    protocol.PromptExtras{Skill: o.skill, ClientPID: os.Getpid()},
+		PromptExtras:    protocol.PromptExtras{Skill: o.skill, ClientPID: os.Getpid(), Swarm: o.swarm},
+		TaskBudget:      headlessSwarmBudget(o),                      // headlessswarm.go; nil for any other run
 		Attached:        headlessAttached(prompt, o.piped, o.images), // headlessattach.go
 	}); err != nil {
 		return fail("error:send", "sending the question: "+err.Error(), exitError)
@@ -468,6 +474,7 @@ func runHeadless(prompt string, o headlessOptions, workspaceRoot string, env one
 		return strings.TrimSpace(answer.String())
 	}
 	calls := 0
+	swarm := newHeadlessSwarm(env.err, o.machine()) // headlessswarm.go
 	var final protocol.TokenResponse
 	for {
 		var tok protocol.TokenResponse
@@ -509,6 +516,10 @@ func runHeadless(prompt string, o headlessOptions, workspaceRoot string, env one
 				say(env.err, "%s\n", attachedLine(f))
 			}
 		}
+		if st := tok.SwarmStatus; st != nil {
+			swarm.status(*st)
+			stream.swarm(st)
+		}
 		if tok.TaskStatus != nil { // a long task's state comes in its own message, just before the Done
 			res.Task = tok.TaskStatus
 			stream.task(tok.TaskStatus)
@@ -523,15 +534,15 @@ func runHeadless(prompt string, o headlessOptions, workspaceRoot string, env one
 			}
 			if a.Phase == protocol.ToolPhaseRunning {
 				calls++
-				if o.maxCalls > 0 && calls > callLimit {
+				if o.maxCalls > 0 && calls > callLimit && !o.swarm { // a swarm's --max-calls is its budget of model calls
 					stop("max-calls")
 				}
 			}
 			if outcome := headlessOutcome(a.Phase); outcome != "" {
-				res.Tools = append(res.Tools, headlessTool{Tool: a.Tool, Target: sanitizeText(a.Target), Outcome: outcome})
+				res.Tools = append(res.Tools, headlessTool{Tool: a.Tool, Target: sanitizeText(a.Target), Outcome: outcome, Agent: a.Agent})
 			}
 			if !o.machine() {
-				if line := oneShotActivityLine(*a); line != "" {
+				if line := agentLine(*a, oneShotActivityLine(*a)); line != "" {
 					say(env.err, "%s\n", sanitizeText(line))
 				}
 			}
@@ -588,6 +599,8 @@ func runHeadless(prompt string, o headlessOptions, workspaceRoot string, env one
 		res.Task = final.TaskStatus
 	}
 	res.Stop, code = unfinishedExit(res.Stop, res.Task, code)
+	res.Swarm = swarm.last
+	res.Stop, code = headlessSwarmExit(res.Stop, res.Swarm, o.swarm, code)
 
 	res.Edits, res.BackupDir = headlessEdits(workspaceRoot, final.EditProposals, o.allowEdit)
 	keepProposals(o, final.EditProposals) // jobsapply.go
@@ -715,6 +728,11 @@ func saveHeadlessChat(name string) error {
 // folder found or started, then the run.
 func runHeadlessFromFlags(promptFlag string, hf headlessFlags, workspace string, launch launchOptions) int {
 	o, err := parseHeadlessFlags(hf)
+	if err != nil {
+		say(os.Stderr, "error: %v\n", err)
+		return exitUsage
+	}
+	promptFlag, err = headlessSwarmGoal(promptFlag, hf) // headlessswarm.go
 	if err != nil {
 		say(os.Stderr, "error: %v\n", err)
 		return exitUsage

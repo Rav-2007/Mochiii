@@ -228,8 +228,8 @@ so a check a model wrote is judged like any other command.
 - **Nothing is lost.** Every worker's full record is in its log file anyway.
 - **When the board stays live.** A terminal that reads the connection while its approval panel is open can
   say so in its handshake. The daemon then keeps writing during questions, and the board stays live.
-- **Headless.** An unattended run is never asked anything: the questions the grant does not cover are
-  refused, as headless runs refuse them today.
+- **Headless.** An unattended run asks no person: a command, network call or other server's tool, and any
+  question the grant does not cover, goes to the run, which answers it from `--allow` (S8, HEADLESS.md).
 - **"Yes for this turn."** It means this swarm. One map of those answers is shared by the workers, behind a
   lock.
 

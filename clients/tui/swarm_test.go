@@ -156,7 +156,7 @@ func swarmStatus(phase string) protocol.SwarmStatus {
 func TestTheSwarmStatusWritesThePlanAndTheEndCard(t *testing.T) {
 	m := swarmTurn()
 	feed := func(m chatModel, st protocol.SwarmStatus) chatModel {
-		next, _ := m.update(swarmStatusMsg{st})
+		next, _ := m.update(swarmStatusMsg{status: st})
 		return next.(chatModel)
 	}
 	before := len(m.turns)
@@ -247,7 +247,7 @@ func TestTheBoardIsDrawnOnlyWhileASwarmRuns(t *testing.T) {
 	// The first status of a swarm's turn ties the board to that turn.
 	fresh := swarmTurn()
 	fresh.swarm.stream = nil
-	next, _ := fresh.handleSwarmStatus(swarmStatusMsg{swarmStatus(protocol.SwarmPhaseRunning)})
+	next, _ := fresh.handleSwarmStatus(swarmStatusMsg{status: swarmStatus(protocol.SwarmPhaseRunning)})
 	if fresh = next.(chatModel); fresh.swarm.stream != fresh.streamCh || fresh.swarmTail() == "" {
 		t.Fatal("the swarm's first status did not tie the board to its turn")
 	}

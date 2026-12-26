@@ -31,7 +31,9 @@ import (
 
 // swarmUsage is the reply to a bare /swarm with nothing to show.
 const swarmUsage = "usage: /swarm <goal>  — split a goal into units worked at once, each in its own copy\n" +
-	"       /swarm  shows the latest swarm · resume [id] · review [id] · diff · log <w1|r1|master> · budget [<n>m] [$<x>] [<n> calls]"
+	"       /swarm  shows the latest swarm · resume [id] · review [id] · diff · log <w1|r1|master> · budget [<n>m] [$<x>] [<n> calls]\n" +
+	"       while one runs: tell <worker> <text> · stop <worker|all> · restart <worker>\n" +
+	"       /swarm race <goal>  — competing attempts at one fault, each from a different hypothesis"
 
 func init() {
 	// Appended here, not listed in slash.go's catalog, so slash.go keeps its
@@ -41,11 +43,15 @@ func init() {
 }
 
 // swarmStatusMsg carries a swarm's status (protocol.SwarmStatus).
-type swarmStatusMsg struct{ status protocol.SwarmStatus }
+type swarmStatusMsg struct {
+	status protocol.SwarmStatus
+	steer  *swarmSteerReply // instead, the answer to /swarm tell, stop or restart (swarmsteer.go)
+}
 
 // swarmFields are a swarm request's fields (protocol.PromptExtras).
 type swarmFields struct {
 	goal, action, id, child string
+	race                    bool // /swarm race <goal> (swarmrace.go)
 }
 
 // promptExtras is the request's PromptExtras: the skill run for it, and a
@@ -53,7 +59,7 @@ type swarmFields struct {
 func (t taskFields) promptExtras(clientPID int) protocol.PromptExtras {
 	// ClientPID: what the question starts to keep running stops when this app quits (daemon/bgprocess.go).
 	return protocol.PromptExtras{Skill: t.skill, ClientPID: clientPID, Swarm: t.swarm.goal != "", SwarmAction: t.swarm.action,
-		SwarmID: t.swarm.id, SwarmChild: t.swarm.child}
+		SwarmID: t.swarm.id, SwarmChild: t.swarm.child, SwarmRace: t.swarm.race}
 }
 
 // withSwarmCap adds CapSwarm to the capabilities a question is asked with.
@@ -93,13 +99,17 @@ const swarmStepsKept = 40
 //
 // A GOAL MAY BEGIN WITH A SUBCOMMAND'S WORD, as /task's may (task.go): "/swarm
 // review the auth module" is a swarm, not a review. resume, review and diff
-// count as subcommands only on their own or with a swarm ID, log only with a
+// count as subcommands only on their own or with a swarm ID, log (and tell,
+// stop and restart, swarmsteer.go) only on their own or with a
 // child's name, and budget only when what follows reads as a budget (or was
 // plainly meant as one). Anything else is a goal.
 func (m chatModel) swarmCommand(args string) (tea.Model, tea.Cmd) {
 	args = strings.TrimSpace(args)
 	verb, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimSpace(rest)
+	if sv, srest, ok := steerCommand("/swarm " + args); ok { // swarmsteer.go: they act on a running swarm, so a turn may be in flight
+		return m.swarmSteer(sv, srest)
+	}
 	if m.turnInFlight() {
 		return m.sayLocally("a turn is running: /swarm waits until it ends (esc stops it)")
 	}
@@ -118,6 +128,10 @@ func (m chatModel) swarmCommand(args string) (tea.Model, tea.Cmd) {
 		return m.sayLocally("usage: /swarm log <child>  — master, r1…r3, w1…, i1…")
 	case word == protocol.SwarmActionLog && validSwarmChild(strings.ToLower(rest)):
 		return m.beginSwarmTurn("/swarm "+args, swarmFields{action: word, id: m.swarmIDOr(""), child: strings.ToLower(rest)})
+	case word == "race" && rest == "":
+		return m.sayLocally("usage: /swarm race <goal>  — two or three attempts at once, each from a different hypothesis; the first to pass wins")
+	case word == "race" && isRaceGoal(rest):
+		return m.beginSwarmTurn("/swarm "+args, swarmFields{goal: rest, race: true})
 	}
 	return m.beginSwarmTurn("/swarm "+args, swarmFields{goal: args})
 }
@@ -199,6 +213,9 @@ func (m *chatModel) setSwarmBudget(args string) string {
 
 // handleStatus takes a long task's status or a swarm's (chat.go routes both here).
 func (m chatModel) handleStatus(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if st, ok := msg.(swarmStatusMsg); ok && st.steer != nil {
+		return m.handleSwarmSteer(st.steer) // swarmsteer.go
+	}
 	if st, ok := msg.(swarmStatusMsg); ok {
 		return m.handleSwarmStatus(st)
 	}

@@ -97,6 +97,13 @@ type swarmRun struct {
 	readers   map[string]swarmReader // reader id → what it reads
 	nWriters  int
 	nReaders  int
+	// nIntegrators names the join's integrators (swarmjoin.go startIntegrator).
+	nIntegrators int
+	// The join (swarmjoin.go): the writers' requests kept for the end, whether
+	// the join at the end runs, and how its whole check went.
+	requests  []swarmRequest
+	joining   bool
+	endCheck  *swarmEndCheck
 	finished  bool
 	autopilot string // why the master was replaced, "" while it is not
 
@@ -109,6 +116,12 @@ type swarmRun struct {
 	detail    string
 
 	calls map[string]int // child → billed model calls
+	off   swarmExtrasOff // the extras the settings turned off (swarmconfig.go); set before any child runs
+	race  bool           // the person asked for a race (/swarm race): the plan must have a race unit (swarmrace.go)
+	notes swarmNotes     // what the workers posted for each other (swarmnotes.go)
+	// checkRefusal says why a unit's check cannot be run, or "": set for an
+	// unattended swarm, before any child runs (swarmheadless.go).
+	checkRefusal func(check string) string
 
 	// Set once, before the run starts (swarmentry.go): confirmPlan shows the
 	// person each plan before any of it can start (nil takes every plan);
@@ -132,8 +145,13 @@ func newSwarmRun(sup *swarmSupervisor, budget *swarmBudget, hooks swarmHooks) *s
 // reading the events (the master's wait, or nobody, in autopilot).
 func (r *swarmRun) observe(e swarmEvent) {
 	r.mu.Lock()
+	if e.Kind == "request" {
+		r.heardRequestLocked(e)
+	}
 	unit, ok := r.childUnit[e.Child]
-	if !ok {
+	if !ok || r.unitChild[unit] != e.Child {
+		// not a unit's child, or no longer its unit's: a writer whose merge
+		// started an integrator ends before the unit does (swarmjoin.go)
 		r.mu.Unlock()
 		return
 	}
@@ -302,6 +320,14 @@ func (r *swarmRun) plan(ctx context.Context, units []swarmUnit) (string, error) 
 	if len(units) == 0 {
 		return "", errors.New("plan needs units")
 	}
+	for _, u := range units {
+		if u.Kind == "race" && r.off.race { // swarmconfig.go
+			return "", fmt.Errorf("plan refused: unit %s: %s; plan it as an edit", u.ID, extraOff("the hypothesis race", "race"))
+		}
+	}
+	if why := firstReason(r.raceMissing(units), r.checksRefused(units)); why != "" { // swarmrace.go, swarmheadless.go
+		return "", errors.New("plan refused: " + why)
+	}
 	r.mu.Lock()
 	err := validateUnits(r.units, units)
 	r.mu.Unlock()
@@ -394,6 +420,13 @@ func (r *swarmRun) unitLocked(id string) (swarmUnit, bool) {
 // spawnWriter starts a writer for a planned unit whose dependencies are done.
 func (r *swarmRun) spawnWriter(unitID, hint string) (string, error) {
 	r.mu.Lock()
+	return r.spawnWriterLocked(unitID, hint)
+}
+
+// spawnWriterLocked is spawnWriter for a caller holding r.mu, which it
+// releases: retry plans a unit again and starts it under one hold, so no
+// other start (the master's, a steering restart's) comes between.
+func (r *swarmRun) spawnWriterLocked(unitID, hint string) (string, error) {
 	u, ok := r.unitLocked(unitID)
 	switch {
 	case !ok:
@@ -483,9 +516,9 @@ func (r *swarmRun) retry(unitID, hint string) (string, error) {
 	r.status[unitID] = unitPlanned
 	r.budget.setPending(r.countLocked(unitPlanned))
 	l := r.noteLocked("retry " + unitID + ": " + hint)
-	r.mu.Unlock()
-	r.persistRecord(l)
-	return r.spawnWriter(unitID, truncateForClient(hint, swarmEventMaxBytes))
+	out, err := r.spawnWriterLocked(unitID, truncateForClient(hint, swarmEventMaxBytes)) // releases r.mu
+	r.persistRecord(l)                                                                   // skipped when the start saved a later one
+	return out, err
 }
 
 // spawnReader starts a reader on an area; it stays until the swarm ends.
@@ -728,6 +761,12 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	if t.resume != "" {
 		msgs[1].Content += "\n\n" + t.resume // fenced and neutralised by renderSwarmState
 	}
+	if r.race {
+		msgs[1].Content += "\n\n" + swarmRaceAsked
+	}
+	if r.checkRefusal != nil {
+		msgs[1].Content += "\n\n" + swarmUnattendedChecks
+	}
 	defer func() { r.recordEnd(r.outcome(ctx, err)) }()
 	if r.deadline.IsZero() {
 		r.deadline = time.Now().Add(resolveTaskBudget(s.cfg.MCP.Budget.Task, nil).duration())
@@ -763,6 +802,7 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 		if err := r.runAutopilot(ctx, why); err != nil {
 			return res, why, err
 		}
+		r.joinAtEnd(ctx)
 		return res, why, nil
 	}
 	// Finished: the writers already running end their units; nothing new starts.
@@ -774,6 +814,7 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 			return res, "", context.Cause(ctx)
 		}
 	}
+	r.joinAtEnd(ctx)
 	return res, "", nil
 }
 

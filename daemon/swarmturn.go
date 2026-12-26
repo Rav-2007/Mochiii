@@ -74,14 +74,22 @@ func isSwarmRequest(req protocol.PromptRequest) bool {
 func (s *Server) swarmRequestRefused(ctx context.Context, req protocol.PromptRequest, hs protocol.HandshakeRequest) string {
 	switch req.SwarmAction {
 	case "", protocol.SwarmActionResume, protocol.SwarmActionReview, protocol.SwarmActionDiff, protocol.SwarmActionLog:
+	case protocol.SwarmActionTell, protocol.SwarmActionStop, protocol.SwarmActionRestart: // swarmsteer.go
+		if c := strings.ToLower(req.SwarmChild); !swarmChildName.MatchString(c) && !(req.SwarmAction == protocol.SwarmActionStop && c == protocol.SwarmChildAll) {
+			return fmt.Sprintf("%q is not a swarm worker (w2, r1)", req.SwarmChild)
+		}
 	default:
-		return fmt.Sprintf("unknown swarm action %q (want resume, review, diff or log)", req.SwarmAction)
+		return fmt.Sprintf("unknown swarm action %q (want resume, review, diff, log, tell, stop or restart)", req.SwarmAction)
 	}
 	switch {
 	case !hs.HasCapability(protocol.CapSwarm):
 		return "a swarm request needs a client that declared the swarm capability"
 	case req.Swarm && req.SwarmAction != "":
 		return "a swarm request is a goal or an action on a saved swarm, not both"
+	case req.SwarmRace && !req.Swarm:
+		return "a race is a new swarm's: /swarm race <goal>"
+	case req.SwarmRace && s.swarmExtrasOff().race:
+		return extraOff("the hypothesis race", "race")
 	case req.Task != "" || req.TaskAction != "" || isLongTaskMode(req.Mode):
 		return "a swarm request carries no long task: a swarm is not one"
 	case req.SwarmID != "" && req.SwarmID != protocol.SwarmLatest && !validTaskID(req.SwarmID):
@@ -95,8 +103,8 @@ func (s *Server) swarmRequestRefused(ctx context.Context, req protocol.PromptReq
 		// writer's commands: its master would answer in chat and plan nothing.
 		return "swarms need the full agent; this model on this computer runs as the compact agent (five tools), " +
 			"which cannot plan or work a swarm's units. /agent check tries it again"
-	case connFlagsOf(ctx).unattended:
-		return "a swarm needs a person to start its plan; headless swarms are not supported yet"
+	case connFlagsOf(ctx).limits != nil && (req.Swarm || req.SwarmAction == protocol.SwarmActionResume): // swarmheadless.go
+		return "an unattended swarm's limit is its budget (mochiii --swarm --max-usd, --max-calls), not the connection's limits"
 	case req.Swarm && (strings.TrimSpace(req.Prompt) == "" || isGreetingOnly(req.Prompt)):
 		return "a swarm needs work to split: /swarm <goal>"
 	case (req.Swarm || req.SwarmAction == protocol.SwarmActionResume) && swarmHooksFor == nil:
@@ -125,6 +133,15 @@ func (s *Server) serveSwarmAction(ctx context.Context, enc *json.Encoder, req pr
 	if req.SwarmAction == "" {
 		return false // a new swarm: its turn
 	}
+	if isSwarmSteer(req.SwarmAction) {
+		said, err := s.steerSwarm(req)
+		if err != nil {
+			return fail(err.Error())
+		}
+		_ = enc.Encode(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Token: said})
+		_ = enc.Encode(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Done: true})
+		return true
+	}
 	realRoot, err := s.realWorkspaceRoot()
 	if err != nil {
 		return fail(err.Error())
@@ -148,7 +165,11 @@ func (s *Server) serveSwarmAction(ctx context.Context, enc *json.Encoder, req pr
 		}
 		return false
 	}
-	_ = enc.Encode(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Token: swarmRecordText(l, req)})
+	text := swarmRecordText(l, req)
+	if req.SwarmAction == protocol.SwarmActionDiff {
+		text = swarmDiffText(realRoot, l, text) // swarmjoin.go: the integration copy as it stands
+	}
+	_ = enc.Encode(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Token: text})
 	_ = enc.Encode(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Done: true})
 	return true
 }
@@ -280,6 +301,8 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 	if turnHooks != nil {
 		defer turnHooks.closeWorkers() // the integration copy, unless the review below took it
 	}
+	unregister := func() {} // swarmsteer.go: set once the run exists
+	defer func() { unregister() }()
 	t.status = newSwarmStatusSender(bus, q, t.total, turnStart)
 	t.status.begin(swarmStatusTick)
 	defer t.status.end() // the last status goes out before the turn's Done
@@ -311,12 +334,18 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 		Turn: swarmMasterTurn{turnStart: turnStart, registry: registry, model: model, mode: req.Mode, system: system,
 			routing: routing, appr: swarmMasterApprover{inner: q.forWorker("master")}, stream: stream,
 			onProvider: onProvider, onDegraded: onDegraded},
-		ConfirmPlan: t.confirmPlan,
+		ConfirmPlan: planCardFor(ctx, t), // swarmheadless.go: none for an unattended swarm
 		OnChange:    t.status.changed,
 		OnRun: func(r *swarmRun) {
+			r.off, r.race = s.swarmExtrasOff(), req.SwarmRace // before any child runs
+			r.checkRefusal = unattendedCheckRefusal(ctx, s)   // swarmheadless.go
 			bound.Store(r)
 			if turnHooks != nil {
 				turnHooks.bind(r)
+			}
+			if root, err := s.realWorkspaceRoot(); err == nil { // swarmsteer.go: a second connection steers it
+				workers, _ := hooks.(*swarmWorkers)
+				unregister = registerRunningSwarm(root, r, workers)
 			}
 			t.status.onRun(r)
 		},
@@ -327,15 +356,19 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 			st.Resume = protocol.SwarmLatest
 		}
 	}
-	_, res, err := s.runSwarm(ctx, st)
+	r, res, err := s.runSwarm(ctx, st)
 	// THE SWARM'S WORK IS REVIEWED AS ONE DIFF: the integration copy is the
-	// turn's working copy, which the turn's end offers as any turn's.
+	// turn's working copy, which the turn's end offers as any turn's, with
+	// the whole check's result (swarmjoin.go) as its check.
 	if turnHooks != nil && proposals != nil && ctx.Err() == nil {
 		if merged := turnHooks.handOver(); merged != nil {
 			proposals.discard()
 			proposals.stage, proposals.stageErr = merged, nil
 			if proposals.stageFrom == "" {
 				proposals.stageFrom = merged.real
+			}
+			if c := r.endCheckResult(); c != nil {
+				proposals.checked, proposals.checkPassed, proposals.checkOutput = c.Checked, c.Passed, c.Output
 			}
 		}
 	}

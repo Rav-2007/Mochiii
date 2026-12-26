@@ -36,6 +36,9 @@ type swarmModel struct {
 	// master overrides the generic master for its n-th call when it returns
 	// non-nil; last is the content of the master's last message.
 	master func(n int, last string) []string
+	// scriptCtx, when set for a unit, is used instead of script: its reply
+	// may wait on its request's context (a writer that is stopped).
+	scriptCtx map[string]func(ctx context.Context, n int, body []byte) []string
 
 	mu      sync.Mutex
 	masterN int
@@ -47,14 +50,15 @@ type swarmModel struct {
 }
 
 var (
-	swarmWriterNameRe = regexp.MustCompile(`YOU ARE (W[0-9]+), ONE WRITER`)
+	swarmWriterNameRe = regexp.MustCompile(`YOU ARE ([WI][0-9]+), (?:ONE WRITER|THE INTEGRATOR)`) // an integrator runs its unit's script
 	swarmWriterUnitRe = regexp.MustCompile(`Unit (\S+) of a swarm`)
 	swarmReadyRe      = regexp.MustCompile(`ready to start: ([^\n]+)`)
 )
 
 func newSwarmModel(t *testing.T, units []swarmUnit) *swarmModel {
 	return &swarmModel{t: t, units: units, script: map[string]func(int, []byte) []string{},
-		retried: map[string]bool{}, calls: map[string]int{}, unitOf: map[string]string{}, bodies: map[string][][]byte{}}
+		retried: map[string]bool{}, calls: map[string]int{}, unitOf: map[string]string{}, bodies: map[string][][]byte{},
+		scriptCtx: map[string]func(context.Context, int, []byte) []string{}}
 }
 
 // serve starts the model; a reply may block on its request's context.
@@ -94,12 +98,14 @@ func (m *swarmModel) reply(ctx context.Context, body []byte) []string {
 		unit, n := m.unitOf[name], m.calls[name]
 		m.calls[name]++
 		m.bodies[name] = append(m.bodies[name], body)
-		script := m.script[unit]
+		script, withCtx := m.script[unit], m.scriptCtx[unit]
 		m.mu.Unlock()
+		if withCtx != nil {
+			return withCtx(ctx, n, body)
+		}
 		if script == nil {
 			return toolCallSSE("blk", "builtin__finish_task", `{"status":"blocked","summary":"no script for this unit"}`)
 		}
-		_ = ctx
 		return script(n, body)
 	}
 	m.mu.Lock()
@@ -670,22 +676,18 @@ func TestTheMastersNoteReachesItsWriter(t *testing.T) {
 	if strings.Count(state, taskStateCloseTag) != 1 {
 		t.Errorf("the note's text closed the task state early:\n%s", state)
 	}
+	if strings.Contains(state, "What the user added") {
+		t.Errorf("a model's note was shown as the person's:\n%s", state)
+	}
 }
 
 // AN INTEGRATOR IS THE JOIN'S, NOT THE MASTER'S: a plan that marks a unit
-// integrator is refused, and a writer is never started as one until S5.
+// integrator is refused (the join starts one: swarmjoin.go).
 func TestAnIntegratorIsNotTheMasters(t *testing.T) {
 	err := validateUnits(nil, []swarmUnit{{ID: "i", Title: "join", Kind: "edit", Owns: []string{"a.go"},
 		Check: "go test ./...", Integrator: true}})
 	if err == nil || !strings.Contains(err.Error(), "integrator") {
 		t.Errorf("a plan with an integrator unit: %v", err)
-	}
-	w := &swarmWorkers{inbox: map[string][]string{}}
-	if err := w.runWriter(context.Background(), "w1", swarmUnit{ID: "i", Integrator: true}, nil, ""); err != errIntegratorNotBuilt {
-		t.Errorf("a writer started as an integrator: %v", err)
-	}
-	if err := w.runReader(context.Background(), "r1", "api", ""); err != errReadersNotBuilt {
-		t.Errorf("a reader started: %v", err)
 	}
 }
 

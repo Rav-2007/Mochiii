@@ -405,8 +405,9 @@ func TestEmptyMCPSectionMarshalsInertlyLikeItsNeighbours(t *testing.T) {
 	// The section is present-but-inert, in the same shape as the two sections
 	// that already behave this way. "correction":{} joined it 2026-10-15
 	// (correction.go); re-checked then that nothing writes Config back to disk
-	// -- no json.Marshal of a Config outside the tests.
-	for _, want := range []string{`"retrieval":{}`, `"zdr":{}`, `"mcp":{"builtin":{},"budget":{},"web":{},"correction":{}}`} {
+	// -- no json.Marshal of a Config outside the tests. "swarm":{} joined it
+	// 2026-12-25 (swarmconfig.go), re-checked the same way.
+	for _, want := range []string{`"retrieval":{}`, `"zdr":{}`, `"mcp":{"builtin":{},"budget":{},"web":{},"correction":{},"swarm":{}}`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("marshalled config %s does not contain %s; if the shape of these sections "+
 				"changed, re-check whether Config is now written back to disk anywhere", got, want)
