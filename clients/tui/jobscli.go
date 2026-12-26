@@ -125,7 +125,7 @@ func newJobsAddFlags(errOut io.Writer) *jobsAddFlags {
 	fs.StringVar(&f.workspace, "workspace", ".", "the project it runs in")
 	fs.StringVar(&f.hf.allow, "allow", "", "what it may do besides read and propose: run, web, mcp:<server> (never edit)")
 	fs.StringVar(&f.hf.model, "model", "", "the model tier from models.json to ask")
-	fs.StringVar(&f.hf.task, "task", "", "run it as a long task: fix, debug, refactor or hunt")
+	fs.StringVar(&f.hf.task, "task", "", "run it as a long task: task, fix, debug, refactor or hunt")
 	fs.BoolVar(&f.hf.plan, "plan", false, "plan only, read-only")
 	fs.StringVar(&f.hf.skill, "skill", "", "run this skill for the question")
 	fs.BoolVar(&f.hf.trustProject, "trust-project", false, "use this project's MOCHIII.md and skills")

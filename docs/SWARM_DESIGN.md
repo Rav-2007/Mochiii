@@ -663,3 +663,84 @@ person chooses.
 
 **Asked first.** The run waits for the owner's yes. Its request ceiling is agreed then, because the owner's
 key pays.
+
+### Amendment: Round 18 runs on GitHub Actions (2026-12-25, before any trial)
+
+The owner's laptop cannot host a round of this length, so the round runs on GitHub's own machines. The
+question, the tasks, the arms, the trials and the rule above are unchanged, except where this says so.
+
+**Words.**
+- A **trial** is one attempt at one task by one arm: a pass or a fail, a time and a token count.
+- A **job** is one fresh GitHub machine that runs one trial and is then thrown away. A job may run 6 hours.
+- A **run** is one start of the workflow by hand. It runs many jobs, two at a time.
+
+**Runs.** `.github/workflows/round18.yml` starts only by hand (`workflow_dispatch`), by someone who can
+write to the repository. It never starts on a push or a pull request, so no fork can reach the key. One run
+of a round goes at a time.
+
+| Run | What | Jobs |
+|---|---|---|
+| 0 | every task, L and W, against the scripted model: no key, no cost | 12 |
+| 1 | trial 1 of every task, L and W | 12 |
+| 2 | trial 2 of every task, L and W | 12 |
+| 3 | W0, both trials, if requests remain | 12 |
+| verdict | reads every run's records and applies the rule | 1 |
+
+**WA is not run.** This build has no setting that leaves the master out, and adding one now would change
+the thing under test. WA is reported as not run.
+
+**One job is one trial.**
+- It builds Mochiii at the commit named for the round. Runs 1 to 3 must name the full commit, the same one
+  each time. The verdict refuses records from two commits or two models.
+- It builds a clean copy of the task's project, then warms the sandbox's build cache before the clock starts.
+- **Both arms go through the real command line,** so their only difference is the arm:
+  - L: `mochiii -p "<task>" --task <mode> --allow edit,run --max-calls <n> --output json`, in the task's
+    mode. For this, headless `--task` gains `task`, the mode `/task` uses in the chat.
+  - W: `mochiii --swarm "<task>" --allow edit,run --max-usd <u> --max-calls <n> --output stream-json`.
+- Hidden tests decide the trial, in the sandbox, as before.
+- The record holds:
+  - pass or fail, and the reason;
+  - the wall-clock time of the `mochiii` command;
+  - the tokens and cost it reports;
+  - for W, the most workers running at once, read from its swarm events.
+- The record is kept as the job's artifact, with the trial's logs and ledger, from which a lost task is
+  diagnosed.
+
+**Time, VOID and tries.**
+- The `mochiii` command may run 100 minutes. Past that it is stopped and the trial is a **fail**, not a VOID:
+  slowness is what the round measures, and a VOID would hide it.
+- A trial is **VOID** when the sandbox cannot run, the provider fails the probe rule, the starting project
+  does not build, or the provider or the daemon ends the run (`incomplete:provider_error`, `error:...`), as in
+  Rounds 15 to 17.
+- A VOID fails its job, so GitHub's "re-run failed jobs" runs it again. A trial gets **three tries** in all;
+  a job killed before it wrote a record still counts as a try. Any run started again skips every trial
+  that already has a record.
+
+**The ledger.** The names of the artifacts are the round's ledger, so a run reads what is done without
+downloading anything (`scripts/round18/round18.py`). Before a trial calls any model, its job leaves a claim:
+the trial may spend up to `--max-calls` requests. After the trial it leaves the record, named pass, fail or
+void.
+
+**Pairs.** Each task's L and W trials run side by side, two jobs at a time, so both meet the provider in the
+same state. Which arm is listed first alternates task by task, and trial 2 turns the order round.
+
+**Run 0** uses a scripted model on the job's own machine. It replays each task's reference solution, with no
+key and at no cost. Every task in both arms must pass. That proves the harness on the same machines the real
+runs use. Only then does Run 1 wait for the owner's yes.
+
+**The key and the ceiling.**
+- The key lives only in the repository secret `MOCHIII_ROUND18_KEY`, which the owner sets. Runs 1 to 3 read
+  it, and Run 0 does not.
+- The round's request ceiling is agreed with the owner before Run 1 and set as the repository variable
+  `ROUND18_CEILING`. A real run refuses to start unless every claim so far, plus each trial it plans at its
+  full `--max-calls`, fits under the ceiling.
+- A re-run of failed jobs was not in that sum, so each one checks again before it calls a model, leaving room
+  for one other job starting at the same moment.
+- The sum counts every try at its full `--max-calls`, so requests actually spent are at most the ceiling.
+
+**The verdict.** `scripts/round18/verdict.py` reads every run's records and applies the rule above:
+- L and W are compared on the trials both arms have a record for, so a trial one arm lost to VOIDs counts
+  against neither.
+- The median time is over all of an arm's trials, solved or not.
+- Tokens per solved task are every token of the arm's trials divided by its solved trials.
+- W0 is reported, not ruled on.

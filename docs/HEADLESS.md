@@ -40,7 +40,7 @@ never says a person answered.
 | `-p`, `--prompt "<text>"` | the question |
 | `--allow edit,run,web,mcp:<server>` | above |
 | `--output text\|json\|stream-json` | `text`: the answer on stdout, everything else on stderr (the tool lines, and what the model said before each tool call). `json`: one object at the end. `stream-json`: one object per line as things happen, the same object last (below). The answer is the model's last reply |
-| `--task fix\|debug\|refactor\|hunt` | run it as a long task, as `/fix` does in the chat. `--task fix` only finishes when the build or tests pass |
+| `--task task\|fix\|debug\|refactor\|hunt` | run it as a long task, as `/task` and `/fix` do in the chat. `--task fix` only finishes when the build or tests pass |
 | `--plan` | plan only: nothing is changed or run |
 | `--max-calls N` | stop after N tool calls. The daemon ends the run there with an answer from what was done, and the bill is in `usage` |
 | `--timeout D` | stop after D (`10m`, `90s`), the same way |

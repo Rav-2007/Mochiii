@@ -55,7 +55,7 @@ func Main(args []string) {
 	fs.BoolVar(&hf.trustProject, "trust-project", false, "unattended: use this project's MOCHIII.md and skills (never used otherwise)")
 	fs.StringVar(&hf.skill, "skill", "", "unattended: run this skill for the question; the turn has only the tools its allowed-tools names")
 	fs.StringVar(&hf.save, "save", "", "unattended: keep the run as a saved chat with this name (not stored otherwise)")
-	fs.StringVar(&hf.task, "task", "", "unattended: run it as a long task: fix, debug, refactor or hunt")
+	fs.StringVar(&hf.task, "task", "", "unattended: run it as a long task: task, fix, debug, refactor or hunt")
 	fs.BoolVar(&hf.plan, "plan", false, "unattended: plan only, read-only")
 	fs.StringVar(&hf.swarm, "swarm", "", "unattended: run a swarm for this goal; needs --allow run; --max-usd and --max-calls are its budget (docs/HEADLESS.md)")
 	_ = fs.Parse(args) // ExitOnError: a bad flag has already exited
