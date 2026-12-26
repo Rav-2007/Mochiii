@@ -339,6 +339,10 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 		OnRun: func(r *swarmRun) {
 			r.off, r.race = s.swarmExtrasOff(), req.SwarmRace // before any child runs
 			r.checkRefusal = unattendedCheckRefusal(ctx, s)   // swarmheadless.go
+			r.unattended = connFlagsOf(ctx).unattended        // swarmguard.go: no unit added during the run
+			if !r.unattended {
+				r.confirmAdded = t.confirmAdded
+			}
 			bound.Store(r)
 			if turnHooks != nil {
 				turnHooks.bind(r)
@@ -372,6 +376,11 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 			}
 		}
 	}
+	if r != nil { // swarmguard.go: what changed the goal during the run, for the person reading the review
+		if added := addedReview(r.addedUnits()); added != "" {
+			res.FinalText = strings.TrimSpace(res.FinalText + "\n\n" + added)
+		}
+	}
 	var me *ModelError
 	switch {
 	case err == nil, ctx.Err() != nil, errors.As(err, &me):
@@ -382,6 +391,37 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 	s.logger.Printf("swarm: %v", err)
 	res.FinalText = strings.TrimSpace(res.FinalText + "\n\nThe swarm stopped: " + truncateForClient(err.Error(), 500))
 	return res, nil
+}
+
+// confirmAdded asks the client about one unit writer by proposed during the
+// run (swarmguard.go askAdded). The card is a plan card of one unit, marked
+// Added: auto-approve may answer it (Auto carries no reason to ask), and a
+// client in auto-approve mode leaves it to the person instead, since nobody
+// will review the diff (clients/tui/swarm.go). asked is whether a person
+// answered.
+func (t *swarmTurn) confirmAdded(ctx context.Context, u swarmUnit, by, why string) (ok, asked bool, err error) {
+	plan := protocol.SwarmPlan{Goal: t.goal, Budget: wireAmount(t.total), Grant: protocol.SwarmGrantLine,
+		Units: []protocol.SwarmUnit{{ID: u.ID, Title: u.Title, Owns: u.Owns, Deps: u.Deps, Check: u.Check}},
+		Added: &protocol.SwarmAdded{By: by, Why: why}}
+	args, err := json.Marshal([]swarmUnit{u})
+	if err != nil {
+		return false, false, err
+	}
+	req := protocol.ToolApprovalRequest{
+		CallID:          fmt.Sprintf("added-%d", t.cards.Add(1)),
+		Server:          mcp.BuiltinServerName,
+		Tool:            swarmToolName,
+		Arguments:       string(args),
+		ArgumentsSHA256: argumentsDigest(string(args)),
+		Lane:            protocol.LaneFirstParty,
+		Confined:        true,
+	}
+	req.SwarmPlan = &plan
+	req.Auto = &protocol.AutoVerdict{}
+	t.status.cardOpen(true)
+	d := askApproval(ctx, t.q.forWorker(by), req)
+	t.status.cardOpen(false)
+	return d.approved(), d.approved() && !d.Auto, nil
 }
 
 // confirmPlan shows the person a plan the master made and returns their

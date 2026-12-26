@@ -102,6 +102,11 @@ func (r *swarmRun) proposeUnit(from string, u swarmUnit, why string, unchanged f
 		}
 	}
 
+	asked, err := r.askAdded(from, u, why, mine, handed) // swarmguard.go: a goal change is the person's
+	if err != nil {
+		return nil, err
+	}
+
 	r.mu.Lock()
 	if r.finished || r.childUnit[from] != mine {
 		r.mu.Unlock()
@@ -136,6 +141,7 @@ func (r *swarmRun) proposeUnit(from string, u swarmUnit, why string, unchanged f
 	}
 	l := r.noteLocked(what)
 	r.mu.Unlock()
+	r.recordAdded(swarmAddedUnit{ID: u.ID, Title: u.Title, By: from, Why: why, Asked: asked})
 	r.persistRecord(l)
 	r.sup.emit(swarmEvent{Kind: "proposed", Child: from, Detail: truncateForClient(fmt.Sprintf("unit %s (%s), owns %s: %s",
 		u.ID, u.Title, orNone(u.Owns), why), swarmEventMaxBytes)})
@@ -245,7 +251,10 @@ func proposeUnitResult(r *swarmRun, child string, u swarmUnit, why string, copy 
 		// edit of its reads the ownership while it is swapped.
 		owns, err := newOwnership(child, r.ownsOf(mine))
 		if err != nil {
-			owns = &ownership{worker: child}
+			owns = &ownership{worker: child, refused: &refusalCount{}}
+		}
+		if copy.owns != nil && copy.owns.refused != nil {
+			owns.refused = copy.owns.refused // the guard's count goes on across the hand-over
 		}
 		copy.owns = owns
 		text += " It now owns " + strings.Join(handed, ", ") + ", so your unit no longer does: leave them to it."

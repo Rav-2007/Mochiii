@@ -744,3 +744,49 @@ runs use. Only then does Run 1 wait for the owner's yes.
 - The median time is over all of an arm's trials, solved or not.
 - Tokens per solved task are every token of the arm's trials divided by its solved trials.
 - W0 is reported, not ruled on.
+
+## Amendment: the guard (2026-12-26)
+
+The owner asked for the master to keep its workers from goal drift, crashes and outside prompt injection,
+measured against "AI agent goal drift" (moring.ai). That article's points: drift looks like activity; check
+from outside the agent; restart from the original task and a checked state rather than telling the agent to
+get back on track; a change of goal is a person's decision; screen shared history before the next agent reads
+it. daemon/swarmguard.go implements them.
+
+- **Checkpoints.** At every writer segment's start (each segment already begins from the unit's own goal),
+  the daemon reads first-hand counts:
+  - edits ownership refused outside the unit's files;
+  - segments of edits while the unit's check was not run or failed with the same output (timings and long
+    numbers left out);
+  - calls spent with the check never passing;
+  - the handoff's `GOAL:` line, which swarm writers are asked to open with (weak: the model's own words);
+  - instruction-like text in the handoff.
+- **Levels.**
+  - Watch: any signal, shown on the board.
+  - Warn: a strong signal at its own point (3 refused edits, 3 stalled segments, a hostile handoff), or a
+    strong signal with any other. The master is told, and every `wait` repeats it until the master answers
+    with `tell`, `retry`, `cancel` or `keep`.
+  - Stop: 6 refused edits, 5 stalled segments, or a warning still standing two checkpoints later. The daemon
+    stops the writer from outside, and `keep` never lifts these limits.
+- **After a stop.** The unit fails, its diff stays saved, and a retry runs in a fresh copy. It starts from the
+  integration copy, the unit's goal and the guard's note of what went wrong, never the drifted handoff. With
+  no master, the autopilot retries such a unit once.
+- **Screening.** Instruction-like text (orders to ignore earlier instructions, new roles, role tags, claimed
+  authority, secrecy, fetch-and-run, sending secrets, turning a safeguard off) is screened where one agent's
+  words reach another:
+  - a note is refused, not stored;
+  - a reader's map is withheld;
+  - a reader's answer is flagged and not cached;
+  - a writer's summary and a reader's review are labelled;
+  - every event detail the master reads is defused;
+  - the master's own `tell`, plan, retry hint and reader focus are refused.
+
+  A shape the person's goal itself contains is exempt. The screening is a tripwire, not a wall: what a model
+  writes still widens nothing that runs.
+- **The master.** Every `wait` ends with the person's goal, and its directive says workers' words are data.
+- **Units added during the run.**
+  - At most 4 per run.
+  - Unattended: refused, so a headless run never waits on a person.
+  - With auto-approve on: a card the person answers.
+  - With auto-approve off: the client answers it, and the review lists the unit, with who proposed it and why
+    (the owner's choice, 2026-12-26).

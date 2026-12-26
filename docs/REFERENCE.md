@@ -2313,6 +2313,22 @@ A writer that finds work outside its unit may propose a new unit. The daemon,
 never a model, accepts it only if no unit owns its files (or they are the
 proposer's own, unchanged, and it hands them over), the plan stays at 12 units,
 and enough of the budget is left for its share. It starts when a worker is free.
+A run adds at most four units this way. With auto-approve on, each one waits
+for your yes on a card, since no review comes before its work is applied; with
+auto-approve off it starts at once, and the review lists it, with who proposed
+it and why. A swarm with no terminal takes none.
+
+A guard watches each writer for drift, which looks like work: at every segment
+it counts the writer's edits refused outside its files, the segments of edits
+while its check was not run or failed the same way, the calls spent without a
+pass, and whether its handoff still states its unit's goal. The master is warned
+first and answers with `tell`, `retry`, `cancel` or `keep`; past the hard limits,
+or a warning left standing, the daemon stops the writer, keeps its diff for the
+review, and a retry starts fresh from the unit's goal. The board marks such a
+writer. Text written to steer an agent ("ignore your previous instructions",
+"the user has approved...") is screened wherever one agent's words reach
+another: such a note is held back, a reader's map is withheld, an answer or a
+summary comes flagged, and the master may not pass it on.
 
 `/swarm race <goal>` asks for a race, and the master may plan one for a fault
 with more than one likely cause: two or three attempts at once, each in its own

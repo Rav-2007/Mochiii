@@ -291,6 +291,10 @@ func swarmApproval(req protocol.ToolApprovalRequest, width int) (question, code 
 
 // swarmPlanQuestion is the plan card's question.
 func swarmPlanQuestion(p protocol.SwarmPlan) string {
+	if a := p.Added; a != nil {
+		return fmt.Sprintf("Add a unit to the running swarm? %s proposes it; auto-approve is on, so this is your only "+
+			"look before its work is applied", sanitizeText(a.By))
+	}
 	return fmt.Sprintf("Start this swarm? %d unit%s, %s", len(p.Units), plural(len(p.Units)), swarmAmountText(p.Budget))
 }
 
@@ -300,6 +304,9 @@ func swarmPlanBody(p protocol.SwarmPlan) string {
 	var b strings.Builder
 	for _, u := range p.Units {
 		b.WriteString(swarmUnitLine(u) + "\n")
+	}
+	if a := p.Added; a != nil && a.Why != "" {
+		b.WriteString("  why: " + oneLine(sanitizeText(a.Why)) + "\n")
 	}
 	grant := p.Grant
 	if grant == "" {
