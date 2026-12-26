@@ -216,6 +216,10 @@ jobs:
       # The record, and what a lost trial is diagnosed from: the logs, the
       # stream, the ledger in the trial's home folder. Never the binaries, the
       # build cache or a stored key.
+      #
+      # The ledger is under home/.local/state/mochiii/swarms, and upload-artifact
+      # leaves out every path with a dot-folder in it unless told otherwise: Run
+      # 0 (2026-12-26) uploaded the logs and the record but not the ledger.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.trial.outputs.outcome != ''
         with:
@@ -226,6 +230,7 @@ jobs:
             !${{ runner.temp }}/r18-${{ matrix.task }}-${{ matrix.arm }}/bin
             !${{ runner.temp }}/r18-${{ matrix.task }}-${{ matrix.arm }}/home/.cache
             !${{ runner.temp }}/r18-${{ matrix.task }}-${{ matrix.arm }}/**/credentials*
+          include-hidden-files: true
           retention-days: 90
 
       - name: A VOID is retried
