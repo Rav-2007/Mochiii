@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -216,8 +217,9 @@ func TestAFailedUnitIsRetriedWithAHint(t *testing.T) {
 }
 
 // THE MASTER IS NOT A SINGLE POINT OF FAILURE: with it gone, the autopilot
-// runs the plan to its end in dependency order, the longest chain first, and
-// a failed unit's dependents never start.
+// runs the plan to its end in dependency order, the longest chain first, a
+// failed unit is tried once more (swarmrobust.go), and a failed unit's
+// dependents never start.
 //
 // Neuter check: make runAutopilot return before its loop and nothing runs.
 func TestTheAutopilotFinishesThePlanWithoutTheMaster(t *testing.T) {
@@ -239,13 +241,17 @@ func TestTheAutopilotFinishesThePlanWithoutTheMaster(t *testing.T) {
 			t.Errorf("%s is %s, want %s", id, got, st)
 		}
 	}
-	if got := h.startedUnits(); len(got) != 4 || got[0] != "c1" {
-		t.Errorf("started %v", got)
+	got := h.startedUnits()
+	if len(got) != 5 || got[0] != "c1" || slices.Index(got, "w-b") < 0 || strings.Count(strings.Join(got, " "), "w-b") != 2 {
+		t.Errorf("started %v; want c1 first, and w-b twice: its try and the autopilot's one retry", got)
 	}
 	// w-a's chain (w-a → w-c) is longer than w-b's, so it was given its writer
-	// first. (The writers' own goroutines may record their start either way.)
-	if a, b := r.unitChild["w-a"], r.unitChild["w-b"]; a != "w2" || b != "w3" {
-		t.Errorf("w-a got %s and w-b %s; the longest chain goes first", a, b)
+	// first: w2, before w-b's first w3 (its retry is w5).
+	if a := r.unitChild["w-a"]; a != "w2" {
+		t.Errorf("w-a got %s; the longest chain goes first", a)
+	}
+	if b := r.unitChild["w-b"]; b == "w3" || b == "" {
+		t.Errorf("w-b's last writer is %q; want a later one than its first try's w3: its retry", b)
 	}
 }
 

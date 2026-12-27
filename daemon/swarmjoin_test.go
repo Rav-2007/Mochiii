@@ -311,10 +311,10 @@ func TestAnIntegratorIsPaidFromTheReserve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.limit.Calls != 20 || b.left[poolReserve].Calls != 20 || b.left[poolWriters].Calls != 110 {
+	if g.limit.Calls != 20 || b.left[poolReserve].Calls != 20 || b.left[poolWriters].Calls != 100 {
 		t.Fatalf("share %+v, reserve %+v, writers %+v", g.limit, b.left[poolReserve], b.left[poolWriters])
 	}
-	g.spend(swarmAmount{Calls: 4, USD: 1})
+	g.spend(swarmAmount{Calls: 4, USD: 0.5}) // within its share: no loan (swarmelastic.go)
 	g.release(true)
 	if b.left[poolReserve].Calls != 36 || b.spent[poolReserve].Calls != 4 || b.spent[poolWriters].Calls != 0 || len(b.finished) != 0 {
 		t.Errorf("after: reserve left %+v spent %+v, writers spent %+v, measures %d", b.left[poolReserve],

@@ -119,17 +119,18 @@ func TestACallWithNoBillStillCountsAgainstTheSwarm(t *testing.T) {
 	}
 }
 
-// A MASTER WHOSE PART IS SPENT IS STOPPED, and the autopilot finishes its
-// plan: the master is not a single point of failure, and it cannot spend
-// the writers' money on its own thinking.
+// A MASTER WHOSE PART AND LOANS ARE SPENT IS STOPPED, and the autopilot
+// finishes its plan: the master is not a single point of failure, and it
+// cannot spend the writers' money on its own thinking. A loan is one chunk
+// (swarmelastic.go), so a call that overdraws by more than one is the end.
 func TestAMasterWhosePartIsSpentGivesWayToTheAutopilot(t *testing.T) {
-	total := swarmAmount{Calls: 600, USD: 1} // the master's part is $0.10
+	total := swarmAmount{Calls: 600, USD: 1} // the master's part is $0.20, a loan $0.04
 	r, turn, _ := billedRun(t, total, newFakeHooks())
 	ctx, cancel := context.WithTimeout(turn, 30*time.Second)
 	defer cancel()
 	_, auto, _, _, err := runMasterOn(t, ctx, r, "",
-		billedSSE(swarmCall(t, "1", map[string]any{"action": "plan", "units": twoUnits}), 0.05),
-		billedSSE(swarmCall(t, "2", map[string]any{"action": "tell", "child": "w1"}), 0.05), // spends the rest
+		billedSSE(swarmCall(t, "1", map[string]any{"action": "plan", "units": twoUnits}), 0.15),
+		billedSSE(swarmCall(t, "2", map[string]any{"action": "tell", "child": "w1"}), 0.50), // past the part and a loan
 		billedSSE(swarmCall(t, "3", map[string]any{"action": "finish"}), 0.05),              // never reached
 		textSSE("unreached"),
 	)
@@ -144,6 +145,42 @@ func TestAMasterWhosePartIsSpentGivesWayToTheAutopilot(t *testing.T) {
 	}
 	if m := poolSpent(r, poolMaster); m.Calls != 2 {
 		t.Errorf("the master made %d billed calls; it should stop at the one that spent its part", m.Calls)
+	}
+}
+
+// A MASTER THAT RUNS PAST ITS PART BORROWS, and goes on to finish the swarm
+// itself. Round 18's Run 1 measured the master's 10% spent by planning in 5 of
+// 6 trials, and the autopilot -- which retries nothing and answers nothing --
+// running the rest. The money moves; the total does not.
+//
+// Neuter check: make spendPool return the master's pool spent without
+// topUpMasterLocked, and the autopilot takes over at the fifth call.
+func TestAMasterThatRunsPastItsPartBorrows(t *testing.T) {
+	total := swarmAmount{Calls: 600, USD: 1} // the master's part is $0.20: four of these calls
+	r, turn, _ := billedRun(t, total, newFakeHooks())
+	ctx, cancel := context.WithTimeout(turn, 30*time.Second)
+	defer cancel()
+	_, auto, _, _, err := runMasterOn(t, ctx, r, "",
+		billedSSE(swarmCall(t, "1", map[string]any{"action": "plan", "units": twoUnits}), 0.05),
+		billedSSE(swarmCall(t, "2", map[string]any{"action": "spawn_writer", "unit": "c1"}), 0.05),
+		billedSSE(swarmCall(t, "3", map[string]any{"action": "wait"}), 0.05),
+		billedSSE(swarmCall(t, "4", map[string]any{"action": "spawn_writer", "unit": "w-a"}), 0.05),
+		billedSSE(swarmCall(t, "5", map[string]any{"action": "wait"}), 0.05), // past its part
+		billedSSE(swarmCall(t, "6", map[string]any{"action": "finish"}), 0.05),
+		textSSE("done"),
+	)
+	if err != nil || auto != "" {
+		t.Fatalf("err %v, autopilot %q: the master should have borrowed", err, auto)
+	}
+	if m := poolSpent(r, poolMaster); m.Calls != 7 || !near(m.USD, 0.30) {
+		t.Errorf("the master spent %+v; want its seven calls (the last, its answer, unbilled), $0.30", m)
+	}
+	if lent := r.budget.lentTo(poolMaster); lent.USD <= 0 {
+		t.Errorf("the master borrowed %+v; it ran past its $0.20", lent)
+	}
+	spent, unspent := r.budget.totals()
+	if !near(spent.USD+unspent.USD, total.USD) || spent.Calls+unspent.Calls != total.Calls {
+		t.Errorf("spent %+v + unspent %+v is not the total %+v: a loan made money", spent, unspent, total)
 	}
 }
 
@@ -169,12 +206,14 @@ func (h spendingHooks) ask(ctx context.Context, id, q string) (string, error) {
 	return "api/status.go:40", nil
 }
 
-// A WRITER WHOSE SHARE IS SPENT IS STOPPED, its unit fails with that reason
-// (so the master can retry it with a new share), and every bill reached the
-// turn.
+// A WRITER WHOSE SHARE IS SPENT BORROWS, AND IS STOPPED WHEN NOTHING IS LEFT
+// TO LEND: its unit fails with that reason (so the master can retry it), every
+// bill reached the turn, and what the others keep was never lent -- the units
+// still waiting can start, and the join's keep is whole.
 //
 // Neuter check: drop the r.billed wrapping in spawnWriter and the writer is
-// never stopped.
+// never stopped; drop the writers' owed amount in lendableLocked and the
+// waiting units are refused.
 func TestAWriterWhoseShareIsSpentIsStopped(t *testing.T) {
 	total := swarmAmount{Calls: 600, USD: 2}
 	r, _, tally := billedRun(t, total, spendingHooks{newFakeHooks()})
@@ -193,12 +232,24 @@ func TestAWriterWhoseShareIsSpentIsStopped(t *testing.T) {
 		t.Errorf("w1 ended with %v", cause)
 	}
 	w := poolSpent(r, poolWriters)
-	// c1's share: the writers' $1.10 split between 4 units waiting = $0.275, so 28 calls at $0.01.
-	if w.Calls != 28 || !near(w.USD, 0.28) {
-		t.Errorf("the writers' part spent %+v; want the share's 28 calls", w)
+	// c1's share: the writers' $1.00 split between 4 units waiting = $0.25, then loans.
+	if w.USD <= 0.25+1e-9 {
+		t.Errorf("the writers' part spent %+v; the writer should have borrowed past its $0.25", w)
 	}
 	if calls, _ := tally.spent(); calls != w.Calls {
 		t.Errorf("the turn counted %d calls; the writer made %d", calls, w.Calls)
+	}
+	if keep := swarmWriterFloor.add(swarmWriterFloor); !r.budget.leftIn(poolReserve).covers(keep, false) {
+		t.Errorf("the reserve has %+v left; its keep is %+v", r.budget.leftIn(poolReserve), keep)
+	}
+	r.budget.setPending(3)
+	for _, u := range []string{"w-a", "w-b", "w-c"} {
+		g, err := r.budget.admitWriter(u)
+		if err != nil {
+			t.Errorf("%s could not start after c1 borrowed: %v", u, err)
+			continue
+		}
+		g.release(false)
 	}
 }
 

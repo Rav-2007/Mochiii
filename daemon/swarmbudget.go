@@ -13,15 +13,18 @@ import (
 // A swarm's budget -- model calls, dollars, and tokens for a provider that
 // reports no cost -- is cut into four pools when the swarm starts:
 //
-//	master   10%   the agent that plans and delegates
-//	readers  15%   the long-lived read-only agents, shared between them
-//	writers  55%   taken per unit when it is admitted; what it does not spend comes back
-//	reserve  20%   the join and the integrator, and nothing else
+//	master   20%   the agent that plans and delegates
+//	readers  10%   the long-lived read-only agents, shared between them
+//	writers  50%   taken per unit when it is admitted; what it does not spend comes back
+//	reserve  20%   the join and the integrator
 //
-// THE RESERVE IS UNREACHABLE BY THE OTHERS. The first run of the pipeline's
-// cost comparison (MULTI_AGENT_DESIGN.md §14) went incomplete because its
-// early phases spent the whole pool and the answering phase had nothing; a
-// swarm whose workers spend everything has nothing left to join them with.
+// THE RESERVE'S KEEP IS UNREACHABLE BY THE OTHERS. The first run of the
+// pipeline's cost comparison (MULTI_AGENT_DESIGN.md §14) went incomplete
+// because its early phases spent the whole pool and the answering phase had
+// nothing; a swarm whose workers spend everything has nothing left to join
+// them with. What the reserve holds above its keep is lent when a pool runs
+// out (swarmelastic.go): Run 1 of Round 18 measured the master's 10% spent by
+// planning in 5 of 6 trials, with the reserve untouched in all six.
 //
 // A WRITER IS ADMITTED OR REFUSED, never started short. admitWriter gives a
 // unit an equal share of what is left in the writers' pool for the units not
@@ -54,7 +57,7 @@ func (p swarmPool) String() string {
 }
 
 // swarmPoolShares are the parts, in hundredths. They sum to 100.
-var swarmPoolShares = [swarmPools]int{10, 15, 55, 20}
+var swarmPoolShares = [swarmPools]int{20, 10, 50, 20}
 
 // swarmAmount is an amount of budget. Tokens 0 means tokens are not bounded:
 // they are, only when the provider reports no cost.
@@ -112,6 +115,8 @@ type swarmBudget struct {
 	total         swarmAmount
 	tokensBounded bool
 	left          [swarmPools]swarmAmount // not yet granted or spent
+	initial       [swarmPools]swarmAmount // as cut at the start: what a pool keeps is measured against it
+	lent          [swarmPools]swarmAmount // borrowed by a pool, or by the shares taken from it (swarmelastic.go)
 	spent         [swarmPools]swarmAmount // spent, by pool
 	grants        map[*swarmShare]bool    // live writer grants
 	finished      []swarmAmount           // what each finished writer spent
@@ -127,6 +132,7 @@ func newSwarmBudget(total swarmAmount) *swarmBudget {
 		given = given.add(b.left[p])
 	}
 	b.left[poolReserve] = b.left[poolReserve].add(total.sub(given)) // what rounding left goes to the reserve
+	b.initial = b.left
 	return b
 }
 
@@ -225,7 +231,7 @@ func (g *swarmShare) spend(a swarmAmount) (exhausted bool) {
 	}
 	g.used = g.used.add(a)
 	b.spent[g.pool] = b.spent[g.pool].add(a)
-	return g.limit.sub(g.used).spentOut(b.tokensBounded)
+	return g.limit.sub(g.used).spentOut(b.tokensBounded) && !g.growLocked() // a loan first (swarmelastic.go)
 }
 
 // release ends the grant: what was not spent goes back to its pool, and when
@@ -262,6 +268,9 @@ func (b *swarmBudget) spendPool(p swarmPool, a swarmAmount) (exhausted bool) {
 	}
 	b.left[p] = b.left[p].sub(a)
 	b.spent[p] = b.spent[p].add(a)
+	if p == poolMaster {
+		return !b.topUpMasterLocked() // a loan first (swarmelastic.go)
+	}
 	return b.left[p].spentOut(b.tokensBounded)
 }
 

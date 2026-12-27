@@ -216,6 +216,9 @@ type swarmWriterRun struct {
 	// resolve is an integrator's files: finish_task waits until none holds a
 	// conflict marker (unresolvedFiles). nil for a unit's writer.
 	resolve []string
+	// grant is the share the run is paid from, which lends at the run's budget
+	// edge (swarmelastic.go); nil for a race's attempt, which holds a part of one.
+	grant *swarmShare
 }
 
 // runWriter works unit u in its own copy until its check passes after its
@@ -235,7 +238,7 @@ func (w *swarmWorkers) runWriter(ctx context.Context, child string, u swarmUnit,
 	}
 	r.watch(child, u) // the guard (swarmguard.go); a race's attempts, sharing one name, are not watched
 	defer r.unwatch(child)
-	a, err := w.startAttempt(r, integ, child, u, attemptSpec{limit: grant.limit, hint: hint, inbox: w.writerInbox(child)})
+	a, err := w.startAttempt(r, integ, child, u, attemptSpec{limit: grant.limit, grant: grant, hint: hint, inbox: w.writerInbox(child)})
 	if err != nil {
 		return err
 	}
@@ -253,6 +256,7 @@ type attemptSpec struct {
 	hypothesis string      // a race's attempt: what it is told to work from
 	of         int         // a race's attempt: how many race
 	limit      swarmAmount // its part of the unit's share
+	grant      *swarmShare // the whole share, for a writer's only attempt: it may borrow (swarmelastic.go)
 	hint       string      // the master's, for a retry
 	// inbox is the notes for it at a segment's start: the master's and the
 	// person's (a race's attempts each get them all).
@@ -442,7 +446,7 @@ func writerSummary(r *swarmRun, summary string) string {
 // writerTask is the long task a writer runs: the unit's goal, its share of
 // the budget, its record kept with the swarm's.
 func (w *swarmWorkers) writerTask(child string, u swarmUnit, grant *swarmShare, realRoot string, r *swarmRun) *taskRun {
-	return w.attemptTask(child, u, attemptSpec{limit: grant.limit}, realRoot, r)
+	return w.attemptTask(child, u, attemptSpec{limit: grant.limit, grant: grant}, realRoot, r)
 }
 
 // attemptTask is writerTask for one attempt: its part of the share, and for a
@@ -454,7 +458,7 @@ func (w *swarmWorkers) attemptTask(child string, u swarmUnit, spec attemptSpec, 
 		set = c.MCP.Budget.Task
 	}
 	budget := resolveTaskBudget(set, &protocol.TaskBudget{Calls: spec.limit.Calls, USD: spec.limit.USD})
-	goal := swarmWriterGoal(u) + raceGoal(spec)
+	goal := swarmWriterGoal(u) + raceGoal(spec) + personGoalForWriter(r) // swarmrobust.go
 	if r != nil && spec.label == "" {
 		if note := r.driftNote(u.ID); note != "" {
 			goal += "\n" + note + "\n" // the daemon's, with the unit's goal: never the person's notes, nor a model's
@@ -469,7 +473,8 @@ func (w *swarmWorkers) attemptTask(child string, u swarmUnit, spec attemptSpec, 
 	if r != nil && !r.deadline.IsZero() && r.deadline.Before(deadline) {
 		deadline = r.deadline
 	}
-	run := &swarmWriterRun{check: strings.TrimSpace(u.Check), dir: w.swarmSubdir(realRoot, r, "writers", child+raceSuffix(spec))}
+	run := &swarmWriterRun{check: strings.TrimSpace(u.Check), dir: w.swarmSubdir(realRoot, r, "writers", child+raceSuffix(spec)),
+		grant: spec.grant}
 	if u.Integrator {
 		run.resolve = u.Owns
 	}
@@ -513,7 +518,8 @@ func swarmWriterDirective(child string, u swarmUnit) string {
 		"copies, at the same time. Edit only the files of your unit: an edit of any other file is refused. When you " +
 		"need a change to a file you do not own, ask for it with the swarm tool's request_change and carry on. Your " +
 		"unit is done when " + check + " passes after your last edit: run it, then call finish_task. Notes from the " +
-		"swarm's master may appear in your task state; they come from another model, not from the person." + swarmGoalOnly
+		"swarm's master may appear in your task state; they come from another model, not from the person." +
+		swarmWriterWholeGoal + swarmGoalOnly
 }
 
 // changedOwned is the unit's files the writer changed, as the master is told.
