@@ -614,8 +614,14 @@ jobs:
       # is the gate this project's concurrency work already passes on Linux;
       # paying 2x on Windows to re-ask a question that is not platform-specific
       # would buy noise. Platform-specific FAILURES are what this job is for.
+      #
+      # -timeout 20m, as the Ubuntu job has: on macOS the daemon package took
+      # 443-542s on the runs before 2026-12-27, under go test's 10-minute
+      # default by a minute at best, and main cd8856d (whose PR runs took 500s
+      # and 523s) hit 600s and died with "panic: test timed out after 10m0s"
+      # while a test 0s old was running. A real hang still fails, at 20 minutes.
       - name: Test
-        run: go test -count=1 ./...
+        run: go test -count=1 -timeout 20m ./...
         working-directory: ${{ matrix.module }}
 
       # THE POINT OF THE PREVIOUS STEP'S SILENCE, MADE AUDIBLE.
