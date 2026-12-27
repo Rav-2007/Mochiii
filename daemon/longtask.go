@@ -132,9 +132,9 @@ func (r *taskRun) check(segmentCalls int) *protocol.IncompleteInfo {
 	spent := r.spent()
 	var why string
 	switch {
-	case spent.USD >= r.budget.usd:
+	case spent.USD >= r.budget.usd && !r.swarmTopUp(reserve): // a swarm writer's share lends first (swarmelastic.go)
 		why = fmt.Sprintf("spent $%.2f, its budget of $%.2f", spent.USD, r.budget.usd)
-	case spent.Calls+reserve >= r.budget.calls:
+	case spent.Calls+reserve >= r.budget.calls && !r.swarmTopUp(reserve):
 		why = fmt.Sprintf("reached its budget of %d model calls", r.budget.calls)
 	case time.Now().After(r.deadline):
 		why = fmt.Sprintf("ran for its %d minute", r.budget.minutes)

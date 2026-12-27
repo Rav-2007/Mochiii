@@ -111,7 +111,7 @@ func TestRunSwarmRunsANewSwarmToItsEnd(t *testing.T) {
 	if snap.Children[0].ID != "master" || snap.Children[0].Calls != 6 {
 		t.Errorf("the master first, with its 6 billed calls: %+v", snap.Children[0])
 	}
-	if len(snap.Pools) != 4 || snap.Pools[0].Name != "master" || snap.Pools[0].Spent.Calls != 6 || snap.Pools[2].Total.Calls != 330 {
+	if len(snap.Pools) != 4 || snap.Pools[0].Name != "master" || snap.Pools[0].Spent.Calls != 6 || snap.Pools[2].Total.Calls != 300 {
 		t.Errorf("pools %+v", snap.Pools)
 	}
 	if l := saved(t, r); l.State != swarmStateFinished || l.Decisions[0].What != "started: add the status endpoint" {

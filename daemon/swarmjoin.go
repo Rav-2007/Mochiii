@@ -342,7 +342,13 @@ func (r *swarmRun) startIntegrator(writer string, iu swarmUnit) (string, error) 
 // unit, the integrator's end is that unit's (startIntegrator); with none, it
 // is the join's own at the end (joinAtEnd), whose caller waits for it.
 func (r *swarmRun) spawnIntegrator(unit, after string, iu swarmUnit) (string, error) {
-	grant, err := r.budget.admitIntegrator(iu.ID)
+	return r.spawnIntegratorWith(unit, after, iu, func() (*swarmShare, error) { return r.budget.admitIntegrator(iu.ID) })
+}
+
+// spawnIntegratorWith is spawnIntegrator paid by admit: the goal review
+// (swarmrobust.go) is paid from what the writers left first.
+func (r *swarmRun) spawnIntegratorWith(unit, after string, iu swarmUnit, admit func() (*swarmShare, error)) (string, error) {
+	grant, err := admit()
 	if err != nil {
 		return "", err
 	}
@@ -490,6 +496,7 @@ func (w *swarmWorkers) joinAtEnd(ctx context.Context, r *swarmRun) *swarmEndChec
 	if iu, ok := requestsUnit(reqs, done); ok {
 		r.runEndIntegrator(ctx, "the requests", iu)
 	}
+	r.runGoalReview(ctx) // swarmrobust.go: the merged work read against the goal, before the whole check
 	var checks []string
 	owner := map[string]swarmUnit{}
 	for _, u := range done {

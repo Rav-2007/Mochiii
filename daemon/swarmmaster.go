@@ -703,9 +703,9 @@ func (r *swarmRun) runAutopilot(ctx context.Context, why string) error {
 		r.mu.Unlock()
 		sort.SliceStable(ready, func(i, j int) bool { return depth[ready[i]] > depth[ready[j]] })
 		if !finished {
-			for _, id := range r.autopilotRetries() { // swarmguard.go: a unit the guard stopped, once, fresh
+			for _, id := range r.unitRetries() { // swarmrobust.go: every failed unit, once, fresh (the guard's too)
 				if _, err := r.retry(id, ""); err != nil {
-					r.sup.emit(swarmEvent{Kind: "refused", Child: id, Detail: "no retry after the guard's stop: " + err.Error()})
+					r.sup.emit(swarmEvent{Kind: "refused", Child: id, Detail: "no retry of the failed unit: " + err.Error()})
 				}
 			}
 			for _, id := range ready {
@@ -811,7 +811,7 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	var loopErr error
 	spawnErr := r.sup.spawn("master", childMaster, func(mctx context.Context) error {
 		mctx = withOwnLimits(mctx, &loopLimits{role: &roleSwarmMaster,
-			calls: max(r.budget.leftIn(poolMaster).Calls, 1), deadline: r.deadline})
+			calls: max(r.budget.total.Calls, 1), deadline: r.deadline}) // its pool, with loans, stops it first
 		mctx = r.billed(mctx, "master", func(a swarmAmount) bool { return r.budget.spendPool(poolMaster, a) },
 			func() { _ = r.sup.stopWith("master", errMasterBudgetSpent) })
 		res, loopErr = s.runAgentLoop(mctx, t.turnStart, t.registry, t.model, t.mode, msgs, t.routing, appr,

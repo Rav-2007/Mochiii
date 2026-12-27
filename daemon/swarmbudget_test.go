@@ -19,10 +19,10 @@ func budgetSum(t *testing.T, b *swarmBudget) {
 	}
 }
 
-// The four pools are 10/15/55/20 and add up to the whole.
+// The four pools are 20/10/50/20 and add up to the whole.
 func TestTheSwarmBudgetIsCutIntoFourPools(t *testing.T) {
 	b := newSwarmBudget(swarmAmount{Calls: 601, USD: 2, Tokens: 1_000_003})
-	if b.left[poolMaster].Calls != 60 || b.left[poolReaders].Calls != 90 || b.left[poolWriters].Calls != 330 {
+	if b.left[poolMaster].Calls != 120 || b.left[poolReaders].Calls != 60 || b.left[poolWriters].Calls != 300 {
 		t.Errorf("pools: %+v", b.left)
 	}
 	if b.left[poolReserve].Calls != 121 { // 120 + the call rounding left
@@ -38,7 +38,7 @@ func TestTheSwarmBudgetIsCutIntoFourPools(t *testing.T) {
 // pool is short, and this fails.
 func TestWritersCannotReachTheReserve(t *testing.T) {
 	b := newSwarmBudget(swarmAmount{Calls: 100, USD: 1})
-	b.setPending(4) // 55 calls between 4 units: 13 each, over the 12 floor
+	b.setPending(4) // 50 calls between 4 units: 12 each, the floor
 	var grants []*swarmShare
 	for i := 0; i < 4; i++ {
 		g, err := b.admitWriter("w")
@@ -71,14 +71,14 @@ func TestAWritersUnspentShareComesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.limit.Calls != 55 { // 110 / 2
+	if g.limit.Calls != 50 { // 100 / 2
 		t.Fatalf("share %+v", g.limit)
 	}
 	g.spend(swarmAmount{Calls: 30, USD: 0.3})
 	g.release(true)
 	g.release(true) // twice is once
-	if got := b.left[poolWriters].Calls; got != 80 {
-		t.Errorf("the writers' pool has %d calls after the unspent 25 came back, want 80", got)
+	if got := b.left[poolWriters].Calls; got != 70 {
+		t.Errorf("the writers' pool has %d calls after the unspent 20 came back, want 70", got)
 	}
 	if need := b.writerNeed(); need.Calls != 30 {
 		t.Errorf("the measured need is %+v, want 30 calls (the finished unit's)", need)
@@ -101,8 +101,10 @@ func TestAUnitIsNotStartedShort(t *testing.T) {
 	}
 }
 
-// A grant's share running out is reported, and the budget is held to its
-// total while many writers spend at once.
+// A grant's share running out is reported once nothing is left to lend it,
+// and the budget is held to its total while many writers spend and borrow at
+// once: the master's pool is never lent, nor the reserve's keep, nor a third
+// of the readers'.
 func TestWritersSpendAtOnce(t *testing.T) {
 	b := newSwarmBudget(swarmAmount{Calls: 1000, USD: 10})
 	b.setPending(4)
@@ -125,8 +127,16 @@ func TestWritersSpendAtOnce(t *testing.T) {
 	}
 	wg.Wait()
 	budgetSum(t, b)
-	if f := b.spentFraction(); f <= 0 || f > 0.56 {
+	// 50% the writers', then what the reserve holds above its keep (24 of 200
+	// calls kept) and the readers above their third (33 of 100 kept).
+	if f := b.spentFraction(); f <= 0.5 || f > 0.75 {
 		t.Errorf("spent fraction %.2f", f)
+	}
+	if b.left[poolMaster].Calls != 200 {
+		t.Errorf("the master's pool has %d calls; it lends to nobody", b.left[poolMaster].Calls)
+	}
+	if keep := swarmWriterFloor.add(swarmWriterFloor); b.left[poolReserve].Calls < keep.Calls {
+		t.Errorf("the reserve has %d calls; its keep is %d", b.left[poolReserve].Calls, keep.Calls)
 	}
 	if !strings.Contains(b.dashboard(), "reserve") {
 		t.Errorf("dashboard: %s", b.dashboard())
