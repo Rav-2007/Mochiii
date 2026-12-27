@@ -151,6 +151,9 @@ type SwarmChild struct {
 	Check string `json:"check,omitempty"`
 	// Detail says why a child that ended did not finish.
 	Detail string `json:"detail,omitempty"`
+	// Drift is the guard's view of a writer: "watch", "warn", "stopped", or
+	// "" when it sees nothing (daemon/swarmguard.go).
+	Drift string `json:"drift,omitempty"`
 }
 
 // SwarmDiffStat sizes a diff.
@@ -169,6 +172,18 @@ type SwarmPlan struct {
 	Budget SwarmAmount `json:"budget"`
 	// Grant is the one line that says what starting gives the workers.
 	Grant string `json:"grant,omitempty"`
+	// Added marks a card for one unit a worker proposed during the run, not
+	// the master's plan. With auto-approve on, the person answers it; with it
+	// off, the client answers yes by auto-approve's mark (Auto), and the unit
+	// is listed in the review. A client that does not know it shows it as a
+	// plan card: the person answers, the safe direction.
+	Added *SwarmAdded `json:"added,omitempty"`
+}
+
+// SwarmAdded is who proposed a unit during the run, and why.
+type SwarmAdded struct {
+	By  string `json:"by"`
+	Why string `json:"why,omitempty"`
 }
 
 // SwarmGrantLine is the plan card's line about the swarm grant (the owner's

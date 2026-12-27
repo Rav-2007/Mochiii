@@ -189,6 +189,8 @@ func (r *taskRun) wrapUpNote(*protocol.IncompleteInfo) string {
 		return ""
 	case r.budgetStop != nil:
 		note = taskBudgetWrapUpNote
+	case r.swarm != nil:
+		note += swarmHandoffNote // swarmguard.go: the GOAL line the guard compares
 	}
 	r.wrapUps++
 	return note

@@ -45,13 +45,16 @@ var ownedPathsFold = runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 type ownership struct {
 	worker  string   // the worker's name, for the refusal
 	entries []string // slash-separated and clean: a file, or a folder and everything under it
+	// refused counts the edits refused, for the guard (swarmguard.go); nil
+	// counts none.
+	refused *refusalCount
 }
 
 // newOwnership checks entries: each relative to the project, inside it, and
 // not the whole project. A path that does not exist yet is fine: a unit may
 // own the new file it is to write.
 func newOwnership(worker string, entries []string) (*ownership, error) {
-	o := &ownership{worker: worker}
+	o := &ownership{worker: worker, refused: &refusalCount{}}
 	for _, e := range entries {
 		slash := strings.TrimSpace(strings.ReplaceAll(e, `\`, "/"))
 		clean := path.Clean(slash)
@@ -98,6 +101,9 @@ var errNotOwned = errors.New("not this worker's file")
 
 // refusal is the error for an edit of shown, a file the worker does not own.
 func (o *ownership) refusal(shown string) error {
+	if o.refused != nil {
+		o.refused.add(filepath.ToSlash(shown))
+	}
 	return fmt.Errorf("%w: %s is not among the files this worker (%s) owns: %s", errNotOwned,
 		filepath.ToSlash(shown), o.worker, strings.Join(firstN(o.entries, 8), ", "))
 }

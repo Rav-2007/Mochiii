@@ -88,8 +88,10 @@ func TestAProposedUnitIsCheckedByTheDaemon(t *testing.T) {
 	r.mu.Lock()
 	n := len(r.units)
 	r.mu.Unlock()
-	for i := n; i < swarmMaxUnits; i++ {
-		if _, err := r.proposeUnit("w2", unit(fmt.Sprintf("docs/%d.md", i)), "more", unchanged()); err != nil {
+	for i := n; i < swarmMaxUnits; i++ { // the master's plan: proposals stop at swarmMaxAddedUnits (swarmguard.go)
+		u := unit(fmt.Sprintf("docs/%d.md", i))
+		u.ID, u.Kind = fmt.Sprintf("d%d", i), "edit"
+		if _, err := r.plan(context.Background(), []swarmUnit{u}); err != nil {
 			t.Fatalf("unit %d of %d: %v", i+1, swarmMaxUnits, err)
 		}
 	}

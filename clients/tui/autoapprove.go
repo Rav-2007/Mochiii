@@ -97,6 +97,13 @@ func (m chatModel) setAutoApprove(on bool) (tea.Model, tea.Cmd) {
 
 // autoCovers reports whether auto-approve answers this question now.
 func (m chatModel) autoCovers(req protocol.ToolApprovalRequest) bool {
+	if p := req.SwarmPlan; p != nil && p.Added != nil {
+		// A UNIT A WORKER ADDED DURING THE RUN (the owner's rule, 2026-12-26):
+		// with auto-approve off the person reads the whole diff before it is
+		// applied, and the review lists the unit, so it is answered here; with
+		// it on, nobody reads the diff first, so the person answers the card.
+		return !m.autoApprove && m.streamCh != nil
+	}
 	return m.autoApprove && m.streamCh != nil && autoSkips(req) == ""
 }
 

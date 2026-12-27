@@ -30,6 +30,9 @@ type readerModel struct {
 	answered            int
 	review              string   // what a review finds; "" finds NONE
 	results             []string // what each map's and answer's read_file returned
+	// mapText and answerText replace the map and every answer when set
+	// (swarmguard_test.go: a reader that read a hostile file).
+	mapText, answerText string
 }
 
 func (rm *readerModel) serve(t *testing.T) string {
@@ -64,6 +67,9 @@ func (rm *readerModel) reply(t *testing.T, ctx context.Context, body []byte) []s
 		return read("inside.txt")
 	case strings.HasPrefix(user, "Map your area"):
 		rm.results = append(rm.results, last.Content)
+		if rm.mapText != "" {
+			return textSSE(rm.mapText)
+		}
 		return textSSE("MAP: api/a.go holds Handle, which api/b.go calls.")
 	case strings.HasPrefix(user, "Question:") && last.Role != "tool":
 		rm.asks = append(rm.asks, user)
@@ -74,6 +80,9 @@ func (rm *readerModel) reply(t *testing.T, ctx context.Context, body []byte) []s
 	case strings.HasPrefix(user, "Question:"):
 		rm.results = append(rm.results, last.Content)
 		rm.answered++
+		if rm.answerText != "" {
+			return textSSE(rm.answerText)
+		}
 		return textSSE(fmt.Sprintf("ANSWER-%d: Handle is at api/a.go:3.", rm.answered))
 	case strings.HasPrefix(user, "Unit "):
 		rm.reviews = append(rm.reviews, user)

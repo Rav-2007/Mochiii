@@ -193,6 +193,12 @@ func swarmChildRow(c protocol.SwarmChild, branch string, u protocol.SwarmUnit, s
 	if c.Idle >= 60 && c.State == protocol.SwarmChildRunning && !asking {
 		parts = append(parts, "no progress for "+elapsedText(c.Idle))
 	}
+	switch c.Drift { // the daemon's guard (daemon/swarmguard.go)
+	case "warn":
+		parts = append(parts, "⚠ may be drifting from its unit")
+	case "stopped":
+		parts = append(parts, "⚠ stopped for drifting")
+	}
 	if len(parts) > 0 {
 		row += "  " + statusLineStyle.Render(strings.Join(parts, " · "))
 	}

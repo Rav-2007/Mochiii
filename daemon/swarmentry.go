@@ -128,6 +128,7 @@ type swarmChildView struct {
 	LeaseAge        time.Duration // since its last progress; 0 once it has ended
 	Waiting         bool          // its lease is frozen: a lane, a backoff, a question
 	Calls           int           // billed model calls
+	Drift           string        // the guard's level for a writer (swarmguard.go)
 }
 
 type swarmPoolView struct {
@@ -172,6 +173,9 @@ func (s *swarmSupervisor) childViews() []swarmChildView {
 // snapshot is the run as plain values.
 func (r *swarmRun) snapshot() swarmSnapshot {
 	children := r.sup.childViews() // the supervisor's lock, then the run's: never both at once
+	for i := range children {
+		children[i].Drift = r.driftOf(children[i].ID) // the guard's lock, alone
+	}
 	spent, _ := r.budget.snapshot()
 
 	r.mu.Lock()

@@ -150,7 +150,7 @@ func (p *swarmStatusSender) status(snap swarmSnapshot) protocol.SwarmStatus {
 			p.secs[c.ID] = max(int(now.Sub(c.Started).Seconds()), 0)
 		}
 		child := protocol.SwarmChild{ID: c.ID, Kind: c.Kind, State: c.State, Unit: c.Unit,
-			Seconds: p.secs[c.ID], Calls: c.Calls}
+			Seconds: p.secs[c.ID], Calls: c.Calls, Drift: c.Drift}
 		if !c.Started.IsZero() {
 			child.StartedAt = max(int(c.Started.Sub(p.start).Seconds()), 0)
 		}
