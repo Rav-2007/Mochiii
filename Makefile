@@ -179,8 +179,12 @@ standalone:
 # has already been bitten: a neuter check reported green because the result came
 # from cache rather than from the neutered code. A gate whose answer can predate
 # the change it is gating is not a gate.
+#
+# -timeout 20m: the daemon suite runs within half a minute of go test's
+# 10-minute default on CI's runners (scripts/coverage-ratchet.sh), and a
+# laptop is no faster.
 test:
-	@for m in $(MODULES); do (cd $$m && go test -count=1 ./...) || exit 1; done
+	@for m in $(MODULES); do (cd $$m && go test -count=1 -timeout 20m ./...) || exit 1; done
 
 # -race, not a bare `go test`: the Gate 6 apply/undo locking is only defended by
 # the race detector. -timeout 30m, as the pre-push hook has: the raced daemon
