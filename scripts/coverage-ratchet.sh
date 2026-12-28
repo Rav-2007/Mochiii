@@ -91,7 +91,14 @@ for module in "${MODULES[@]}"; do
   # t.Logf is printed only under -v, so the repaint cost at the transcript
   # ceiling (R1.12) was computed on every run and seen only on a failure. It is
   # printed below. -v changes what is printed, never what is enforced.
-  output="$(cd "$module_dir" && go test -v -cover ./... 2>&1)"
+  #
+  # -timeout 20m, as build.yml's raced and cross runs have: CI's coverage step
+  # for daemon took 461-621s through 2026-12-27, the tests themselves within
+  # half a minute of go test's 10-minute default on the slow runs, and main
+  # 534e616 died with "panic: test timed out after 10m0s" while a test 0s old
+  # was running. The floors below then read as "never seen". A real hang
+  # still fails, at 20 minutes.
+  output="$(cd "$module_dir" && go test -v -cover -timeout 20m ./... 2>&1)"
   rc=$?
   if [ $rc -ne 0 ]; then
     echo "ratchet: 'go test' FAILED in $module -- coverage not evaluated" >&2
