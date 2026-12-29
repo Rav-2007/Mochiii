@@ -337,6 +337,7 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 		ConfirmPlan: planCardFor(ctx, t), // swarmheadless.go: none for an unattended swarm
 		OnChange:    t.status.changed,
 		OnRun: func(r *swarmRun) {
+			t.total = r.budget.total                          // a resumed swarm's is its saved one, not this request's
 			r.off, r.race = s.swarmExtrasOff(), req.SwarmRace // before any child runs
 			r.checkRefusal = unattendedCheckRefusal(ctx, s)   // swarmheadless.go
 			r.unattended = connFlagsOf(ctx).unattended        // swarmguard.go: no unit added during the run
