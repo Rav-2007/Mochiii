@@ -318,7 +318,7 @@ func writeTaskFile(dir, name string, data []byte) error {
 		return err
 	}
 	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }() // a no-op once renamed
+	defer func() { _ = os.Remove(tmpName) }() // a no-op once it replaced name
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
 		return err
@@ -334,7 +334,7 @@ func writeTaskFile(dir, name string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, filepath.Join(dir, name))
+	return replaceFile(tmpName, filepath.Join(dir, name))
 }
 
 // addNote records a later instruction from the user, oldest dropped first.
