@@ -209,7 +209,7 @@ func projectScriptFingerprint(root string, srv MCPServerConfig) string {
 	h := sha256.New()
 	found := 0
 	for _, cand := range append([]string{srv.Command}, srv.Args...) {
-		rel, ok := projectRel(root, cand)
+		rel, ok := mcpProjectRel(root, cand)
 		if !ok {
 			continue
 		}
@@ -229,11 +229,11 @@ func projectScriptFingerprint(root string, srv MCPServerConfig) string {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// projectRel turns a command word into a cleaned, project-relative path when it
+// mcpProjectRel turns a command word into a cleaned, project-relative path when it
 // could name a file inside root; ok is false for a flag, an empty word, or a
 // path that climbs out. A bare interpreter ("python3") has no separator and
 // simply will not resolve to a file, which fileDigest reports as nothing.
-func projectRel(root, word string) (string, bool) {
+func mcpProjectRel(root, word string) (string, bool) {
 	w := strings.TrimSpace(word)
 	if w == "" || strings.HasPrefix(w, "-") {
 		return "", false
