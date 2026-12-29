@@ -53,7 +53,7 @@ import (
 // brackets (because).
 const (
 	autoAsksInstructions = "it changes this project's instructions (" + protocol.InstructionsFile + ")"
-	autoAsksSettings     = "it changes your own settings, not a project's file"
+	autoAsksSettings     = "it changes settings that control what a program runs"
 	autoAsksSecret       = "it touches a credential or private data"
 	autoAsksKey          = "it carries a key or a password"
 	autoAsksAccount      = "it uses an account or key of yours"
@@ -125,6 +125,9 @@ func (s *Server) autoAsks(req protocol.ToolApprovalRequest, copyDir string) stri
 	if changesFiles(req.Tool) {
 		if namesInstructions(req.Arguments) {
 			return autoAsksInstructions
+		}
+		if namesExecConfig(req.Arguments) {
+			return autoAsksSettings // an editor/agent config that decides what auto-runs (ASI05)
 		}
 		if s.changesSettings(args) {
 			return autoAsksSettings
@@ -282,6 +285,66 @@ func valueNamesInstructions(v any) bool {
 	case map[string]any:
 		for k, x := range t {
 			if valueNamesInstructions(k) || valueNamesInstructions(x) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// execConfigFiles are an editor's or coding agent's own files that decide what
+// it runs or auto-approves: a change to one is config-driven code execution,
+// the ASI05 class and the same kind of change as MOCHIII.md (namesInstructions).
+// `.mcp.json` is left out on purpose -- the project-MCP approval flow already
+// re-asks when it changes (mcpproject.go). Matched by path suffix so a project-
+// relative, home or absolute spelling all count.
+var execConfigFiles = []string{
+	".vscode/settings.json", ".vscode/tasks.json", ".vscode/launch.json", ".vscode/mcp.json",
+	".claude/settings.json", ".claude/settings.local.json", ".cursor/mcp.json",
+}
+
+// isExecConfigPath reports whether a single path names an exec-config file.
+// Cleaned first so src/../.vscode/settings.json and ./.vscode/settings.json
+// both resolve to the suffix we match.
+func isExecConfigPath(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return false
+	}
+	p = strings.ToLower(filepath.ToSlash(filepath.Clean(p)))
+	for _, f := range execConfigFiles {
+		if p == f || strings.HasSuffix(p, "/"+f) {
+			return true
+		}
+	}
+	return false
+}
+
+// namesExecConfig says a file tool's arguments name an exec-config file as a
+// path value. Decoded first (like namesInstructions), so an escape cannot spell
+// it past this; a value is tested as a path, so prose that merely mentions one
+// does not count.
+func namesExecConfig(arguments string) bool {
+	var v any
+	if json.Unmarshal([]byte(arguments), &v) != nil {
+		return false // unreadable args are already handled as autoAsksUnseen upstream
+	}
+	return valueIsExecConfig(v)
+}
+
+func valueIsExecConfig(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return isExecConfigPath(t)
+	case []any:
+		for _, x := range t {
+			if valueIsExecConfig(x) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, x := range t {
+			if valueIsExecConfig(x) {
 				return true
 			}
 		}
