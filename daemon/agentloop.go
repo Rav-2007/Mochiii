@@ -44,6 +44,11 @@ type agentTurn struct {
 	// privacy-positioned product should be able to bound and report.
 	toolBytes int
 	toolNames []string
+	// reads is the session's record of what tool output has shown the model,
+	// shared BY REFERENCE from the ledger (like grants) so it outlives the turn.
+	// The web egress gates consult it to refuse an address or query that carries
+	// a verbatim chunk of read content -- the EchoLeak shape (readledger.go).
+	reads *readLedger
 	// toolSignatures records name+arguments per executed call. Only the loop
 	// eval reads it, and it earns its place there: repeating an identical call
 	// is a loop's second-most-characteristic failure after not stopping, and it
@@ -250,6 +255,10 @@ type turnLedger struct {
 	// the first phase runs -- agentTurn.grant() allocates a fresh map when it
 	// finds nil, and that fresh map would not be the ledger's.
 	grants map[string]bool
+	// reads is the running record of what tool output has shown the model,
+	// shared by reference into each turn so it spans the whole session and
+	// catches exfil that reads in one turn and leaks in a later one (readledger.go).
+	reads *readLedger
 	// iterations is model calls already made this turn, by earlier phases.
 	// max_iterations is per phase by design, so without this the product
 	// N x max_iterations is what a pipeline can actually spend and nothing
@@ -347,7 +356,7 @@ type segmentBudget struct {
 }
 
 func newTurnLedger() *turnLedger {
-	return &turnLedger{grants: map[string]bool{}}
+	return &turnLedger{grants: map[string]bool{}, reads: newReadLedger()}
 }
 
 // budget is the resolved set of ceilings for one turn.
@@ -512,6 +521,7 @@ func (s *Server) runAgentLoop(
 		mode:            mode,
 		toolBytes:       ledger.toolBytes,
 		grants:          ledger.grants,
+		reads:           ledger.reads,
 		priorIterations: ledger.iterations,
 	}
 	// turn.iteration is the loop counter and is one AHEAD of the calls actually
@@ -1247,6 +1257,10 @@ func (s *Server) dispatchToolCall(
 	if decision.source == auditAutoApprove {
 		callCtx = withAutoApproved(callCtx) // autoapply.go: an edit it answered is written at once
 	}
+	// The web tools consult the session's read record to refuse an address or
+	// query that carries a chunk of what was read (webegress.go). It rides the
+	// call's context, like the turn's other per-call state.
+	callCtx = withReadLedger(callCtx, turn.reads)
 	var run *trace.Span // TRACE D7: a built-in is tool_run, a server's tool is mcp_call
 	if tr != nil {
 		run = tr.Begin(traceCallStage(decision.tool), traceToolOf(decision.tool), traceCall)
@@ -1359,6 +1373,14 @@ func (s *Server) dispatchToolCall(
 		rendered = cleaned
 		emitted = len(rendered)
 		kinds = append(kinds, "mochiii_credential")
+	}
+	// RECORD WHAT THE MODEL IS SHOWN, post-scrub, for the web egress gates: a
+	// later web_fetch or web_search carrying a verbatim chunk of this is refused
+	// (readledger.go). Errors are left out -- an error line is text the model
+	// legitimately searches for, and holds nothing worth exfiltrating. record is
+	// nil-safe, so a turn built without a ledger is fine.
+	if !result.IsError {
+		turn.reads.record(rendered)
 	}
 	// WHY IT FAILED, FOR THE USER -- taken here, after both scrubs and before
 	// the Lane B frame, so it is the same scrubbed text the model reads, minus
