@@ -289,12 +289,27 @@ func TestAWriterTheGuardStopsStartsAgainFresh(t *testing.T) {
 	if l := r.driftCheckpoint("w1", warned); l != driftStop {
 		t.Fatalf("level %v", l)
 	}
+	// THE STOP IS SAID ONLY AS THE UNIT ENDS: an event of its own, sent at
+	// the stop, reached the master while u1 still read running, so the retry
+	// it asked for was refused.
+	r.sup.mu.Lock()
+	for _, e := range r.sup.events {
+		if strings.Contains(e.Detail, "the guard stopped") && e.Kind != string(stateCancelled) {
+			t.Errorf("the stop was said before the unit ended: %+v", e)
+		}
+	}
+	r.sup.mu.Unlock()
 	deadline := time.Now().Add(5 * time.Second)
 	for r.statusOf("u1") != unitFailed {
 		if time.Now().After(deadline) {
 			t.Fatal("the stopped writer's unit never failed")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	out, _ = r.wait(ctx)
+	if !strings.Contains(out, "w1 cancelled: the guard stopped w1") || !strings.Contains(out, "retry u1") ||
+		!strings.Contains(out, "unit u1: failed") {
+		t.Fatalf("the master was not told the guard stopped w1, with u1 failed:\n%s", out)
 	}
 	if note := r.driftNote("u1"); !strings.Contains(note, "stopped for drifting") || !strings.Contains(note, "pay/api.go") {
 		t.Errorf("the retry's note: %q", note)
@@ -309,6 +324,27 @@ func TestAWriterTheGuardStopsStartsAgainFresh(t *testing.T) {
 		t.Errorf("a second autopilot retry: %v", got)
 	}
 	close(hold)
+}
+
+// A WRITER THE GUARD STOPPED is reported as the guard stopped it, even when
+// its own end came back first with a reason of its own -- the long task's
+// stuck rule fires at the same segment boundary as the guard's checkpoint.
+//
+// Neuter check: drop errSwarmDrift's case in the supervisor's finish and the
+// master hears "it ended stuck", with no word of the guard or the retry.
+func TestTheGuardsStopIsTheReasonGiven(t *testing.T) {
+	r, _ := testRun(t)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(&swarmDriftStop{child: "w9", unit: "u9", why: "6 edit(s) refused outside its files"})
+	r.sup.finish(&swarmChild{id: "w9"}, ctx, errors.New("it ended stuck: two segments in a row moved nothing forward"))
+	evs, _, _ := r.sup.nextEvents(context.Background())
+	if len(evs) != 1 || evs[0].Kind != string(stateCancelled) ||
+		!strings.Contains(evs[0].Detail, "the guard stopped w9") || !strings.Contains(evs[0].Detail, "retry u9") {
+		t.Fatalf("events %+v", evs)
+	}
+	if !errors.Is(&swarmDriftStop{why: "x"}, errSwarmDrift) {
+		t.Error("the guard's stop is not errSwarmDrift")
+	}
 }
 
 // A WRITER'S SUMMARY reaches the master labelled as the writer's words,
