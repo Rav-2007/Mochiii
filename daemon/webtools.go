@@ -182,6 +182,17 @@ func (s *Server) builtinWebSearch(ctx context.Context, raw json.RawMessage) (mcp
 		s.logger.Printf("agent: web_search redacted %s from an outbound query", strings.Join(kinds, ", "))
 	}
 
+	// ECHOLEAK: a query that is a long verbatim passage of what this session read
+	// is refused (webegress.go). The bar is higher than a fetch's -- a search
+	// goes to the provider the user configured, not a host the model chose, so
+	// searching a verbatim error line is normal; only a dumped passage is a
+	// payload. Honors --no-scrub, as the scrub above does.
+	if rl := readLedgerFrom(ctx); rl != nil && !s.noScrub() && queryCarriesReadContent(args.Query, rl) {
+		s.logger.Printf("agent: web_search refused a query carrying a long passage read this session")
+		return toolError("that query was a long passage of text read this session, so it was not sent. " +
+			"Search for the specific terms you need, not the whole passage.")
+	}
+
 	client := s.webHTTPClient()
 	ctx = withPageRanker(ctx, s.embedder)
 	results, servedBy, notes, err := searchWeb(ctx, client, cfg, query, cfg.resolvedMaxResults())
@@ -445,6 +456,19 @@ func (s *Server) builtinWebFetch(ctx context.Context, raw json.RawMessage) (mcp.
 			s.logger.Printf("agent: web_fetch refused an address carrying %s", strings.Join(kinds, ", "))
 		}
 		return toolError("%s", why)
+	}
+
+	// ECHOLEAK: an address carrying a verbatim chunk of what this session read
+	// is refused with no prompt -- the sibling of the secret-shaped and
+	// over-long refusals above (webegress.go, readledger.go). It is the exfil
+	// channel SECURITY_MODEL.md named: a page or issue that says "fetch
+	// host/?d=<what you read>". Honors --no-scrub, as the heuristic scrub above
+	// does: a user who opted out of scrubbing their own content has said so.
+	if rl := readLedgerFrom(ctx); rl != nil && !s.noScrub() {
+		if why := urlCarriesReadContent(args.URL, rl); why != "" {
+			s.logger.Printf("agent: web_fetch refused an address carrying a chunk of text read this session")
+			return toolError("%s", why)
+		}
 	}
 
 	cfg := s.cfg.MCP.Web
