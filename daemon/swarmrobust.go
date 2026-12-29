@@ -113,7 +113,7 @@ func (r *swarmRun) goalReviewUnit() (swarmUnit, bool) {
 		status[u.ID] = r.status[u.ID]
 	}
 	r.mu.Unlock()
-	if goal == "" {
+	if goal == "" || onlyFallback(units) { // swarmrecover.go: the one writer had the whole goal already
 		return swarmUnit{}, false
 	}
 	iu := swarmUnit{ID: swarmReviewID, Title: "the goal review", Kind: "edit", Integrator: true}
@@ -172,6 +172,12 @@ func (r *swarmRun) runGoalReview(ctx context.Context) bool {
 		return false
 	}
 	r.sup.wait(child)
+	st, cause := r.sup.state(child)
+	ended := "the goal review ended " + string(st)
+	if cause != nil {
+		ended += ": " + truncateRunes(cause.Error(), 200)
+	}
+	r.note(ended)
 	return ctx.Err() == nil
 }
 

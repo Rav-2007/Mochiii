@@ -348,6 +348,7 @@ func (r *swarmRun) spawnIntegrator(unit, after string, iu swarmUnit) (string, er
 // spawnIntegratorWith is spawnIntegrator paid by admit: the goal review
 // (swarmrobust.go) is paid from what the writers left first.
 func (r *swarmRun) spawnIntegratorWith(unit, after string, iu swarmUnit, admit func() (*swarmShare, error)) (string, error) {
+	iu = r.runnableCheck(iu) // swarmrecover.go: no joined check where no shell runs it
 	grant, err := admit()
 	if err != nil {
 		return "", err
@@ -503,6 +504,24 @@ func (w *swarmWorkers) joinAtEnd(ctx context.Context, r *swarmRun) *swarmEndChec
 		if c := strings.TrimSpace(u.Check); c != "" && !slices.Contains(checks, c) {
 			checks = append(checks, c)
 			owner[c] = u
+		}
+	}
+	// swarmrecover.go: a dropped "full suite" unit's check is the whole plan's,
+	// repaired over every done unit's files.
+	if extra := r.extraChecksOf(); len(extra) > 0 && len(done) > 0 {
+		plan := swarmUnit{ID: "the-plan", Title: "the plan's work", Kind: "edit"}
+		for _, u := range done {
+			for _, f := range u.Owns {
+				if !slices.Contains(plan.Owns, f) {
+					plan.Owns = append(plan.Owns, f)
+				}
+			}
+		}
+		for _, c := range extra {
+			if !slices.Contains(checks, c) {
+				checks = append(checks, c)
+				owner[c] = plan
+			}
 		}
 	}
 	if len(checks) == 0 {
