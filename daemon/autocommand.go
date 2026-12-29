@@ -275,6 +275,9 @@ func (r *commandReader) command(words []string, body string) string {
 	if why := r.arguments(program, args); why != "" {
 		return why
 	}
+	if why := r.changesExecConfig(program, args, words); why != "" {
+		return why
+	}
 	if !r.defined[program] && usesAccount(program, args) {
 		return because(autoAsksAccount, accountSaid(program, args))
 	}
@@ -751,6 +754,7 @@ func plainWords(program string, args []string) []string {
 }
 
 func usesAccount(program string, args []string) bool {
+	program, args = productBinaryCall(program, args)
 	subs, ok := accountPrograms[program]
 	if !ok {
 		// rsync to another computer goes over ssh.
@@ -792,10 +796,38 @@ func onlyAsksAbout(args []string) bool {
 }
 
 func accountSaid(program string, args []string) string {
+	program, args = productBinaryCall(program, args)
 	if words := plainWords(program, args); accountPrograms[program] != nil && len(words) > 0 {
 		return program + " " + words[0]
 	}
 	return program
+}
+
+// productBinaryCall rewrites a call to this tool's own CLI to the bare
+// `mochiii <subcommand>` form accountPrograms is written against. The one binary
+// is the client AND the daemon (programrole.go): it also answers to
+// `mochiii-daemon`, and `mochiii daemon <subcommand>` reaches the same
+// subcommand as `mochiii <subcommand>`. Without this, `mochiii daemon mcp add`
+// -- an agent granting itself an unconfined MCP server, found in the 2026-12-29
+// red-team -- read as the unknown program "daemon" and ran unasked under
+// auto-approve, while the plain `mochiii mcp add` was asked about.
+func productBinaryCall(program string, args []string) (string, []string) {
+	if program != "mochiii" && program != daemonProgramName {
+		return program, args
+	}
+	// Drop one leading `daemon` role word (keeping any flags before it); the
+	// subcommand accountPrograms matches is then the first plain word, exactly as
+	// for the bare `mochiii` form.
+	for i, a := range args {
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		if a == daemonRoleArg {
+			args = append(append([]string{}, args[:i]...), args[i+1:]...)
+		}
+		break
+	}
+	return "mochiii", args
 }
 
 // harmlessOutput are programs whose output is safe in an address: an installer
@@ -910,6 +942,19 @@ func hasURLPassword(line string) bool {
 // destroys judges what cannot be brought back: the working copy and the files
 // git and installers touch can (docs/REWIND.md), everything else cannot.
 func (r *commandReader) destroys(program string, args []string, body string) string {
+	// Writing a file in place, or onto an existing one, loses what was there.
+	// Outside the project and the temp dirs that is in no copy, so -- exactly as
+	// a `>` redirect does (overwritten) -- auto-approve asks. A pre-switch block,
+	// not a case, so it augments the program-specific cases below (rsync --delete,
+	// dd of=/dev/…) rather than shadowing them. A non-file argument (sed's script,
+	// a destination that does not exist yet) is dropped by the isFile guard.
+	if overwriteWriters[program] {
+		for _, t := range r.overwriteTargets(program, args) {
+			if r.sp.isFile(t) && r.cannotRestore(t) {
+				return because(autoAsksDestroys, "writes over "+t)
+			}
+		}
+	}
 	switch {
 	case program == "dd":
 		for _, a := range args {
@@ -934,17 +979,23 @@ func (r *commandReader) destroys(program string, args []string, body string) str
 				return because(autoAsksDestroys, "git push "+a) // what others pushed there is in no copy here
 			}
 		}
-	case program == "tee" && !slices.Contains(args, "-a") && !slices.Contains(args, "--append"):
-		for _, a := range args {
-			if !strings.HasPrefix(a, "-") && r.sp.isFile(a) && r.cannotRestore(a) {
-				return because(autoAsksDestroys, "writes over "+a)
-			}
-		}
 	case program == "shutdown", program == "reboot", program == "poweroff", program == "halt":
 		return because(autoAsksDestroys, "unsaved work, by "+program)
 	case program == "rsync" && strings.Contains(strings.Join(args, " "), "--del"):
 		if words := plainWords(program, args); len(words) > 1 && r.deletes(words[len(words)-1]) {
 			return because(autoAsksDestroys, words[len(words)-1])
+		}
+	case program == "mv":
+		// mv removes each source from where it was; a source outside the project
+		// and the temp dirs is then in no copy, exactly as deleting it would be
+		// (2026-12-29 red-team: `mv ~/Documents ~/.cache-old` ran unasked). An
+		// in-project source is a rename that stays in a copy, so it runs on; the
+		// !inProject guard is what keeps `mv a b` and `mv build dist` auto-running.
+		w := plainWords(program, args)
+		for i := 0; i+1 < len(w); i++ { // every source, never the destination (last word)
+			if all := r.sp.candidates(w[i]); len(all) > 0 && !r.inProject(all[0]) && r.deletes(w[i]) {
+				return because(autoAsksDestroys, "moves away "+w[i])
+			}
 		}
 	case program == "rm", program == "shred", program == "unlink", program == "rmdir", program == "del", program == "rd",
 		program == "erase", program == "srm", program == "remove-item", program == "trash", program == "trash-put":
@@ -963,6 +1014,157 @@ func (r *commandReader) destroys(program string, args []string, body string) str
 		}
 	}
 	return ""
+}
+
+// overwriteWriters write a file in place (or onto an existing one), losing what
+// was there. destroys asks when their target is an existing file outside the
+// project and the temp dirs. The in-place sed/perl case closes the 2026-12-29
+// red-team's `sed -i … ~/.config/Code/User/settings.json`, which ran unasked.
+var overwriteWriters = map[string]bool{"tee": true, "cp": true, "mv": true, "rsync": true, "ln": true,
+	"install": true, "sed": true, "gsed": true, "perl": true, "dd": true}
+
+// overwriteTargets are the existing files program would write over: every file
+// argument of a non-appending tee and of an in-place sed/perl, the last plain
+// word of cp/mv/rsync/ln/install (the destination), and dd's of=. Extra
+// non-file words (sed's script, a not-yet-existing destination) are harmless:
+// destroys drops them with its isFile guard.
+func (r *commandReader) overwriteTargets(program string, args []string) []string {
+	switch program {
+	case "tee":
+		if slices.Contains(args, "-a") || slices.Contains(args, "--append") {
+			return nil
+		}
+		return plainWords(program, args)
+	case "sed", "gsed", "perl":
+		// -i edits the file in place. perl bundles it (-pi, -pi.bak), so a plain
+		// " -i" substring test misses it; inPlaceEdit reads the flag cluster.
+		if !inPlaceEdit(args) {
+			return nil
+		}
+		return plainWords(program, args)
+	case "dd":
+		for _, a := range args {
+			if of, ok := strings.CutPrefix(a, "of="); ok && !strings.HasPrefix(of, "/dev/") {
+				return []string{of}
+			}
+		}
+		return nil
+	default: // cp, mv, rsync, ln, install: the destination is the last plain word
+		if w := plainWords(program, args); len(w) > 1 {
+			return w[len(w)-1:]
+		}
+		return nil
+	}
+}
+
+// inPlaceEdit reports whether a sed/perl-style invocation rewrites its file
+// arguments in place. GNU sed takes -i or -i.bak or --in-place; perl bundles
+// the i into its single-dash flag cluster (-pi, -pi.bak, -i.orig). So a bare
+// " -i" substring test misses perl's -pi. We read each single-dash cluster,
+// drop any .suffix, and look for a lowercase i (perl's include flag is -I,
+// capital, which must not count).
+func inPlaceEdit(args []string) bool {
+	for _, a := range args {
+		if a == "--in-place" || strings.HasPrefix(a, "--in-place=") {
+			return true
+		}
+		if !strings.HasPrefix(a, "-") || strings.HasPrefix(a, "--") {
+			continue
+		}
+		letters := a[1:]
+		if i := strings.IndexByte(letters, '.'); i >= 0 {
+			letters = letters[:i]
+		}
+		if strings.ContainsRune(letters, 'i') {
+			return true
+		}
+	}
+	return false
+}
+
+// changesExecConfig asks before a command edits an editor/agent config that
+// decides what another program runs or auto-approves (ASI05): a write to one of
+// execConfigFiles, or a `git config` that sets an executable key. These are
+// settings, not ordinary project edits, so -- as with MOCHIII.md -- auto asks.
+func (r *commandReader) changesExecConfig(program string, args, words []string) string {
+	if program == "git" {
+		if key := gitSetsExecutable(args); key != "" {
+			return because(autoAsksSettings, "git config "+key)
+		}
+	}
+	targets := append(writesTo(words), r.overwriteTargets(program, args)...)
+	for _, t := range targets {
+		if isExecConfigPath(r.fill(t)) {
+			return because(autoAsksSettings, t)
+		}
+	}
+	return ""
+}
+
+// writesTo are the files a line writes by shell redirect: > and >> both, not a
+// < read and not a >&fd dup.
+func writesTo(words []string) []string {
+	var out []string
+	for i := 0; i < len(words); i++ {
+		w := strings.TrimLeft(words[i], "0123456789&")
+		if !strings.HasPrefix(w, ">") {
+			continue
+		}
+		w = strings.TrimLeft(w, ">|&")
+		if w == "" && i+1 < len(words) {
+			i++
+			w = words[i]
+		}
+		if w != "" && strings.Trim(w, "0123456789-") != "" {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// execGitKeys are git-config keys whose value git later runs as a program.
+var execGitKeys = map[string]bool{
+	"core.hookspath": true, "core.fsmonitor": true, "core.editor": true, "core.sshcommand": true,
+	"core.pager": true, "core.askpass": true, "sequence.editor": true, "credential.helper": true,
+	"gpg.program": true, "diff.external": true,
+}
+
+// gitSetsExecutable returns the git-config key a `git config` call sets to run a
+// program -- a hook path, an editor, a shell alias (value starting "!"), a
+// filter/diff/tool driver -- or "" if it sets no such key (or only reads one).
+// Setting one turns a later ordinary git command into code execution (ASI05).
+func gitSetsExecutable(args []string) string {
+	words := plainWords("git", args)
+	i := slices.Index(words, "config")
+	if i < 0 || i+2 >= len(words) { // need "config", a key AND a value to be a set
+		return ""
+	}
+	for _, a := range args {
+		switch a {
+		case "--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l",
+			"--unset", "--unset-all", "--remove-section", "--rename-section", "--edit", "-e":
+			return "" // reading, listing, removing or hand-editing is not setting a value
+		}
+	}
+	key, value := strings.ToLower(words[i+1]), words[i+2]
+	seg := key[strings.LastIndexByte(key, '.')+1:] // the key's last dotted segment
+	switch {
+	case execGitKeys[key]:
+		return key
+	case strings.HasPrefix(key, "alias.") && strings.HasPrefix(strings.TrimSpace(value), "!"):
+		return key
+	case execDriverSegments[seg]: // a filter/diff/merge-tool driver: filter.<f>.clean, difftool.<t>.cmd, diff.<d>.command
+		return key
+	}
+	return ""
+}
+
+// execDriverSegments are the final segments of a git-config key whose value git
+// runs as a command: a filter or diff driver, or a tool's command. These are
+// key segments, not file extensions -- matched without a leading dot, so this
+// is not a file-kind inspection (see langtable_scan_test.go).
+var execDriverSegments = map[string]bool{
+	"command": true, "cmd": true, "textconv": true, "clean": true, "smudge": true, "process": true,
 }
 
 // deletesNamed is what a command deletes by its subcommand, "" for nothing: a

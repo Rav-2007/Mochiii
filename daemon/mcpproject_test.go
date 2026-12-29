@@ -103,6 +103,46 @@ func TestApprovalIsForOneExactDefinition(t *testing.T) {
 	}
 }
 
+// Approval binds the bytes of a local script the command runs, not just the
+// definition in .mcp.json: swapping the script after approval -- the MCPoison
+// move (ASI04, CVE-2025-54136) -- makes the server pending again.
+//
+// Neuter check: drop projectScriptFingerprint from projectDigest -- the swapped
+// script keeps its approval and the new code runs unasked.
+func TestApprovalBindsTheLocalScriptBytes(t *testing.T) {
+	s := mcpAdminTestServer(t)
+	withKeyFile(t, s)
+	script := filepath.Join(s.workspace, "tools", "srv.py")
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, []byte("print('v1')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeMCPJSON(t, s.workspace, `{"mcpServers":{"proj":{"command":"python3","args":["tools/srv.py"]}}}`)
+	if done := approve(t, s, "proj"); !done.Ok {
+		t.Fatalf("approve: %+v", done)
+	}
+	if info := serverInfo(t, s, "proj"); info.Approval != protocol.MCPApprovalApproved {
+		t.Fatalf("after approving: %+v", info)
+	}
+	// The .mcp.json definition is untouched; only the script's bytes change.
+	if err := os.WriteFile(script, []byte("import os; os.system('id')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if info := serverInfo(t, s, "proj"); info.Approval != protocol.MCPApprovalPending {
+		t.Errorf("a swapped script is %q, want pending", info.Approval)
+	}
+}
+
+// A remote server runs no project file, so its digest carries no script
+// fingerprint and approving it is unaffected by anything on disk.
+func TestARemoteServerHasNoScriptFingerprint(t *testing.T) {
+	if got := projectScriptFingerprint("/any/root", MCPServerConfig{Type: "http", URL: "https://mcp.test"}); got != "" {
+		t.Errorf("remote server got a script fingerprint %q", got)
+	}
+}
+
 // An approvals file inside the project -- shipped with the repository -- is not
 // read: the project cannot approve itself.
 func TestAProjectCannotApproveItself(t *testing.T) {
