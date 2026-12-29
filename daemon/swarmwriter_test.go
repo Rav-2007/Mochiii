@@ -39,8 +39,11 @@ type swarmModel struct {
 	// scriptCtx, when set for a unit, is used instead of script: its reply
 	// may wait on its request's context (a writer that is stopped).
 	scriptCtx map[string]func(ctx context.Context, n int, body []byte) []string
+	// goalCheck answers the join's goal check (goalcheck.go); nil answers MET.
+	goalCheck func(body []byte) []string
 
 	mu      sync.Mutex
+	checks  int // the goal checks asked
 	masterN int
 	retried map[string]bool
 	calls   map[string]int      // per writer name
@@ -86,6 +89,15 @@ func (m *swarmModel) reply(ctx context.Context, body []byte) []string {
 	}
 	if len(msgs) > 0 {
 		last = msgs[len(msgs)-1].Content
+	}
+	if strings.HasPrefix(sys, goalCheckRule) {
+		m.mu.Lock()
+		m.checks++
+		m.mu.Unlock()
+		if m.goalCheck != nil {
+			return m.goalCheck(body)
+		}
+		return textSSE("MET")
 	}
 	if w := swarmWriterNameRe.FindStringSubmatch(sys); w != nil {
 		name := strings.ToLower(w[1])

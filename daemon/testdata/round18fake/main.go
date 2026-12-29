@@ -8,9 +8,14 @@
 //
 //   - a swarm's master plans one unit that owns every file the solution
 //     changes, with `go test ./...` as its check, starts it when the board
-//     says it is ready, and finishes when it is done;
+//     says it is ready (a lean swarm has started it already), and finishes
+//     when it is done;
 //   - a writer, an integrator and a long task (the L arm) each propose the
-//     solution's files, run the check in the sandbox, and finish;
+//     solution's files, run the check in the sandbox, and finish -- again,
+//     should a finish be held;
+//   - the goal check (daemon/goalcheck.go) finds the work meets the goal,
+//     but in gapsTask, where its first answer lists a gap, so Run 0 takes
+//     both the held finish and the swarm's goal review;
 //   - anything else (a title, a probe) gets a short answer.
 //
 // It counts each agent's calls itself, so a writer's later segments carry on
@@ -46,10 +51,18 @@ var (
 // (sandbox_exec takes go), and an unattended swarm accepts as a unit's check.
 const check = "go test ./..."
 
+// goalCheckPrefix is how the goal check's system message starts
+// (daemon/goalcheck.go goalCheckRule).
+const goalCheckPrefix = "YOU CHECK FINISHED WORK AGAINST ITS GOAL"
+
+// gapsTask is the task whose first goal check finds a gap.
+const gapsTask = "wide_four_endpoints"
+
 type edit struct{ path, search, replace string }
 
 type fake struct {
 	edits []edit
+	gaps  bool // the next goal check lists a gap (gapsTask, once)
 
 	mu       sync.Mutex
 	calls    map[string]int
@@ -68,7 +81,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("round18fake: %v", err)
 	}
-	f := &fake{edits: edits, calls: map[string]int{}}
+	f := &fake{edits: edits, calls: map[string]int{}, gaps: filepath.Base(filepath.Clean(*fixture)) == gapsTask}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		log.Fatal(err)
@@ -171,6 +184,8 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var lines []string
 	switch m := writerRe.FindStringSubmatch(sys); {
+	case strings.HasPrefix(sys, goalCheckPrefix):
+		lines = f.goalCheck()
 	case m != nil:
 		lines = f.worker(strings.ToLower(m[1]))
 	case strings.Contains(sys, "YOU ARE THE MASTER OF A SWARM"):
@@ -206,10 +221,22 @@ func (f *fake) worker(agent string) []string {
 		return toolCall(id, "builtin__propose_edit", map[string]any{"path": e.path, "search": e.search, "replace": e.replace})
 	case n == len(f.edits):
 		return toolCall(id, "builtin__sandbox_exec", map[string]any{"command": check})
-	case n == len(f.edits)+1:
+	case n <= len(f.edits)+3: // a finish held by the goal check is made again
 		return toolCall(id, "builtin__finish_task", map[string]any{"status": "done", "summary": "Applied the reference solution; " + check + " passes."})
 	}
 	return textSSE("Done.")
+}
+
+// goalCheck answers the goal check: met, but for gapsTask's first check.
+func (f *fake) goalCheck() []string {
+	f.mu.Lock()
+	gaps := f.gaps
+	f.gaps = false
+	f.mu.Unlock()
+	if gaps {
+		return textSSE("GAPS\n- the change: check that every list the documents describe is answered as [] when empty, never null")
+	}
+	return textSSE("MET")
 }
 
 // master plans one unit, starts it when it is ready, and finishes once it is

@@ -149,7 +149,7 @@ func TestTheGoalReviewCoversThePlanAndItsFailures(t *testing.T) {
 	// files and check are its unit's already.
 	r.units = append(slices.Clone(r.units), swarmUnit{ID: "i-x", Integrator: true, Owns: []string{"elsewhere.go"}, Check: "go vet ./x"})
 	r.mu.Unlock()
-	iu, ok := r.goalReviewUnit()
+	iu, ok := r.goalReviewUnit([]string{"api/b: the failed unit's part is missing"}, "")
 	if !ok || !iu.Integrator || iu.ID != swarmReviewID {
 		t.Fatalf("the review's unit: %+v", iu)
 	}
@@ -167,7 +167,7 @@ func TestTheGoalReviewCoversThePlanAndItsFailures(t *testing.T) {
 	before := poolSpent(r, poolWriters)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if !r.runGoalReview(ctx) {
+	if !r.runGoalReview(ctx, gapsCheck("api/b: the failed unit's part is missing")) {
 		t.Fatal("the goal review did not run")
 	}
 	if got := h.startedUnits(); len(got) != 1 || got[0] != swarmReviewID {
@@ -187,14 +187,14 @@ func TestNoGoalReviewWithoutAGoalOrFiles(t *testing.T) {
 	if _, err := act(t, r, map[string]any{"action": "plan", "units": fourUnits}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := r.goalReviewUnit(); ok {
+	if _, ok := r.goalReviewUnit(nil, ""); ok {
 		t.Error("a review with no goal")
 	}
 	r.rec = newSwarmRecorder(t.TempDir(), "goal", swarmAmount{Calls: 600, USD: 2}, time.Now())
 	r.mu.Lock()
 	r.units = []swarmUnit{{ID: "r1", Kind: "research"}}
 	r.mu.Unlock()
-	if r.runGoalReview(context.Background()) || len(h.startedUnits()) != 0 {
+	if r.runGoalReview(context.Background(), gapsCheck("x: y")) || len(h.startedUnits()) != 0 {
 		t.Error("a review over no file")
 	}
 }
@@ -218,6 +218,7 @@ func TestTheJoinAtTheEndStartsTheGoalReview(t *testing.T) {
 	var mu sync.Mutex
 	review := integratorScript("a.txt", "a", "a reviewed", "grep -q a a.txt && grep -q b b.txt")
 	m.script[swarmReviewID] = writerOrIntegrator(t, review, review, &goals, &mu)
+	m.goalCheck = func([]byte) []string { return textSSE("GAPS\n- a.txt: a must say reviewed") }
 	addr, _, stages := swarmWriterServer(t, m.serve(t))
 
 	res := runSwarmClient(t, addr, swarmGoal("a and b, and a must say reviewed"), nil)
@@ -230,7 +231,14 @@ func TestTheJoinAtTheEndStartsTheGoalReview(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("%d goal review(s) started; want 1", len(got))
 	}
-	for _, want := range []string{"THE GOAL REVIEW", "a must say reviewed", "- a, done", "- b, done", "a.txt", "b.txt"} {
+	m.mu.Lock()
+	checks := m.checks
+	m.mu.Unlock()
+	if checks != 1 {
+		t.Errorf("the merged work was checked %d times; want once", checks)
+	}
+	for _, want := range []string{"THE GOAL REVIEW", "a must say reviewed", "- a.txt: a must say reviewed", "- a, done",
+		"- b, done", "a.txt", "b.txt"} {
 		if !strings.Contains(got[0], want) {
 			t.Errorf("the review was not told %q:\n%s", want, got[0])
 		}

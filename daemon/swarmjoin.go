@@ -497,7 +497,7 @@ func (w *swarmWorkers) joinAtEnd(ctx context.Context, r *swarmRun) *swarmEndChec
 	if iu, ok := requestsUnit(reqs, done); ok {
 		r.runEndIntegrator(ctx, "the requests", iu)
 	}
-	r.runGoalReview(ctx) // swarmrobust.go: the merged work read against the goal, before the whole check
+	r.runGoalReview(ctx, w.goalCheckFor(g)) // swarmrobust.go: the merged work checked against the goal, before the whole check
 	var checks []string
 	owner := map[string]swarmUnit{}
 	for _, u := range done {

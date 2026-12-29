@@ -1247,6 +1247,8 @@ func (s *Server) dispatchToolCall(
 	if decision.source == auditAutoApprove {
 		callCtx = withAutoApproved(callCtx) // autoapply.go: an edit it answered is written at once
 	}
+	// goalcheck.go: a long task's first accepted finish is checked against its goal here, not in the tool.
+	callCtx = s.goalCheckAtFinish(callCtx, decision.tool, json.RawMessage(arguments))
 	var run *trace.Span // TRACE D7: a built-in is tool_run, a server's tool is mcp_call
 	if tr != nil {
 		run = tr.Begin(traceCallStage(decision.tool), traceToolOf(decision.tool), traceCall)
