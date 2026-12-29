@@ -177,10 +177,79 @@ func projectDigest(root, name string, srv MCPServerConfig) string {
 		URL       string            `json:"url"`
 		Headers   map[string]string `json:"headers"`
 		Cwd       string            `json:"cwd"`
-	}{1, root, name, srv.Type, srv.Command, srv.Args, srv.Env, srv.EnvMap, srv.URL, srv.Headers, srv.Cwd}
+		// The bytes of any local project file the command runs. omitempty keeps
+		// the digest of a server that runs no project file (a remote one, or a
+		// bare interpreter with no in-project script) exactly as it was, so only
+		// script-backed servers re-pend -- and they re-pend whenever the script
+		// changes (ASI04 / MCPoison, CVE-2025-54136; mirrors skillscript.go).
+		Scripts string `json:"scripts,omitempty"`
+	}{1, root, name, srv.Type, srv.Command, srv.Args, srv.Env, srv.EnvMap, srv.URL, srv.Headers, srv.Cwd,
+		projectScriptFingerprint(root, srv)}
 	data, _ := json.Marshal(shape)
 	sum := sha256.Sum256(data)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// projectScriptFingerprint hashes the bytes of every local project file a
+// server's command runs, so swapping one after approval re-pends it (ASI04 /
+// MCPoison). It walks Command and each Arg, resolves each inside the project
+// (os.Root refuses a .. climb-out or an escaping symlink), and folds the
+// sha256 of each that is a readable regular file into one sum. A remote server,
+// a bare interpreter name, a flag, or a path outside the project adds nothing:
+// their bytes are not the project's to bind, the documented residual.
+func projectScriptFingerprint(root string, srv MCPServerConfig) string {
+	if strings.TrimSpace(root) == "" || srv.remote() {
+		return ""
+	}
+	rootDir, err := os.OpenRoot(root)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = rootDir.Close() }()
+	h := sha256.New()
+	found := 0
+	for _, cand := range append([]string{srv.Command}, srv.Args...) {
+		rel, ok := projectRel(root, cand)
+		if !ok {
+			continue
+		}
+		sum, err := fileDigest(rootDir, rel) // "" when the path is not a regular file we could read
+		if err != nil || sum == "" {
+			continue
+		}
+		h.Write([]byte(rel))
+		h.Write([]byte{0})
+		h.Write([]byte(sum))
+		h.Write([]byte{0})
+		found++
+	}
+	if found == 0 {
+		return ""
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// projectRel turns a command word into a cleaned, project-relative path when it
+// could name a file inside root; ok is false for a flag, an empty word, or a
+// path that climbs out. A bare interpreter ("python3") has no separator and
+// simply will not resolve to a file, which fileDigest reports as nothing.
+func projectRel(root, word string) (string, bool) {
+	w := strings.TrimSpace(word)
+	if w == "" || strings.HasPrefix(w, "-") {
+		return "", false
+	}
+	if filepath.IsAbs(w) {
+		rel, err := filepath.Rel(root, w)
+		if err != nil {
+			return "", false
+		}
+		w = rel
+	}
+	w = filepath.Clean(w)
+	if w == "." || w == ".." || w == string(filepath.Separator) || strings.HasPrefix(w, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return w, true
 }
 
 // THE APPROVALS FILE, in ~/.mochiii beside the key files.
