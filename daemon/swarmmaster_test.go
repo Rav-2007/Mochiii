@@ -20,6 +20,7 @@ type fakeHooks struct {
 	fail     map[string]bool          // unit → its writer fails
 	hold     map[string]chan struct{} // unit → its writer waits for this
 	started  []string                 // units, in the order their writers started
+	given    []swarmUnit              // the units as their writers were given them, in that order
 	running  atomic.Int32
 	maxAtNow atomic.Int32
 	hints    map[string]string
@@ -33,6 +34,7 @@ func newFakeHooks() *fakeHooks {
 func (f *fakeHooks) runWriter(ctx context.Context, child string, u swarmUnit, g *swarmShare, hint string) error {
 	f.mu.Lock()
 	f.started = append(f.started, u.ID)
+	f.given = append(f.given, u)
 	f.hints[u.ID] = hint
 	hold := f.hold[u.ID]
 	fail := f.fail[u.ID]
