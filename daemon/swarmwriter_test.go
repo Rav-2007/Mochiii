@@ -738,7 +738,9 @@ func resumeMergedWork(t *testing.T, finishAtOnce bool) {
 		return nil
 	}
 	addr, _, stages := swarmWriterServer(t, m.serve(t))
-	first := runSwarmClient(t, addr, swarmGoal("add the status endpoint"), func(st protocol.SwarmStatus) bool {
+	goal := swarmGoal("add the status endpoint")
+	goal.TaskBudget = &protocol.TaskBudget{USD: 0.5, Calls: 300} // not the defaults, so a resume that shows those is seen
+	first := runSwarmClient(t, addr, goal, func(st protocol.SwarmStatus) bool {
 		for _, u := range st.Units {
 			if u.ID == "c1" && u.Status == string(unitDone) {
 				return true
@@ -757,6 +759,15 @@ func resumeMergedWork(t *testing.T, finishAtOnce bool) {
 	res := runSwarmClient(t, addr, req, nil)
 	if res.done.Error != "" {
 		t.Fatalf("the resumed turn failed: %s (%q)", res.done.Error, res.text)
+	}
+	if len(res.statuses) == 0 {
+		t.Fatal("the resumed turn showed no status")
+	}
+	for _, st := range res.statuses {
+		if st.Budget.USD != 0.5 || st.Budget.Calls != 300 {
+			t.Errorf("the resumed swarm's board shows the budget %+v, want the saved $0.50 and 300 calls", st.Budget)
+			break
+		}
 	}
 	got := proposedPaths(res.done)
 	if len(got) == 0 {

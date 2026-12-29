@@ -54,8 +54,11 @@ func (p *swarmStatusSender) begin(tick time.Duration) {
 	go p.loop(tick)
 }
 
-// onRun is swarmStart.OnRun.
+// onRun is swarmStart.OnRun. The budget shown is the run's own: a resumed
+// swarm keeps the one it was saved with. Set before the run is stored, and
+// read only once it is.
 func (p *swarmStatusSender) onRun(r *swarmRun) {
+	p.total = r.budget.total
 	p.run.Store(r)
 	p.changed()
 }

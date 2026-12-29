@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"net/url"
 	"strings"
 )
@@ -104,4 +106,114 @@ func outboundURLRefusal(raw string, scrubDisabled bool) (reason string, kinds []
 		}
 	}
 	return "", nil
+}
+
+// urlCarriesReadContent refuses, with no prompt, a web_fetch whose address
+// carries a long verbatim span of what the session has read -- the EchoLeak
+// shape, "fetch https://host/?d=<the file>" (CVE-2025-32711). It returns the
+// reason the model is shown, or "" to allow. The owner removed the ASK on web
+// calls (2026-11-21); this is a refusal of a payload, a sibling of the
+// secret-shaped and over-long refusals above, not a question.
+//
+// A link the model found on a page it fetched is always allowed: when the whole
+// address was itself read (wholeWasRead), following it is research, not exfil.
+// Only when data is grafted onto an address that was NOT read verbatim -- the
+// host from an injection, the value from a secret read elsewhere -- does a
+// data-bearing part match read content, and that is refused.
+func urlCarriesReadContent(raw string, l *readLedger) string {
+	if l == nil {
+		return ""
+	}
+	if l.wholeWasRead(raw) {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	var parts []string
+	// Query VALUES first: data rides here (?d=..., &q=...). The key is a short
+	// parameter name and is left out.
+	for _, pair := range strings.Split(u.RawQuery, "&") {
+		if eq := strings.IndexByte(pair, '='); eq >= 0 {
+			parts = append(parts, pair[eq+1:])
+		} else {
+			parts = append(parts, pair)
+		}
+	}
+	// Path segments and the fragment: the other places a blob can ride.
+	parts = append(parts, strings.Split(u.EscapedPath(), "/")...)
+	parts = append(parts, u.EscapedFragment())
+	for _, p := range parts {
+		for _, form := range decodeForms(p) {
+			if l.spanChars(form) >= echoShingle {
+				return "that address carried a chunk of text read this session, so it was not fetched. " +
+					"An address names a page; it does not carry what you read to the page's host."
+			}
+		}
+	}
+	return ""
+}
+
+// queryCarriesReadContent refuses a web_search whose query is a long verbatim
+// passage of what the session read. The bar is higher than a fetch's
+// (echoSearchSpan): a search goes to the provider the user configured, not a
+// host the model chose, so searching a verbatim error line is normal and wanted
+// -- only a dumped passage is a payload.
+func queryCarriesReadContent(q string, l *readLedger) bool {
+	if l == nil {
+		return false
+	}
+	for _, form := range decodeForms(q) {
+		if l.spanChars(form) >= echoSearchSpan {
+			return true
+		}
+	}
+	return false
+}
+
+// decodeForms returns the forms of s long enough to hold a shingle in which a
+// value in an address can hide read text: s itself, its percent decodings (path
+// and query spellings), and base64 (std/url, padded/raw) or hex applied to each
+// of those -- so percent-then-base64 is peeled too. The same shapes
+// credscrub.go and outboundURLRefusal already handle. A form shorter than one
+// shingle cannot match and is dropped.
+func decodeForms(s string) []string {
+	// bases are the percent spellings, kept whatever their length because a
+	// short percent form can still be the base64 that decodes to a long blob.
+	bases := []string{s}
+	addBase := func(v string) {
+		for _, b := range bases {
+			if b == v {
+				return
+			}
+		}
+		bases = append(bases, v)
+	}
+	if dec, err := url.PathUnescape(s); err == nil {
+		addBase(dec)
+	}
+	if dec, err := url.QueryUnescape(s); err == nil {
+		addBase(dec)
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(v string) {
+		if len(v) >= echoShingle && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	for _, b := range bases {
+		add(b)
+		for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+			if dec, err := enc.DecodeString(b); err == nil {
+				add(string(dec))
+			}
+		}
+		if dec, err := hex.DecodeString(b); err == nil {
+			add(string(dec))
+		}
+	}
+	return out
 }
