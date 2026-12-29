@@ -376,6 +376,9 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 			}
 		}
 	}
+	if r != nil && err == nil && ctx.Err() == nil {
+		res = swarmTurnEnd(res, r) // swarmrecover.go: the master's answer is a report; the stop is the swarm's
+	}
 	if r != nil { // swarmguard.go: what changed the goal during the run, for the person reading the review
 		if added := addedReview(r.addedUnits()); added != "" {
 			res.FinalText = strings.TrimSpace(res.FinalText + "\n\n" + added)

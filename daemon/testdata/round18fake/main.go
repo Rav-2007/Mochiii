@@ -224,7 +224,9 @@ func (f *fake) master(last string) []string {
 		}
 		return toolCall(id, "builtin__swarm", map[string]any{"action": "plan", "units": []map[string]any{{
 			"id": "u1", "title": "the whole change", "goal": "Make the change the task asks for, in every file it owns.",
-			"kind": "edit", "owns": owns, "check": check,
+			// "writer" and a check object are shapes real models send; the
+			// daemon's plan intake must take them (Round 18 three_symptoms).
+			"kind": "writer", "owns": owns, "check": map[string]any{"command": check},
 		}}})
 	}
 	f.mu.Lock()
