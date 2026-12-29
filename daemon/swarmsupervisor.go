@@ -233,6 +233,11 @@ func (s *swarmSupervisor) finish(c *swarmChild, ctx context.Context, err error) 
 	switch {
 	case errors.Is(cause, errSwarmStuck):
 		state, err = stateStuck, errSwarmStuck
+	case errors.Is(cause, errSwarmDrift) && err != nil:
+		// the guard stopped it (swarmguard.go): its reason is what the
+		// master hears, even when the writer's own end -- its stuck rule
+		// at the same segment boundary -- came back first
+		state, err = stateCancelled, cause
 	case cause != nil && (err == nil || errors.Is(err, context.Canceled) || errors.Is(err, cause)):
 		state, err = stateCancelled, cause
 	case err != nil:

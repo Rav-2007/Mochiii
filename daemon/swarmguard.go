@@ -95,10 +95,22 @@ func (l driftLevel) String() string {
 // errSwarmDrift marks a writer the guard stopped.
 var errSwarmDrift = errors.New("stopped by the guard for drifting from its unit's goal")
 
-// swarmDriftStop is the guard's stop: errSwarmDrift, and why.
-type swarmDriftStop struct{ why string }
+// swarmDriftStop is the guard's stop: errSwarmDrift, and why. It is the
+// writer's cause of ending, so what it says reaches the master in the event
+// that ends the unit -- the one that also marks the unit failed. A separate
+// event sent at the stop arrived while the unit still read running: the
+// master, told "retry", had its retry refused, and a board already counting
+// the writer's budget back read "0 unit(s) running" and invited a finish
+// that left the unit without its retry.
+type swarmDriftStop struct{ child, unit, why string }
 
-func (e *swarmDriftStop) Error() string { return errSwarmDrift.Error() + ": " + e.why }
+func (e *swarmDriftStop) Error() string {
+	if e.child == "" {
+		return errSwarmDrift.Error() + ": " + e.why
+	}
+	return fmt.Sprintf("the guard stopped %s: unit %s drifted from its goal (%s). Its diff is kept for the review. "+
+		"retry %s starts it fresh from its goal; or change the plan.", e.child, e.unit, e.why, e.unit)
+}
 func (e *swarmDriftStop) Unwrap() error { return errSwarmDrift }
 
 // driftSample is what one checkpoint reads, all of it first-hand.
@@ -446,10 +458,7 @@ func (r *swarmRun) driftCheckpoint(child string, s driftSample) driftLevel {
 	switch {
 	case level == driftStop:
 		r.note(fmt.Sprintf("guard stopped %s (unit %s): %s", child, unit, why))
-		r.sup.emit(swarmEvent{Kind: "drift", Child: child, Detail: truncateForClient(fmt.Sprintf(
-			"the guard stopped %s: unit %s drifted from its goal (%s). Its diff is kept for the review. retry %s starts "+
-				"it fresh from its goal; or change the plan.", child, unit, why, unit), swarmEventMaxBytes)})
-		_ = r.sup.stopWith(child, &swarmDriftStop{why: why})
+		_ = r.sup.stopWith(child, &swarmDriftStop{child: child, unit: unit, why: why}) // the master hears it as the unit ends
 	case level == driftWarn && before < driftWarn:
 		r.note(fmt.Sprintf("guard warned about %s (unit %s): %s", child, unit, why))
 		r.sup.emit(swarmEvent{Kind: "drift", Child: child, Detail: truncateForClient(driftWarning(child, unit, why), swarmEventMaxBytes)})
