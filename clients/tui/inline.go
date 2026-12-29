@@ -32,6 +32,8 @@ import (
 //   - An answer being written is printed a paragraph at a time, at the blank
 //     line after each finished one (never inside a code block), so a long one
 //     is in the scrollback while it is still arriving.
+//   - When the window changes size, what was printed is cleared and printed
+//     again at the new width (resize.go).
 //
 // MOCHIII_FULLSCREEN=1 (or --fullscreen) draws the chat as before, on the
 // alternate screen, for a terminal where printing above the program misbehaves.
@@ -76,6 +78,13 @@ type inlineState struct {
 	// cleared: while they and the program's own lines are fewer than the
 	// window's, the prompt is kept at the bottom of it (composeScreen).
 	rows int
+	// items is every block printed, to print again at another width, and
+	// itemBytes the text they hold; resizeGen counts size changes, and redraw
+	// is set when one has settled (resize.go).
+	items     []inlineItem
+	itemBytes int
+	resizeGen int
+	redraw    bool
 }
 
 // WHAT WAS PRINTED BEFORE THE CHAT OPENED IS CLEARED AWAY (owner, 2026-11-21:
@@ -162,6 +171,10 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.printFinished(&cmd)
 		return m, cmd
 	}
+	if settled, ok := msg.(resizeSettledMsg); ok {
+		m.handleResizeSettled(settled, &cmd)
+		return m, cmd
+	}
 	rowsBefore := m.promptRows()
 	m.noteHeard(msg) // the daemon said something: not silent (waitsilence.go)
 	var next tea.Model
@@ -186,6 +199,9 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	changed := cm.afterUpdate(m.welcoming(), rowsBefore, &cmd)
 	if cm.carryHasWork(msg) { // after the edits are applied: the next turn reads them (carryon.go)
 		changed = cm.carryAfterUpdate(msg, m.streamCh != nil, &cmd) || changed
+	}
+	if _, sized := msg.(tea.WindowSizeMsg); sized {
+		changed = cm.noteResize(&m, &cmd) || changed // the printed chat is laid out again (resize.go)
 	}
 	if changed || queued {
 		return cm, cmd
@@ -240,6 +256,14 @@ func (m *chatModel) printFinished(cmd *tea.Cmd) bool {
 	if m.inline.inFlight {
 		return false
 	}
+	if m.inline.redraw && !m.inline.quitting {
+		// What became final meanwhile is printed after it, on its ack.
+		m.print(m.reprint(), cmd)
+		if len(m.inline.items) == 0 {
+			m.inline.rows = 0 // the program's own rows fill the window, and push the one empty line out of it
+		}
+		return true
+	}
 	before := m.inline.mark()
 	text, changed := m.takePrintable()
 	if changed {
@@ -250,10 +274,15 @@ func (m *chatModel) printFinished(cmd *tea.Cmd) bool {
 		// the turns (inlineBase).
 		return changed || m.inline.mark() != before
 	}
+	m.print(text, cmd)
+	return true
+}
+
+// print hands text to the terminal, ahead of cmd.
+func (m *chatModel) print(text string, cmd *tea.Cmd) {
 	m.inline.inFlight = true
 	m.inline.rows += rowsTaken(text, m.width)
 	*cmd = tea.Sequence(tea.Println(text), func() tea.Msg { return inlinePrintedMsg{} }, *cmd)
-	return true
 }
 
 // inlineMark is what taking a print can move in inlineState, so a take that
@@ -283,26 +312,23 @@ func (m *chatModel) takePrintable() (text string, changed bool) {
 	}
 	turns, writing := m.shownNow() // the chat as it is drawn (agentpanel.go)
 	base := m.inlineBase(turns)
-	w := m.viewport.Width
-	var b strings.Builder
-	add := func(sep, block string) {
-		if block == "" {
-			return
-		}
-		switch {
-		case b.Len() > 0 && sep == "":
-			b.WriteByte('\n')
-		case b.Len() > 0:
-			b.WriteString(sep)
-		case sep != "":
-			// The terminal has already ended the line above: one newline fewer.
-			b.WriteString(sep[1:])
-		}
-		b.WriteString(block)
+	page := inlinePage{width: m.viewport.Width}
+	// Each block is kept as what it is drawn from, to be drawn again when the
+	// window changes size (resize.go).
+	add := func(it inlineItem) {
+		page.add(it)
+		m.inline.items = append(m.inline.items, it)
+		m.inline.itemBytes += it.bytes
 	}
 	if m.inline.rule {
 		m.inline.rule, changed = false, true
-		b.WriteString(helpStyle.Render(strings.Repeat("─", w)))
+		add(inlineItem{render: func(w int) string { return helpStyle.Render(strings.Repeat("─", w)) }})
+	}
+	// A piece of an answer is copied: a slice of it would keep the whole of the
+	// answer as it was at that moment, once per paragraph.
+	continued := func(piece string) inlineItem {
+		piece = strings.Clone(piece)
+		return inlineItem{sep: turnSeparator, bytes: len(piece), render: func(w int) string { return renderAnswerContinued(piece, w) }}
 	}
 
 	// Whole turns, for as long as they are final.
@@ -311,10 +337,10 @@ func (m *chatModel) takePrintable() (text string, changed bool) {
 		t := turns[k]
 		if k == base && m.inline.partial > 0 {
 			if m.inline.partial <= len(t.text) {
-				add(turnSeparator, renderAnswerContinued(t.text[m.inline.partial:], w))
+				add(continued(t.text[m.inline.partial:]))
 			}
 		} else {
-			add(separatorBefore(turns, k), renderShownBlock(t, w))
+			add(inlineItem{sep: separatorBefore(turns, k), bytes: len(t.text) + len(t.reasoning), render: func(w int) string { return renderShownBlock(t, w) }})
 		}
 		m.inline.printed = append(m.inline.printed, inlineFP(t))
 		k++
@@ -330,28 +356,23 @@ func (m *chatModel) takePrintable() (text string, changed bool) {
 		if !t.plainAnswer() && strings.TrimSpace(t.text) != "" && from <= len(t.text) {
 			if split := answerSplit(t.text, from); split > from {
 				if from == 0 {
-					add(separatorBefore(turns, k), renderReply(turn{text: t.text[:split], panel: t.panel}, w))
+					first := turn{text: strings.Clone(t.text[:split]), panel: t.panel}
+					add(inlineItem{sep: separatorBefore(turns, k), bytes: split, render: func(w int) string { return renderReply(first, w) }})
 				} else {
-					add(turnSeparator, renderAnswerContinued(t.text[from:split], w))
+					add(continued(t.text[from:split]))
 				}
 				m.inline.partial, changed = split, true
 			}
 		}
 	}
 
-	out := trimLineEnds(wrapToWidth(b.String(), w))
-	if b.Len() == 0 {
-		out = ""
-	}
 	// /copy's text is printed as it is: wrapping it here would undo it.
 	for _, p := range m.inline.pending {
-		if out != "" {
-			out += "\n"
-		}
-		out += trimLineEnds(p)
+		add(inlineItem{asIs: true, bytes: len(p), render: func(int) string { return p }})
 	}
 	m.inline.pending = nil
-	return out, changed
+	m.inline.forget(m.limits.bytes)
+	return page.b.String(), changed
 }
 
 // inlineFinal reports whether turn i of those drawn will not change any more.
