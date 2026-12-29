@@ -603,3 +603,34 @@ func TestAMasterThatAnswersWithEditsGetsOneWriter(t *testing.T) {
 		t.Error("a goal review followed the one writer")
 	}
 }
+
+// THE AUTOPILOT ENDS PROMPTLY, AND ONLY ONCE THE SWARM STAYS SETTLED: a unit
+// refused as it starts (no budget left for a writer) is marked failed, given
+// its one retry -- which a refused start leaves planned, so ready again -- and
+// refused again; then the autopilot ends, the unit failed, rather than
+// ending with it planned or waiting the longest wait (swarmWaitLongest).
+//
+// Neuter check: end the autopilot on `settled` alone (read before the pass)
+// and it ends with the unit planned.
+func TestTheAutopilotEndsAtOnceWhenItsPassSettles(t *testing.T) {
+	sup := newSwarmSupervisor(context.Background())
+	t.Cleanup(func() { sup.shutdown(nil) })
+	h := newFakeHooks()
+	r := newSwarmRun(sup, newSwarmBudget(swarmAmount{Calls: 2, USD: 0.001}), h)
+	if _, err := act(t, r, map[string]any{"action": "plan", "units": []swarmUnit{
+		{ID: "a", Title: "a", Kind: "edit", Owns: []string{"a.go"}, Check: "go test ./a"}}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := r.runAutopilot(ctx, "its provider gave up"); err != nil {
+		t.Fatalf("the autopilot ended on %v after %s", err, time.Since(start))
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the autopilot took %s to end a swarm with nothing running", took)
+	}
+	if st := r.statusOf("a"); st != unitFailed || len(h.startedUnits()) != 0 {
+		t.Errorf("a is %s, started %v; want it refused, never started", st, h.startedUnits())
+	}
+}

@@ -713,6 +713,13 @@ func (r *swarmRun) runAutopilot(ctx context.Context, why string) error {
 		if err := context.Cause(ctx); err != nil {
 			return err
 		}
+		// The autopilot ends when the swarm was settled BEFORE this pass and
+		// still is after it. Read only after, a unit failing between the
+		// retries and the read ended the swarm without its retry; read before,
+		// with nothing running, no status changes but by this pass, so the
+		// retries see every failed unit, and one retried (running, or planned
+		// again when its start was refused) unsettles it.
+		settled := r.settled()
 		r.mu.Lock()
 		ready := r.readyLocked()
 		done := map[string]bool{}
@@ -747,7 +754,7 @@ func (r *swarmRun) runAutopilot(ctx context.Context, why string) error {
 				}
 			}
 		}
-		if r.settled() {
+		if settled && r.settled() {
 			return nil
 		}
 		wctx, cancel := context.WithTimeout(ctx, swarmWaitLongest)
