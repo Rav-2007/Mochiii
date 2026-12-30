@@ -266,8 +266,8 @@ func TestOnlyAQuestionsConnectionRestarts(t *testing.T) {
 	}
 	// The one other caller: a question whose daemon died under it, asked about off
 	// the UI goroutine (lostturn_test.go).
-	if got := callers("wakeDaemon("); strings.Join(got, ",") != "sessionresume.go:recoverLostTurn" {
-		t.Errorf("wakeDaemon is called from %v, want sessionresume.go:recoverLostTurn alone", got)
+	if got := callers("wakeDaemon("); strings.Join(got, ",") != "sessionresume.go:askWhatWasKept" {
+		t.Errorf("wakeDaemon is called from %v, want sessionresume.go:askWhatWasKept alone", got)
 	}
 	if got := callers("connectWithPolicy("); strings.Join(got, ",") != "localmodels.go:connectOneShot,stream.go:streamPromptWith" {
 		t.Errorf("connectWithPolicy is called from %v, want localmodels.go:connectOneShot and stream.go:streamPromptWith", got)
