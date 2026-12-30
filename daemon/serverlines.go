@@ -322,6 +322,11 @@ func (s *Server) backgroundLaunch(raw json.RawMessage) mcp.LaunchPlan {
 // start, for auto-approve to judge as it judges any command (autorule.go); ""
 // for a call that starts none.
 func (s *Server) launchedLine(req protocol.ToolApprovalRequest) (line, cwd string) {
+	if req.Tool == "web_fetch" && req.LaunchesSubprocess { // a page check on the turn's edits (pagecheck.go)
+		if _, p := s.ownServerCall(json.RawMessage(req.Arguments)); p != nil && !servesPlainFiles(p) {
+			return p.command, s.folderOf(p)
+		}
+	}
 	if req.Tool != bgToolName {
 		return "", ""
 	}

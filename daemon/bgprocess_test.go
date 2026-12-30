@@ -20,7 +20,7 @@ import (
 
 // bgServeRoleArg makes this test binary a stand-in dev server (TestMain): it
 // listens on $PORT, says where as a dev server does, and serves until killed.
-// "exit N" instead prints a line and exits with N, a server that fails to start.
+// "files" serves its folder; "exit N" instead prints a line and exits with N, a server that fails to start.
 const bgServeRoleArg = "--bg-serve-role"
 
 func bgServeRoleMain(args []string) int {
@@ -35,6 +35,10 @@ func bgServeRoleMain(args []string) int {
 		return 1
 	}
 	fmt.Printf("\x1b[32mready\x1b[0m - Local: http://localhost:%d/\n", ln.Addr().(*net.TCPAddr).Port)
+	if len(args) == 1 && args[0] == "files" { // a dev server: the files of the folder it was started in
+		_ = http.Serve(ln, http.FileServer(http.Dir(".")))
+		return 0
+	}
 	_ = http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("hello")) }))
 	return 0
 }

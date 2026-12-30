@@ -2202,7 +2202,7 @@ Some pages are empty until their scripts have run. When `web_fetch` gets such a 
 
 - **Which browser:** Chrome, Chromium, Edge or Brave, whichever is found first. Firefox cannot be used. With none of them installed, such a page is reported as unreadable, as before.
 - **Not your browser session:** each page gets a new, empty profile that is deleted afterwards. It has none of your logins, cookies or history, so a page behind a login is not read.
-- **Where a page can go:** all its traffic passes through a proxy inside the daemon that refuses this computer and the local network, as `web_fetch` does. Its scripts do contact other public sites, as in any browser. With `mcp.web.allow_hosts` set, only those hosts are reachable, and a page whose scripts live elsewhere may stay empty.
+- **Where a page can go:** all its traffic passes through a proxy inside the daemon that refuses this computer and the local network, as `web_fetch` does; the one exception is a server Mochiii itself started ("Local servers"). Its scripts do contact other public sites, as in any browser. With `mcp.web.allow_hosts` set, only those hosts are reachable, and a page whose scripts live elsewhere may stay empty.
 - **What the site sees:** a headless browser whose name ends in `Mochiii`. A site that refuses Mochiii's plain request is not tried again with the browser.
 - **Limits:** one page at a time, 40 MB of traffic, no downloads, no pictures. PDFs are not read.
 
@@ -2260,6 +2260,13 @@ until you stop it or quit Mochiii.
   default, so it is started for this computer only (`--bind 127.0.0.1`). Ask for a
   server your phone can open and it is shared; `/servers` says of any server that
   other devices can reach it.
+- **It looks at the page before it says it works.** Mochiii opens its own server's
+  page in the browser you have installed (Chrome, Chromium, Edge or Brave, hidden and
+  with an empty profile) and reads back what did not load, JavaScript errors, the text
+  and a screenshot. Edits you have not accepted yet are in the page it checks: a plain
+  file server is stood in for, and a dev server is started a second time on them, which
+  asks you first, and is stopped after the check. It opens only servers it started;
+  every other address on this computer or your network stays closed to it.
 - **Addresses in the chat are links**, `localhost:8000` included, in text, in
   backticks and in code blocks. The terminal opens a link on `ctrl+click` (`cmd+click`
   on a Mac); a plain click only selects, because the mouse is left to the terminal so

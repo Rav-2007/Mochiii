@@ -80,9 +80,9 @@ func (s *Server) webSearchDescription() string {
 // refused, so proposing one wastes an iteration.
 func (s *Server) webFetchDescription() string {
 	var b strings.Builder
-	b.WriteString("Fetch one http(s) URL and return its readable text — documentation, a changelog, " +
-		"an issue, a URL the user gave you. A page that comes back nearly empty is opened again " +
-		"in the installed browser, which runs its JavaScript. Private and local addresses are refused.")
+	b.WriteString("Fetch one http(s) URL and return its readable text: documentation, a changelog, a URL the user " +
+		"gave you. One that needs JavaScript is opened in the installed browser. Private and local addresses " +
+		"are refused, except a server you started with keep_running: that page comes with its errors and a screenshot.")
 	if hosts := s.cfg.MCP.Web.AllowHosts; len(hosts) > 0 {
 		b.WriteString(fmt.Sprintf(" Only these hosts may be read: %s.", strings.Join(hosts, ", ")))
 	}
