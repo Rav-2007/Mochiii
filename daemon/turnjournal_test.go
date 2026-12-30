@@ -405,7 +405,9 @@ func TestAFileTooLargeToReviewIsNotRead(t *testing.T) {
 		}
 	}
 	st := newBase(t, real)
-	if err := os.WriteFile(filepath.Join(st.root, "small.txt"), []byte("two\n"), 0o644); err != nil {
+	// Not "two": the same length within one tick of Windows' clock is no change
+	// that netChanges can see.
+	if err := os.WriteFile(filepath.Join(st.root, "small.txt"), []byte("changed\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"data.txt", "new.txt"} { // changed by a command; made by an edit tool
