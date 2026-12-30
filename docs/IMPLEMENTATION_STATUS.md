@@ -79,7 +79,7 @@ stated. *Absent*: nothing in the code.
   2026-12-10); resuming is still the user's command. A swarm is offered the same way, and
   `/swarm resume` is its one yes (`daemon/swarmresume.go`, 2026-12-30). Checkpoints live in memory only.
   An ordinary turn is kept as it runs, with its unreviewed edits, and comes back with
-  `/resume last` (`daemon/turnjournal.go`, [`SESSION_RESUME.md`](SESSION_RESUME.md)).
+  `/resume last` (`daemon/exchangejournal.go`, [`SESSION_RESUME.md`](SESSION_RESUME.md)).
 
 ## B. Tool registry — Built
 

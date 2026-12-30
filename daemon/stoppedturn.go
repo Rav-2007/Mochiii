@@ -40,7 +40,7 @@ func (s *Server) persistStopped(ctx context.Context, prompt, said string, tools 
 		answer = stoppedBeforeAnswering
 	}
 	reason := protocol.IncompleteUserCancelled
-	if journalFrom(ctx).cutOff() { // its terminal died: nobody stopped it (turnjournal.go)
+	if journalFrom(ctx).cutOff() { // its terminal died: nobody stopped it (exchangejournal.go)
 		reason = protocol.IncompleteInterrupted
 	}
 	s.persistTurnIn(ctx, s.scope(ctx), prompt, answer, &protocol.IncompleteInfo{Reason: reason})

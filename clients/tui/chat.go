@@ -456,12 +456,11 @@ type chatModel struct {
 	// interrupted turn the daemon saved anyway, or a ctrl+n. resetPending holds
 	// catch-ups off while a ctrl+n is on its way to the daemon, so the old chat
 	// cannot be fetched back over the cleared screen.
-	chatSync     bool
-	chatRev      string
-	turnChatRev  string
-	chatQuiet    bool
-	resetPending bool
-	lostTurn     bool // the daemon stopped mid-turn, and has not been asked what it kept (sessionresume.go)
+	chatSync               bool
+	chatRev                string
+	turnChatRev            string
+	chatQuiet              bool
+	resetPending, lostTurn bool // lostTurn: the daemon stopped mid-turn, and has not been asked what it kept (sessionresume.go)
 
 	// preferredTier is the models.json tier name chosen via /model <name>.
 	// Empty means default routing. Sent as PromptRequest.Tier on every turn.
@@ -1242,8 +1241,7 @@ func (m chatModel) handleStreamErr(msg streamErrMsg) (tea.Model, tea.Cmd) {
 	if msg.keyReplaceable {
 		return m.beginConnectForRefusedKey(msg.class, m.turnProducedNothing())
 	}
-	recovery := m.recoverLostTurn(msg.lost) // sessionresume.go
-	return m, tea.Batch(m.input.Focus(), recovery)
+	return m.recoverLostTurn(msg.lost) // sessionresume.go
 }
 
 // turnProducedNothing reports whether the turn in flight has so far streamed
@@ -2366,13 +2364,8 @@ func (m chatModel) checkForEditBlocks() (tea.Model, tea.Cmd) {
 // startReview offers blocks one at a time.
 func (m chatModel) startReview(blocks []editapply.EditBlock) (tea.Model, tea.Cmd) {
 	m.reviewBlocks = blocks
-	m.reviewIndex = 0
-	m.reviewApplied = 0
-	m.reviewAppliedPaths = nil
-	m.reviewSkipped = 0
-	m.reviewRefused = 0
-	m.reviewRefusals = nil
-	m.reviewBackupDir = ""
+	m.reviewIndex, m.reviewApplied, m.reviewSkipped, m.reviewRefused = 0, 0, 0, 0
+	m.reviewAppliedPaths, m.reviewRefusals, m.reviewBackupDir = nil, nil, ""
 	m.state = stateEditReview
 	return m.advanceReview()
 }

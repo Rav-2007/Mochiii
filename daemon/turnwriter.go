@@ -26,32 +26,26 @@ import (
 // 2026-09-29 cost audit: esc stopped an agent turn in 0.6 s and did not stop a
 // plain one at all until the answer began.
 type turnWriter struct {
-	enc    *json.Encoder
-	cancel context.CancelFunc
+	enc        *json.Encoder
+	keptWriter // its cancel, and the journal it is kept in (exchangejournal.go)
 	// gone latches the failed write for the LOG, so an interrupt is not reported
 	// as a turn that failed. "context canceled" is what shutdown looks like too,
 	// and an operator reading the log should not have to guess which happened.
 	gone bool
-	// journal keeps the turn on disk as it is written (turnjournal.go); nil for a
-	// turn that is not kept.
-	journal *turnJournal
 }
 
 // newTurnWriter returns the turn's own cancellable context and its writer. The
 // caller defers w.done().
 func newTurnWriter(ctx context.Context, enc *json.Encoder) (context.Context, *turnWriter) {
 	ctx, cancel := context.WithCancel(ctx)
-	j := journalFrom(ctx)
-	j.stopsWith(cancel)
-	return ctx, &turnWriter{enc: enc, cancel: cancel, journal: j}
+	return ctx, &turnWriter{enc: enc, keptWriter: keepWriter(ctx, cancel)}
 }
 
 // write sends one message. A failure means the answer has nowhere left to go --
 // either the peer hung up, or it has not drained a byte for a full idle
 // timeout, and neither is a state to keep working through.
 func (w *turnWriter) write(resp protocol.TokenResponse) error {
-	w.journal.saw(resp)
-	if err := w.enc.Encode(resp); err != nil {
+	if err := w.enc.Encode(w.journal.saw(resp)); err != nil {
 		w.gone = true
 		w.cancel()
 		return err
@@ -59,12 +53,8 @@ func (w *turnWriter) write(resp protocol.TokenResponse) error {
 	return nil
 }
 
-// clientGone reports whether a write has failed this turn, or another terminal has
-// taken over the session of one that is gone.
+// clientGone reports whether a write has failed this turn, or its session was taken.
 func (w *turnWriter) clientGone() bool { return w.gone || w.journal.abandoned() }
 
-// done releases the turn's context and ends its journal.
-func (w *turnWriter) done() {
-	w.cancel()
-	w.journal.done()
-}
+// done releases the turn's context, and ends its journal.
+func (w *turnWriter) done() { w.end() }

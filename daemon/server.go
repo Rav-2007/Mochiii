@@ -202,7 +202,7 @@ type Server struct {
 	// (longtask.go), so a second run of the same task -- two terminals on one
 	// workspace -- is refused rather than racing the first for its ledger.
 	runningTasks sync.Map
-	turns        turnsInFlight // the turns being kept as they run (turnjournal.go)
+	exchanges    exchangesInFlight // what is being kept as it runs (exchangejournal.go)
 
 	// inFlight counts connections currently being handled, so shutdown can wait
 	// for them instead of exiting from under them. Serve adds before dispatching
@@ -986,7 +986,7 @@ func (s *Server) serveConn(conn net.Conn) {
 	// (turnwriter.go): a client that hung up while the model was still thinking
 	// used to be noticed only at the first answer token, after every thinking
 	// token had been generated and billed.
-	ctx, tw := newFallbackTurnWriter(s.withTurnJournal(ctx, promptReq), enc) // fallback.go: the answer says when the backup gave it; turnjournal.go
+	ctx, tw := newFallbackTurnWriter(s.withExchangeJournal(ctx, promptReq), enc) // fallback.go: the answer says when the backup gave it; exchangejournal.go
 	defer tw.done()
 
 	// No tools on this path. Agent mode has its own entry point; passing nil
@@ -1638,7 +1638,7 @@ func (s *Server) resetPersistedHistory(sc chatScope) string {
 	if archive, err := s.archiveForScope(sc); err == nil {
 		archive.clearLink()
 	}
-	s.logger.Printf("persisted history cleared (%s)%s", sc.Surface, dropFolded(sc)+s.forgetTurns(sc)) // and what its folds kept (foldkeep.go), and its turns (turnsettle.go)
+	s.logger.Printf("persisted history cleared (%s)%s", sc.Surface, dropFolded(sc)+s.forgetExchanges(sc)) // and what its folds kept (foldkeep.go), and its cut-off exchanges (exchangesettle.go)
 	return s.chatReplacedLocked(ctx, sc)
 }
 

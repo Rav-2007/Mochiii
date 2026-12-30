@@ -16,7 +16,7 @@ import (
 	"mochiii/protocol"
 )
 
-// A TURN CUT OFF KEEPS WHAT IT HAD (turnjournal.go, turnsettle.go).
+// AN EXCHANGE CUT OFF KEEPS WHAT IT HAD (exchangejournal.go, exchangesettle.go).
 
 const (
 	cutQuestion = "greet the world, my key is AKIAIOSFODNN7EXAMPLE"
@@ -113,7 +113,7 @@ func windowScope(srv *Server, window string) chatScope {
 
 func leftOnDisk(srv *Server, window string) []string {
 	var names []string
-	entries, _ := os.ReadDir(srv.turnsDir(window))
+	entries, _ := os.ReadDir(srv.exchangesDir(window))
 	for _, e := range entries {
 		if !strings.HasPrefix(e.Name(), ".") { // one still being written
 			names = append(names, e.Name())
@@ -129,7 +129,7 @@ func askKept(t *testing.T, srv *Server, window string) protocol.HistoryResponse 
 }
 
 // restarted is the daemon that starts after srv died: the same project, store and
-// state, and none of srv's running turns.
+// state, and none of srv's running exchanges.
 func restarted(srv *Server) *Server {
 	return &Server{logger: srv.logger, workspace: srv.workspace, memory: srv.memory, cfg: srv.cfg, counters: &counters{}}
 }
@@ -147,17 +147,17 @@ func TestATurnTheDaemonDiedInIsKept(t *testing.T) {
 	dec, _ := askAsWindow(t, addr, winA, protocol.PromptRequest{Prompt: cutQuestion})
 	readUntil(t, dec, "Half an answer")
 	waitUntil(t, "the text reached the disk", func() bool {
-		data, _ := os.ReadFile(filepath.Join(srv.turnsDir(winA), turnFile(srv, winA)))
+		data, _ := os.ReadFile(filepath.Join(srv.exchangesDir(winA), exchangeFile(srv, winA)))
 		if strings.Contains(string(data), "AKIAIOSFODNN7EXAMPLE") {
 			t.Fatal("the key is on the disk")
 		}
 		return strings.Contains(string(data), "Half an answer")
 	})
 	if got := windowChat(t, srv, winA); len(got) != 0 {
-		t.Fatalf("a running turn is in the chat already: %+v", got)
+		t.Fatalf("a running exchange is in the chat already: %+v", got)
 	}
 	if own := askHistoryWin(t, srv, winA, protocol.HistoryRequest{Action: protocol.HistoryCurrent}); len(own.Turns) != 0 {
-		t.Fatalf("a running turn was settled by its own daemon: %+v", own.Turns)
+		t.Fatalf("a running exchange was settled by its own daemon: %+v", own.Turns)
 	}
 
 	next := restarted(srv)
@@ -186,16 +186,16 @@ func TestATurnTheDaemonDiedInIsKept(t *testing.T) {
 	}
 }
 
-func turnFile(srv *Server, window string) string {
+func exchangeFile(srv *Server, window string) string {
 	for _, n := range leftOnDisk(srv, window) {
-		if n != turnEditsFile {
+		if n != exchangeEditsFile {
 			return n
 		}
 	}
 	return "none"
 }
 
-// A TURN THAT ENDS LEAVES NO FILE OF ITS OWN, and its edits only until reviewed.
+// AN EXCHANGE THAT ENDS LEAVES NO FILE OF ITS OWN, and its edits only until reviewed.
 //
 // Neuter check: drop j.remove() from done().
 func TestAFinishedTurnLeavesOnlyItsEditsUntilReviewed(t *testing.T) {
@@ -203,9 +203,9 @@ func TestAFinishedTurnLeavesOnlyItsEditsUntilReviewed(t *testing.T) {
 	openTestWindow(t, srv, winA)
 	dec, _ := askAsWindow(t, addr, winA, protocol.PromptRequest{Prompt: "greet the world"})
 	if _, done := readUntil(t, dec, ""); done.Error != "" || len(done.EditProposals) != 1 {
-		t.Fatalf("the turn ended with %+v", done)
+		t.Fatalf("the exchange ended with %+v", done)
 	}
-	if left := leftOnDisk(srv, winA); len(left) != 1 || left[0] != turnEditsFile {
+	if left := leftOnDisk(srv, winA); len(left) != 1 || left[0] != exchangeEditsFile {
 		t.Fatalf("left on disk with the review open: %v", left)
 	}
 	if got := askKept(t, restarted(srv), winA); len(got.Turns) != 2 || len(got.Unreviewed) != 1 {
@@ -224,7 +224,7 @@ func TestAFinishedTurnLeavesOnlyItsEditsUntilReviewed(t *testing.T) {
 	}
 }
 
-// THE TERMINAL DIES AND THE DAEMON DOES NOT: the turn is interrupted, not stopped
+// THE TERMINAL DIES AND THE DAEMON DOES NOT: the exchange is interrupted, not stopped
 // by its user, and its edits wait. A user's own esc, with the window still open, is
 // their stop, and keeps no edits, as before.
 //
@@ -244,11 +244,11 @@ func TestATerminalThatDiedDidNotStopItsTurn(t *testing.T) {
 			if c.die {
 				window.Release()
 			}
-			waitUntil(t, "the stopped turn was saved", func() bool { return len(windowChat(t, srv, winA)) == 2 })
+			waitUntil(t, "the stopped exchange was saved", func() bool { return len(windowChat(t, srv, winA)) == 2 })
 			if got := incompleteReasonOf(windowChat(t, srv, winA)[1].Content); got != c.reason {
 				t.Errorf("marked %q, want %q", got, c.reason)
 			}
-			waitUntil(t, "the turn's file went", func() bool { return turnFile(srv, winA) == "none" })
+			waitUntil(t, "its file went", func() bool { return exchangeFile(srv, winA) == "none" })
 			if got := askKept(t, srv, winA); len(got.Unreviewed) != c.edits {
 				t.Errorf("%d edit(s) wait for review, want %d", len(got.Unreviewed), c.edits)
 			}
@@ -256,11 +256,11 @@ func TestATerminalThatDiedDidNotStopItsTurn(t *testing.T) {
 	}
 }
 
-// THE SESSION IS BROUGHT BACK BEFORE THE DAEMON NOTICED: its turn is stopped, not
+// THE SESSION IS BROUGHT BACK BEFORE THE DAEMON NOTICED: its exchange is stopped, not
 // left running for nobody, and the first question of a window -- with no finished
 // exchange in its chat -- is still a session to offer.
 //
-// Neuter check: drop abandonTurns from cutOffSession (nothing is offered).
+// Neuter check: drop endForResume from cutOffSession (nothing is offered).
 func TestATurnStillRunningForADeadTerminalIsStopped(t *testing.T) {
 	addr, srv := cutServer(t, false)
 	window := openTestWindow(t, srv, winA)
@@ -279,8 +279,8 @@ func TestATurnStillRunningForADeadTerminalIsStopped(t *testing.T) {
 	if o == nil || o.Questions != 1 || o.Last != "greet the world" || !o.Unfinished || o.Unreviewed != 1 {
 		t.Fatalf("offered %+v", o)
 	}
-	if len(srv.turns.byTurn) != 0 {
-		t.Error("the turn is still running")
+	if len(srv.exchanges.byID) != 0 {
+		t.Error("the exchange is still running")
 	}
 }
 
@@ -293,7 +293,7 @@ func TestADaemonToldToStopLeavesItsTurnForTheNext(t *testing.T) {
 	srv2 := restarted(srv)
 	srv2.shutdownCtx = stop
 	ctx := withWindow(withSurface(context.Background(), SurfaceTerminal), winA)
-	j := journalFrom(srv2.withTurnJournal(ctx, protocol.PromptRequest{Prompt: "greet the world"}))
+	j := journalFrom(srv2.withExchangeJournal(ctx, protocol.PromptRequest{Prompt: "greet the world"}))
 	j.saw(protocol.TokenResponse{Token: "Half an answer"})
 	cancel()
 	j.done()
@@ -314,14 +314,14 @@ func TestWhatIsNotKept(t *testing.T) {
 		"no window": withSurface(context.Background(), SurfaceTerminal),
 		"editor":    withWindow(withSurface(context.Background(), SurfaceVSCode), winA),
 	} {
-		if j := journalFrom(srv.withTurnJournal(ctx, protocol.PromptRequest{Prompt: "q"})); j != nil {
+		if j := journalFrom(srv.withExchangeJournal(ctx, protocol.PromptRequest{Prompt: "q"})); j != nil {
 			t.Errorf("%s: kept", name)
 		}
 	}
 	block := "path: inside.txt\n<<<<<<< SEARCH\nHELLO\n=======\nBYE\n>>>>>>> REPLACE\n"
 	for mode, want := range map[string]int{"": 1, modePlan: 0, modeFix: 0} {
 		srv := restarted(srv)
-		j := journalFrom(srv.withTurnJournal(terminal, protocol.PromptRequest{Prompt: "q " + mode, Mode: mode}))
+		j := journalFrom(srv.withExchangeJournal(terminal, protocol.PromptRequest{Prompt: "q " + mode, Mode: mode}))
 		j.watch(&proposalSink{}, protocol.PromptRequest{Mode: mode})
 		if (j.sink != nil) != (want == 1) {
 			t.Errorf("mode %q: its edits are watched: %v", mode, j.sink != nil)
@@ -340,17 +340,17 @@ func TestWhatIsNotKept(t *testing.T) {
 // Neuter check: drop the comparison with the newest exchange from keepInterrupted.
 func TestATurnAlreadySavedIsNotAddedTwice(t *testing.T) {
 	_, srv := cutServer(t, false)
-	ctx := srv.withTurnJournal(withWindow(withSurface(context.Background(), SurfaceTerminal), winA), protocol.PromptRequest{Prompt: cutQuestion})
+	ctx := srv.withExchangeJournal(withWindow(withSurface(context.Background(), SurfaceTerminal), winA), protocol.PromptRequest{Prompt: cutQuestion})
 	srv.persistTurn(windowScope(srv, winA), cutQuestion, "the answer", nil)
-	if journalFrom(ctx) == nil || turnFile(srv, winA) == "none" {
-		t.Fatal("no turn is kept")
+	if journalFrom(ctx) == nil || exchangeFile(srv, winA) == "none" {
+		t.Fatal("no exchange is kept")
 	}
 	if got := askKept(t, restarted(srv), winA); len(got.Turns) != 2 || got.Turns[1].Content != "the answer" {
 		t.Errorf("the chat holds %+v", got.Turns)
 	}
-	// Asked again, word for word, it is another turn.
+	// Asked again, word for word, it is another exchange.
 	time.Sleep(time.Millisecond)
-	srv.withTurnJournal(withWindow(withSurface(context.Background(), SurfaceTerminal), winA), protocol.PromptRequest{Prompt: cutQuestion})
+	srv.withExchangeJournal(withWindow(withSurface(context.Background(), SurfaceTerminal), winA), protocol.PromptRequest{Prompt: cutQuestion})
 	if got := askKept(t, restarted(srv), winA); len(got.Turns) != 4 {
 		t.Errorf("the same question asked again and cut off: %d turns, want 4", len(got.Turns))
 	}
@@ -361,7 +361,7 @@ func TestATurnAlreadySavedIsNotAddedTwice(t *testing.T) {
 func TestWhatATurnLeftGoesWithItsChat(t *testing.T) {
 	_, srv := cutServer(t, false)
 	leave := func(window string) {
-		srv.withTurnJournal(withWindow(withSurface(context.Background(), SurfaceTerminal), window), protocol.PromptRequest{Prompt: "q"})
+		srv.withExchangeJournal(withWindow(withSurface(context.Background(), SurfaceTerminal), window), protocol.PromptRequest{Prompt: "q"})
 	}
 	leave(winA)
 	next := restarted(srv)
@@ -372,7 +372,7 @@ func TestWhatATurnLeftGoesWithItsChat(t *testing.T) {
 	leave(winB)
 	leave(winC)
 	old := time.Now().Add(-idleWindowTTL - time.Hour)
-	if err := os.Chtimes(srv.turnsDir(winB), old, old); err != nil {
+	if err := os.Chtimes(srv.exchangesDir(winB), old, old); err != nil {
 		t.Fatal(err)
 	}
 	next.sweepIdleWindows(time.Now(), idleWindowTTL)
@@ -387,16 +387,16 @@ func TestWhatATurnLeftGoesWithItsChat(t *testing.T) {
 // Neuter check: drop the timer from saw.
 func TestTheLastWordsBeforeASilenceAreKept(t *testing.T) {
 	_, srv := cutServer(t, false)
-	ctx := srv.withTurnJournal(withWindow(withSurface(context.Background(), SurfaceTerminal), winA), protocol.PromptRequest{Prompt: "q"})
+	ctx := srv.withExchangeJournal(withWindow(withSurface(context.Background(), SurfaceTerminal), winA), protocol.PromptRequest{Prompt: "q"})
 	journalFrom(ctx).saw(protocol.TokenResponse{Token: "the last words"})
 	waitUntil(t, "the text to reach the disk", func() bool {
-		data, _ := os.ReadFile(filepath.Join(srv.turnsDir(winA), turnFile(srv, winA)))
+		data, _ := os.ReadFile(filepath.Join(srv.exchangesDir(winA), exchangeFile(srv, winA)))
 		return strings.Contains(string(data), "the last words")
 	})
 }
 
 // A FILE TOO LARGE TO REVIEW IS NAMED, NOT READ: the copy is looked through
-// during the turn, and a command can write a file of any size in it.
+// during the exchange, and a command can write a file of any size in it.
 func TestAFileTooLargeToReviewIsNotRead(t *testing.T) {
 	real := t.TempDir()
 	for _, name := range []string{"data.txt", "small.txt"} {
