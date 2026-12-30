@@ -187,7 +187,7 @@ func TestAnIntegratorsJoinedCheckBecomesItsGoalUnattended(t *testing.T) {
 	r.mu.Lock()
 	r.status["a"], r.status["b"] = unitDone, unitDone
 	r.mu.Unlock()
-	iu, ok := r.goalReviewUnit()
+	iu, ok := r.goalReviewUnit([]string{"api/b: the failed unit's part is missing"}, "")
 	if !ok || !strings.Contains(iu.Check, "&&") {
 		t.Fatalf("the review's unit: %+v", iu)
 	}
@@ -201,7 +201,7 @@ func TestAnIntegratorsJoinedCheckBecomesItsGoalUnattended(t *testing.T) {
 	r.budget.setPending(0)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if !r.runGoalReview(ctx) {
+	if !r.runGoalReview(ctx, gapsCheck("api/b: the failed unit's part is missing")) {
 		t.Fatal("the goal review did not run")
 	}
 	h.mu.Lock()
@@ -309,7 +309,7 @@ func TestAMasterThatNeverPlansHandsTheGoalToOneWriter(t *testing.T) {
 	if r.statusOf(swarmFallbackID) != unitDone || !strings.Contains(decisionsOf(r), "no plan was accepted") {
 		t.Errorf("status %s, record:\n%s", r.statusOf(swarmFallbackID), decisionsOf(r))
 	}
-	if _, ok := r.goalReviewUnit(); ok {
+	if _, ok := r.goalReviewUnit(nil, ""); ok {
 		t.Error("a goal review over the one writer's work")
 	}
 	if r.planFallback(context.Background()) {
@@ -471,6 +471,8 @@ func TestTheThreeSymptomsPlanRunsUnattended(t *testing.T) {
 		}
 		return toolCallSSE("rf", "builtin__finish_task", `{"status":"done","summary":"the goal is met"}`)
 	}
+	// The goal check finds a gap, so the review runs (goalcheck.go).
+	m.goalCheck = func([]byte) []string { return textSSE("GAPS\n- one.txt: the three symptoms ask for more") }
 	addr, srv := steerServerWith(t, m, nil)
 	if err := os.WriteFile(filepath.Join(srv.workspace, "Makefile"),
 		[]byte("one:\n\tgrep -q one one.txt\ntwo:\n\tgrep -q two two.txt\nall: one two\n"), 0o644); err != nil {

@@ -126,6 +126,12 @@ type swarmRun struct {
 	// one (nil: listed in the review); set before any child runs.
 	unattended   bool
 	confirmAdded func(ctx context.Context, u swarmUnit, by, why string) (ok, asked bool, err error)
+	// lean is a run whose plan the daemon runs (swarmlean.go): an accepted
+	// plan's ready units start at once, and wait comes back only when the
+	// master has something to decide. Set before any child runs. leanSaid is
+	// the settled board a lean wait last showed, under mu (leanWait).
+	lean     bool
+	leanSaid string
 	// checkRefusal says why a unit's check cannot be run, or "": set for an
 	// unattended swarm, before any child runs (swarmheadless.go).
 	checkRefusal func(check string) string
@@ -314,6 +320,9 @@ func (r *swarmRun) act(ctx context.Context, raw json.RawMessage) (string, error)
 	case "ask":
 		return r.ask(ctx, a.Child, a.Question)
 	case "wait":
+		if r.lean {
+			return r.leanWait(ctx) // swarmlean.go
+		}
 		return r.wait(ctx)
 	case "tell":
 		if strings.TrimSpace(a.Text) == "" {
@@ -409,6 +418,10 @@ func (r *swarmRun) plan(ctx context.Context, units []swarmUnit) (string, error) 
 	r.persistRecord(l)
 	adjusted = append(adjusted, r.keepExtraChecks(extra)...) // swarmrecover.go: for the whole check at the end
 	accepted := fmt.Sprintf("plan accepted: %d unit(s). Ready to start now: %s", len(units), orNone(ready))
+	if r.lean { // swarmlean.go: the daemon starts them
+		accepted = fmt.Sprintf("plan accepted: %d unit(s). Started: %s. The others start when what they wait on is "+
+			"done. Call wait: it comes back when something needs you.", len(units), orNone(r.startReady()))
+	}
 	if len(adjusted) > 0 {
 		accepted += " (adjusted: " + strings.Join(adjusted, "; ") + ")"
 	}
@@ -470,6 +483,11 @@ func (r *swarmRun) spawnWriterLocked(unitID, hint string) (string, error) {
 	case !ok:
 		r.mu.Unlock()
 		return "", fmt.Errorf("no unit %q in the plan; plan it first", unitID)
+	case r.lean && r.status[unitID] == unitRunning:
+		child := r.unitChild[unitID]
+		r.mu.Unlock()
+		return fmt.Sprintf("unit %s is already running as %s: the swarm starts every unit when it is ready; call wait",
+			unitID, child), nil
 	case r.status[unitID] != unitPlanned:
 		st := r.status[unitID]
 		r.mu.Unlock()
@@ -483,7 +501,7 @@ func (r *swarmRun) spawnWriterLocked(unitID, hint string) (string, error) {
 	}
 	if live := r.sup.live(childWriter); live >= r.maxWriters {
 		r.mu.Unlock()
-		return "", fmt.Errorf("%d writers are running, the most at once; wait for one to end", live)
+		return "", errSwarmWritersFull{live: live} // swarmlean.go
 	}
 	grant, err := r.budget.admitWriter(unitID)
 	if err != nil {
@@ -736,23 +754,7 @@ func (r *swarmRun) runAutopilot(ctx context.Context, why string) error {
 					r.sup.emit(swarmEvent{Kind: "refused", Child: id, Detail: "no retry of the failed unit: " + err.Error()})
 				}
 			}
-			for _, id := range ready {
-				if r.sup.live(childWriter) >= r.maxWriters {
-					break
-				}
-				if _, err := r.spawnWriter(id, ""); err != nil {
-					// refused (budget, limits): mark it failed so the swarm can end
-					r.mu.Lock()
-					var l *swarmLedger
-					if r.status[id] == unitPlanned {
-						r.status[id] = unitFailed
-						l = r.noteLocked("unit " + id + " refused: " + err.Error())
-					}
-					r.mu.Unlock()
-					r.persistRecord(l)
-					r.sup.emit(swarmEvent{Kind: "refused", Child: id, Detail: err.Error()})
-				}
-			}
+			r.startUnits(ready) // swarmlean.go: a refused start marks its unit failed, so the swarm can end
 		}
 		if settled && r.settled() {
 			return nil
@@ -815,8 +817,12 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	if err := t.registry.RegisterBuiltin(r.swarmTool()); err != nil {
 		return agentResult{}, "", fmt.Errorf("the swarm tool: %w", err)
 	}
+	directive := swarmMasterDirective
+	if r.lean {
+		directive = swarmLeanDirective // swarmlean.go
+	}
 	msgs := []chatMessage{
-		{Role: "system", Content: t.system + "\n\n" + swarmMasterDirective},
+		{Role: "system", Content: t.system + "\n\n" + directive},
 		{Role: "user", Content: "Goal: " + neutralizeDelimiters(t.goal)},
 	}
 	if t.resume != "" {

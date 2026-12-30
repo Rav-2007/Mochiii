@@ -358,7 +358,7 @@ func (s *Server) runLongTask(
 	onStatus func(protocol.TaskStatus),
 ) (agentResult, error) {
 	run := proposals.task
-	run.usage = usageTallyFrom(ctx)
+	ctx, run.usage = armGoalCheck(ctx, proposals, model, routing), usageTallyFrom(ctx)
 	run.ledger.noteSkill(skillTurnOf(ctx).run, skillHowRan) // the skill the user ran the task with (taskexperience.go)
 	if mode := s.cfg.MCP.Correction.resolvedMode(); mode != correctionOff && run.judge == nil {
 		run.judge = newCorrectionJudge(mode)
@@ -1007,7 +1007,10 @@ func (s *Server) finishTaskTool(p *proposalSink) mcp.Builtin {
 			}`),
 			ReadOnlyHint: true,
 		},
-		Handler: func(_ context.Context, raw json.RawMessage) (mcp.Result, error) {
+		Handler: func(ctx context.Context, raw json.RawMessage) (mcp.Result, error) {
+			if why := goalCheckHeldFor(ctx, p); why != "" { // goalcheck.go: the loop checked this finish against the goal
+				return toolError("not finished: %s", why)
+			}
 			return s.builtinFinishTask(raw, p)
 		},
 	}

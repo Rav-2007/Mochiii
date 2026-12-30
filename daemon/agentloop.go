@@ -1261,6 +1261,8 @@ func (s *Server) dispatchToolCall(
 	// query that carries a chunk of what was read (webegress.go). It rides the
 	// call's context, like the turn's other per-call state.
 	callCtx = withReadLedger(callCtx, turn.reads)
+	// goalcheck.go: a long task's first accepted finish is checked against its goal here, not in the tool.
+	callCtx = s.goalCheckAtFinish(callCtx, decision.tool, json.RawMessage(arguments))
 	var run *trace.Span // TRACE D7: a built-in is tool_run, a server's tool is mcp_call
 	if tr != nil {
 		run = tr.Begin(traceCallStage(decision.tool), traceToolOf(decision.tool), traceCall)

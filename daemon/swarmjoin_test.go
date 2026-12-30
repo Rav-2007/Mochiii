@@ -371,6 +371,10 @@ func writerOrIntegrator(t *testing.T, writer, integrator func(int, []byte) []str
 // Neuter checks: skip the join at the end (the review has no check); repair
 // without bound (more than two integrators); stop counting repairs (same).
 func TestTheWholeCheckAtTheEnd(t *testing.T) {
+	// b's writer waits until the master has heard a's merge, which a lean
+	// master hears only with its next decision (swarmlean.go).
+	swarmLeanRuns = false
+	t.Cleanup(func() { swarmLeanRuns = true })
 	for _, repairable := range []bool{true, false} {
 		t.Run(map[bool]string{true: "repaired", false: "failing"}[repairable], func(t *testing.T) {
 			// b.txt starts as "none" (no "!" in a check: cmd.exe has none).

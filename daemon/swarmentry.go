@@ -70,6 +70,7 @@ func (s *Server) runSwarm(ctx context.Context, st swarmStart) (*swarmRun, agentR
 			return nil, agentResult{}, fmt.Errorf("a swarm needs a budget of calls and dollars; it was given %s", st.Budget.say(true))
 		}
 		r = newSwarmRun(sup, newSwarmBudget(st.Budget), st.Hooks)
+		r.lean = swarmLeanRuns // swarmlean.go: the daemon runs the master's plan
 		r.rec = newSwarmRecorder(realRoot, goal, st.Budget, time.Now())
 		r.confirmPlan, r.onChange = st.ConfirmPlan, st.OnChange
 		if st.OnRun != nil {
@@ -86,6 +87,7 @@ func (s *Server) runSwarm(ctx context.Context, st swarmStart) (*swarmRun, agentR
 		if err != nil {
 			return nil, agentResult{}, err
 		}
+		r.lean = swarmLeanRuns // swarmlean.go
 		// Set before any reader starts: a reader's end is a change too.
 		r.confirmPlan, r.onChange = st.ConfirmPlan, st.OnChange
 		if st.OnRun != nil {

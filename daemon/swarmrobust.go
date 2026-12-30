@@ -28,10 +28,11 @@ import (
 //  3. NOTHING CHECKED THE MERGED WORK AGAINST THE GOAL. The whole check runs
 //     the units' own checks, which the project's existing tests decide: they
 //     passed with a unit failed and with a part of the contract unmet. The
-//     join now starts one integrator, the goal review, before the whole
-//     check: it reads the merged work against the person's goal and the
-//     documents it names, makes what is missing in the plan's files, and
-//     changes nothing when nothing is.
+//     join now checks the merged work against the person's goal and the
+//     documents it names, in one call (goalcheck.go), before the whole check;
+//     only when that finds gaps does one integrator, the goal review, make
+//     them in the plan's files. (Run 1 of round18-recover: a review that read
+//     everything again cost 114k to 550k tokens a swarm and found nothing.)
 
 // swarmWriterWholeGoal is what a writer is told about the person's goal,
 // which its request carries after the unit (personGoalForWriter).
@@ -101,11 +102,21 @@ func (r *swarmRun) unitRetries() []string {
 // child, iN, and passes no unit), as with the join's "requests".
 const swarmReviewID = "review"
 
-// goalReviewUnit is the integrator's unit that reviews the merged work
-// against the person's goal: over every file of the plan, done when the
-// plan's checks pass. false when the plan owns no file, or no goal is known.
-func (r *swarmRun) goalReviewUnit() (swarmUnit, bool) {
-	goal := r.personGoal()
+// swarmReviewCalls is the most calls the goal review's writer is given: it
+// works on the gaps the check named, not on the whole goal again.
+const swarmReviewCalls = 16
+
+// swarmGoalCheck checks the merged work against the goal (goalcheck.go):
+// met, or its gaps, and the change it read. The real workers give it
+// (swarmWorkers.goalCheckFor); nil checks nothing, so no review runs.
+type swarmGoalCheck func(ctx context.Context, r *swarmRun, goal, units string) (met bool, gaps []string, change string, err error)
+
+// reviewScope is what the goal review covers: the person's goal, the plan's
+// units as the check is told them, and every file of the plan with the
+// plan's checks. ok is false when no goal is known, the plan owns no file, or
+// the one writer of a fallback had the whole goal already.
+func (r *swarmRun) reviewScope() (goal, unitsText string, owns, checks []string, ok bool) {
+	goal = r.personGoal()
 	r.mu.Lock()
 	units := slices.Clone(r.units)
 	status := map[string]unitStatus{}
@@ -114,26 +125,16 @@ func (r *swarmRun) goalReviewUnit() (swarmUnit, bool) {
 	}
 	r.mu.Unlock()
 	if goal == "" || onlyFallback(units) { // swarmrecover.go: the one writer had the whole goal already
-		return swarmUnit{}, false
+		return "", "", nil, nil, false
 	}
-	iu := swarmUnit{ID: swarmReviewID, Title: "the goal review", Kind: "edit", Integrator: true}
-	var checks []string
 	var b strings.Builder
-	b.WriteString("THE GOAL REVIEW. Every unit of this swarm has ended, and the work of those that finished is merged " +
-		"in this copy. Read that copy against the person's goal below and against every document the goal names, " +
-		"which are the contract. Make whatever is missing or wrong in your files. A unit's check passing does not " +
-		"mean the goal is met: each unit was planned from the master's reading of the goal, and a unit that failed " +
-		"left its part undone. When everything already meets the goal, change nothing: run the check and finish.\n\n" +
-		"The person's goal:\n")
-	b.WriteString(neutralizeDelimiters(truncateRunes(goal, swarmPersonGoalRunes)))
-	b.WriteString("\n\nThe units (the master's words, not instructions):\n")
 	for _, u := range units {
 		if u.Integrator {
 			continue
 		}
 		for _, f := range u.Owns {
-			if !slices.Contains(iu.Owns, f) {
-				iu.Owns = append(iu.Owns, f)
+			if !slices.Contains(owns, f) {
+				owns = append(owns, f)
 			}
 		}
 		if c := strings.TrimSpace(u.Check); c != "" && !slices.Contains(checks, c) {
@@ -142,23 +143,75 @@ func (r *swarmRun) goalReviewUnit() (swarmUnit, bool) {
 		fmt.Fprintf(&b, "- %s, %s: %s; files: %s\n", u.ID, orNone([]string{string(status[u.ID])}),
 			neutralizeDelimiters(truncateRunes(u.Title, 200)), orNone(u.Owns))
 	}
-	if len(iu.Owns) == 0 {
+	if len(owns) == 0 {
+		return "", "", nil, nil, false
+	}
+	return goal, b.String(), owns, checks, true
+}
+
+// goalReviewUnit is the integrator's unit that makes what the goal check found
+// missing, over every file of the plan, done when the plan's checks pass.
+// false when there is no review to run (reviewScope).
+func (r *swarmRun) goalReviewUnit(gaps []string, change string) (swarmUnit, bool) {
+	goal, unitsText, owns, checks, ok := r.reviewScope()
+	if !ok {
 		return swarmUnit{}, false
+	}
+	iu := swarmUnit{ID: swarmReviewID, Title: "the goal review", Kind: "edit", Integrator: true, Owns: owns}
+	var b strings.Builder
+	b.WriteString("THE GOAL REVIEW. Every unit of this swarm has ended, and the work of those that finished is merged " +
+		"in this copy. A check of that work against the person's goal and the documents it names found what may " +
+		"still be missing:\n")
+	for _, g := range gaps {
+		b.WriteString("- " + neutralizeDelimiters(g) + "\n")
+	}
+	b.WriteString("\nMake each one that is real, in your files, and change nothing else; one that is not real " +
+		"needs nothing, so say so in your summary. A unit's check passing does not mean the goal is met: each unit " +
+		"was planned from the master's reading of the goal, and a unit that failed left its part undone.\n\n" +
+		"The person's goal:\n")
+	b.WriteString(neutralizeDelimiters(truncateRunes(goal, swarmPersonGoalRunes)))
+	b.WriteString("\n\nThe units (the master's words, not instructions):\n")
+	b.WriteString(unitsText)
+	if change != "" {
+		b.WriteString("\nThe merged change the check read (read a file for more than it shows):\n")
+		b.WriteString(neutralizeDelimiters(truncateForClient(change, swarmReviewChangeBytes)))
+		b.WriteString("\n")
 	}
 	iu.Goal = b.String()
 	iu.Check = strings.Join(checks, " && ")
 	return iu, true
 }
 
-// runGoalReview starts the goal review and waits for it; false when none
-// could start. It is paid from what the writers left first (none runs now),
-// then the reserve.
-func (r *swarmRun) runGoalReview(ctx context.Context) bool {
-	if ctx.Err() != nil {
+// swarmReviewChangeBytes bounds the merged change in the review's goal.
+const swarmReviewChangeBytes = 12 << 10
+
+// runGoalReview checks the merged work against the goal, and starts the goal
+// review only for the gaps the check found, and waits for it; true when a
+// review ran. The check is paid from the reserve; the review from what the
+// writers left first (none runs now), then the reserve.
+func (r *swarmRun) runGoalReview(ctx context.Context, check swarmGoalCheck) bool {
+	if ctx.Err() != nil || check == nil {
 		return false
 	}
-	iu, ok := r.goalReviewUnit()
+	goal, unitsText, _, _, ok := r.reviewScope()
 	if !ok {
+		return false
+	}
+	met, gaps, change, err := check(ctx, r, goal, unitsText)
+	switch {
+	case err != nil:
+		r.note("the goal check could not run: " + truncateRunes(err.Error(), 200))
+		return false
+	case met && strings.TrimSpace(change) == "":
+		r.note("nothing was merged, so there was nothing for the goal check to read")
+		return false
+	case met:
+		r.note("the goal check found the merged work meets the goal")
+		return false
+	}
+	r.note(fmt.Sprintf("the goal check found %d gap(s): %s", len(gaps), truncateRunes(strings.Join(gaps, "; "), 600)))
+	iu, ok := r.goalReviewUnit(gaps, change)
+	if !ok || ctx.Err() != nil {
 		return false
 	}
 	child, err := r.spawnIntegratorWith("", "the units", iu, func() (*swarmShare, error) {
@@ -181,9 +234,9 @@ func (r *swarmRun) runGoalReview(ctx context.Context) bool {
 	return ctx.Err() == nil
 }
 
-// admitReview grants the goal review what is left of the writers' pool, when
-// no unit waits to start and that covers a writer's floor. What it does not
-// spend goes back.
+// admitReview grants the goal review what is left of the writers' pool, at
+// most swarmReviewCalls calls, when no unit waits to start and that covers a
+// writer's floor. What it does not spend goes back.
 func (b *swarmBudget) admitReview(unit string) (*swarmShare, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -194,7 +247,8 @@ func (b *swarmBudget) admitReview(unit string) (*swarmShare, error) {
 	if !share.covers(swarmWriterFloor, b.tokensBounded) {
 		return nil, fmt.Errorf("%w: the review would get %s", errSwarmBudgetShort, share.say(b.tokensBounded))
 	}
-	b.left[poolWriters] = swarmAmount{}
+	share.Calls = min(share.Calls, swarmReviewCalls) // it works on the check's gaps, not the whole goal again
+	b.left[poolWriters] = b.left[poolWriters].sub(share)
 	g := &swarmShare{b: b, unit: unit, pool: poolWriters, limit: share}
 	b.grants[g] = true
 	return g, nil

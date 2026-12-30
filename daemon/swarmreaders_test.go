@@ -117,6 +117,10 @@ var unitWA = swarmUnit{ID: "w-a", Title: "handler", Kind: "edit", Owns: []string
 // drop st.version++ in merged (the last ask is answered from before the merge);
 // discard the sink in readerLoop (the first answer reads a removed copy).
 func TestAReaderMapsAnswersAndReviewsItsArea(t *testing.T) {
+	// The master times the writer's start after the reader's map and answers:
+	// the swarm must not start it at the plan (swarmlean.go).
+	swarmLeanRuns = false
+	t.Cleanup(func() { swarmLeanRuns = true })
 	m := newSwarmModel(t, []swarmUnit{unitWA})
 	rm := &readerModel{m: m, review: "api/b.go:3 still calls the old Handle"}
 	m.script["w-a"] = editCheckFinish("api/a.go", "package api\n\nfunc Handle() {}\n", "grep -q Handle api/a.go")
@@ -208,6 +212,10 @@ func TestAReaderMapsAnswersAndReviewsItsArea(t *testing.T) {
 // Neuter check: drop the ask_reader branch of writerSwarmTool and the writer
 // is refused.
 func TestAWriterAsksAReader(t *testing.T) {
+	// The master starts the writer once the reader exists: the swarm must not
+	// start it at the plan (swarmlean.go).
+	swarmLeanRuns = false
+	t.Cleanup(func() { swarmLeanRuns = true })
 	m := newSwarmModel(t, []swarmUnit{unitWA})
 	rm := &readerModel{m: m}
 	m.script["w-a"] = func(n int, body []byte) []string {
