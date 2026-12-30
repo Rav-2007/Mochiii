@@ -108,19 +108,12 @@ func TestAUnitIsNotStartedShort(t *testing.T) {
 func TestWritersSpendAtOnce(t *testing.T) {
 	b := newSwarmBudget(swarmAmount{Calls: 1000, USD: 10})
 	b.setPending(4)
-	// All four are admitted before any spends: a writer that finished first
-	// would set what a unit has needed (200 calls), and the next admission
-	// would rightly refuse a share below that (TestAUnitIsNotStartedShort).
-	grants := make([]*swarmShare, 4)
-	for i := range grants {
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
 		g, err := b.admitWriter("w")
 		if err != nil {
 			t.Fatal(err)
 		}
-		grants[i] = g
-	}
-	var wg sync.WaitGroup
-	for _, g := range grants {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
