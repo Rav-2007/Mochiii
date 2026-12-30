@@ -204,13 +204,13 @@ func (m chatModel) reviewKept(note string, kept protocol.HistoryExtras) (tea.Mod
 	return m.startReview(blocksFromWire(kept.Unreviewed))
 }
 
-// THE DAEMON CAN DIE WITH THE TERMINAL STILL OPEN. The connection then ends with
-// no Done, which used to read as the end of the answer: half an answer stood as a
-// whole one, and edits filed with a tool were gone without a word. The daemon is
-// started again now, as the next question would have done, and asked what it had
-// kept of the turn. Nothing is asked of the model.
+// THE BACKGROUND SERVICE CAN CRASH WITH THE TERMINAL STILL OPEN. No Done comes then,
+// which used to read as the end of the answer: half an answer stood as a whole one,
+// and edits filed with a tool were lost without a word. The service is started again
+// now, as the next question would have done, and asked what it had kept of the
+// exchange. Nothing is asked of the model.
 
-// errDaemonStopped is a connection that ended in the middle of a turn.
+// errDaemonStopped is an answer that ended with no Done.
 var errDaemonStopped = errors.New("Mochiii's background service stopped while it was answering")
 
 // cutOffReason is why the answer that was streaming stops where it does.
@@ -221,14 +221,18 @@ func (e streamErrMsg) cutOffReason() string {
 	return protocol.IncompleteProviderError
 }
 
-// recoverLostTurn asks a daemon started again what it kept, nil when nothing was
-// lost.
-func (m *chatModel) recoverLostTurn(lost bool) tea.Cmd {
+// recoverLostTurn gives the prompt back and, when an answer was lost, asks the
+// service what it kept.
+func (m chatModel) recoverLostTurn(lost bool) (tea.Model, tea.Cmd) {
+	focus := m.input.Focus()
 	if !lost || !m.chatSync {
-		return nil
+		return m, focus
 	}
 	m.lostTurn, m.chatRev, m.chatQuiet = true, "", true
-	clientName, root := m.clientName, m.workspaceRoot
+	return m, tea.Batch(focus, askWhatWasKept(m.clientName, m.workspaceRoot))
+}
+
+func askWhatWasKept(clientName, root string) tea.Cmd {
 	return func() tea.Msg {
 		req := protocol.HistoryRequest{Action: protocol.HistoryCurrent, Workspace: root,
 			HistoryRequestExtras: protocol.HistoryRequestExtras{Unreviewed: true}}
@@ -240,7 +244,7 @@ func (m *chatModel) recoverLostTurn(lost bool) tea.Cmd {
 	}
 }
 
-// showLostTurn shows what the daemon kept of the turn it stopped in. Right after
+// showLostTurn shows what was kept of an exchange that lost its answer. Right after
 // it, the transcript already shows the exchange, so only the chat's revision is
 // taken; later, after another question, the chat is fetched as any other time.
 func (m chatModel) showLostTurn(msg chatCaughtUpMsg) (tea.Model, tea.Cmd) {

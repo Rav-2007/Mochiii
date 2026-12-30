@@ -13,7 +13,7 @@ import (
 )
 
 // WHAT WAS CUT OFF IN THE MIDDLE OF AN ANSWER (sessionresume.go; the daemon's half
-// is daemon/turnjournal.go).
+// is daemon/exchangejournal.go).
 
 // AN ANSWER THAT ENDS WITH NO DONE WAS CUT OFF. It used to stand as a whole one.
 //
@@ -125,12 +125,23 @@ func TestALostTurnStartsTheDaemonAgain(t *testing.T) {
 	})
 	m := newTestModel()
 	m.chatSync = true
-	if cmd := m.recoverLostTurn(true); cmd == nil {
+	next, cmd := m.recoverLostTurn(true)
+	if !next.(chatModel).lostTurn || cmd == nil {
 		t.Fatal("nothing asks")
-	} else if msg := cmd().(chatCaughtUpMsg); !msg.lost || !msg.now || !started {
-		t.Errorf("started %v, answer %+v", started, msg)
 	}
-	if m.recoverLostTurn(false) != nil {
+	var asked *chatCaughtUpMsg
+	for _, c := range cmd().(tea.BatchMsg) {
+		if c == nil {
+			continue
+		}
+		if msg, ok := c().(chatCaughtUpMsg); ok {
+			asked = &msg
+		}
+	}
+	if asked == nil || !asked.lost || !asked.now || !started {
+		t.Errorf("started %v, answer %+v", started, asked)
+	}
+	if next, _ := m.recoverLostTurn(false); next.(chatModel).lostTurn {
 		t.Error("nothing was lost, and it asks")
 	}
 }

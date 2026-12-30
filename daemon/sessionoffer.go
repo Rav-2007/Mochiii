@@ -72,8 +72,8 @@ func (s *Server) cutOffSession(ctx context.Context, now time.Time) *protocol.Ses
 			continue
 		}
 		sc := chatScope{Workspace: s.workspace, Surface: SurfaceTerminal, Window: window}
-		s.abandonTurns(window) // turnjournal.go
-		s.settleTurns(sc)      // the question it was answering joins its chat (turnsettle.go)
+		s.endForResume(window) // exchangejournal.go
+		s.settleExchanges(sc)  // the question it was answering joins its chat (exchangesettle.go)
 		o := s.sessionOf(ctx, window, opened)
 		if o == nil || now.Sub(o.Updated) > idleWindowTTL || (newest != nil && !o.Updated.After(newest.Updated)) {
 			continue
@@ -124,7 +124,7 @@ func (s *Server) sweepWindowRecords(live map[string]bool, cutoff time.Time) {
 	if dir == "" {
 		return
 	}
-	s.sweepTurns(cutoff) // turnsettle.go
+	s.sweepExchanges(cutoff) // exchangesettle.go
 	for window, opened := range protocol.Windows(dir) {
 		if !live[window] && opened.Before(cutoff) {
 			protocol.ForgetWindow(dir, window) // refuses one that is open

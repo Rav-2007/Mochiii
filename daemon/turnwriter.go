@@ -26,8 +26,8 @@ import (
 // 2026-09-29 cost audit: esc stopped an agent turn in 0.6 s and did not stop a
 // plain one at all until the answer began.
 type turnWriter struct {
-	enc      *json.Encoder
-	keptTurn // its cancel, and the journal it is kept in (turnjournal.go)
+	enc        *json.Encoder
+	keptWriter // its cancel, and the journal it is kept in (exchangejournal.go)
 	// gone latches the failed write for the LOG, so an interrupt is not reported
 	// as a turn that failed. "context canceled" is what shutdown looks like too,
 	// and an operator reading the log should not have to guess which happened.
@@ -38,7 +38,7 @@ type turnWriter struct {
 // caller defers w.done().
 func newTurnWriter(ctx context.Context, enc *json.Encoder) (context.Context, *turnWriter) {
 	ctx, cancel := context.WithCancel(ctx)
-	return ctx, &turnWriter{enc: enc, keptTurn: keepTurn(ctx, cancel)}
+	return ctx, &turnWriter{enc: enc, keptWriter: keepWriter(ctx, cancel)}
 }
 
 // write sends one message. A failure means the answer has nowhere left to go --

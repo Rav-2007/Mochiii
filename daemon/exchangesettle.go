@@ -14,20 +14,20 @@ import (
 	"mochiii/protocol"
 )
 
-// WHAT A CUT-OFF TURN LEFT IS SETTLED HERE (turnjournal.go keeps it;
+// WHAT A CUT-OFF EXCHANGE LEFT IS SETTLED HERE (exchangejournal.go keeps it;
 // docs/SESSION_RESUME.md).
 //
-// A turn's file that no running turn of this daemon owns belongs to a turn that was
-// cut off. settleTurns puts it in its window's chat, once, as an exchange marked
+// A file that no running exchange of this daemon owns is what a cut-off one left.
+// settleExchanges puts it in its window's chat, once, as an exchange marked
 // IncompleteInterrupted, and its edits wait for the review. One daemon serves a
-// workspace, and it knows every turn it runs, so "nobody owns it" is a fact and not
+// workspace, and it knows every exchange it runs, so "nobody owns it" is a fact and not
 // a guess.
 //
 // It runs when the window next asks for its chat or asks a question, and when the
 // launch looks for a session to bring back.
 
-// interruptedBeforeAnswering stands for the answer of a turn cut off before it had
-// one (stoppedBeforeAnswering is the same for a turn its user stopped).
+// interruptedBeforeAnswering stands for the answer of an exchange cut off before it had
+// one (stoppedBeforeAnswering is the same for an exchange its user stopped).
 const interruptedBeforeAnswering = "(Interrupted before any answer was written.)"
 
 // interruptedNote is incompleteHistoryNote for IncompleteInterrupted.
@@ -40,9 +40,9 @@ func interruptedNote(reason string) string {
 		"before relying on them.]"
 }
 
-// settleTurns saves in sc's chat every turn of its window that was cut off.
-func (s *Server) settleTurns(sc chatScope) {
-	dir := s.turnsDir(sc.Window)
+// settleExchanges saves in sc's chat every exchange of its window that was cut off.
+func (s *Server) settleExchanges(sc chatScope) {
+	dir := s.exchangesDir(sc.Window)
 	if dir == "" || s.memory == nil {
 		return
 	}
@@ -50,46 +50,46 @@ func (s *Server) settleTurns(sc chatScope) {
 	if err != nil || len(names) == 0 {
 		return
 	}
-	sort.Strings(names) // a turn's id begins with its time
+	sort.Strings(names) // an exchange's id begins with its time
 	for _, path := range names {
-		turn := strings.TrimSuffix(filepath.Base(path), ".json")
-		if !validTaskID(turn) || s.turnRunning(turn) {
+		id := strings.TrimSuffix(filepath.Base(path), ".json")
+		if !validTaskID(id) || s.exchangeRunning(id) {
 			continue
 		}
-		data, size, err := readBoundedFile(path, maxTurnRecord)
-		var rec journalledTurn
-		if err == nil && size <= maxTurnRecord {
+		data, size, err := readBoundedFile(path, maxExchangeRecord)
+		var rec keptExchange
+		if err == nil && size <= maxExchangeRecord {
 			err = json.Unmarshal(data, &rec)
 		}
 		if os.IsNotExist(err) {
 			continue // settled by another request of this window a moment ago
 		}
-		if err != nil || size > maxTurnRecord || rec.Turn != turn {
-			s.logger.Printf("turn journal: a turn that was cut off cannot be read back: %v", err)
+		if err != nil || size > maxExchangeRecord || rec.ID != id {
+			s.logger.Printf("exchange journal: an exchange that was cut off cannot be read back: %v", err)
 			_ = os.Remove(path)
 			continue
 		}
 		if err := s.keepTextEdits(dir, rec); err != nil {
-			s.logger.Printf("turn journal: %v", err)
+			s.logger.Printf("exchange journal: %v", err)
 		}
 		// Removed only once it is saved: until then the next request tries again.
 		if err := s.keepInterrupted(sc, rec, path); err != nil {
-			s.logger.Printf("turn journal: saving a turn that was cut off: %v", err)
+			s.logger.Printf("exchange journal: saving an exchange that was cut off: %v", err)
 		}
 	}
 	_ = os.Remove(dir) // only when nothing is left in it
 }
 
-func (s *Server) turnRunning(turn string) bool {
-	s.turns.mu.Lock()
-	defer s.turns.mu.Unlock()
-	return s.turns.byTurn[turn] != nil
+func (s *Server) exchangeRunning(id string) bool {
+	s.exchanges.mu.Lock()
+	defer s.exchanges.mu.Unlock()
+	return s.exchanges.byID[id] != nil
 }
 
 // keepInterrupted appends rec to the chat, at the time it was last heard from, and
-// removes its file. A turn that ended in the instant between its save and its
+// removes its file. An exchange that ended in the instant between its save and its
 // file's removal is already the chat's newest exchange, and is not added twice.
-func (s *Server) keepInterrupted(sc chatScope, rec journalledTurn, path string) error {
+func (s *Server) keepInterrupted(sc chatScope, rec keptExchange, path string) error {
 	ctx := context.Background()
 	s.chatOf(sc).mu.Lock()
 	defer s.chatOf(sc).mu.Unlock()
@@ -116,7 +116,7 @@ func (s *Server) keepInterrupted(sc chatScope, rec journalledTurn, path string) 
 		if err := s.memory.appendTurnAt(ctx, sc, "assistant", answer+incompleteHistoryNote(protocol.IncompleteInterrupted), rec.Updated); err != nil {
 			return err
 		}
-		s.logger.Printf("a turn that was cut off is saved in its chat: %d byte(s) of answer, %d tool call(s)", len(rec.Answer), len(rec.Tools))
+		s.logger.Printf("an exchange that was cut off is saved in its chat: %d byte(s) of answer, %d tool call(s)", len(rec.Answer), len(rec.Tools))
 	}
 	return os.Remove(path)
 }
@@ -127,34 +127,34 @@ type editsWaiting struct {
 	lost   bool // there were more, too large to keep
 }
 
-// settleForClient settles sc's turns for a client about to be sent its chat, and
+// settleForClient settles sc's exchanges for a client about to be sent its chat, and
 // returns the edits waiting for review when it asked for them.
 func (s *Server) settleForClient(sc chatScope, wantsEdits bool) editsWaiting {
 	if sc.Window == "" {
 		return editsWaiting{}
 	}
 	if wantsEdits {
-		s.abandonTurns(sc.Window)
+		s.endForResume(sc.Window)
 	}
-	s.settleTurns(sc)
+	s.settleExchanges(sc)
 	if !wantsEdits {
 		return editsWaiting{}
 	}
 	return s.waitingEdits(sc)
 }
 
-// waitingEdits is the edits of sc's ended turns that nobody has reviewed, oldest
-// turn first. One the files already show is left out: a terminal can die between
+// waitingEdits is the edits of sc's ended exchanges that nobody has reviewed, oldest
+// exchange first. One the files already show is left out: a terminal can die between
 // applying an edit and saying so.
 func (s *Server) waitingEdits(sc chatScope) (w editsWaiting) {
-	dir, realRoot := s.turnsDir(sc.Window), s.realRootOrEmpty()
+	dir, realRoot := s.exchangesDir(sc.Window), s.realRootOrEmpty()
 	if dir == "" || realRoot == "" {
 		return w
 	}
-	s.turns.mu.Lock()
-	defer s.turns.mu.Unlock()
-	for _, e := range loadTurnEdits(dir) {
-		if s.turns.byTurn[e.Turn] != nil {
+	s.exchanges.mu.Lock()
+	defer s.exchanges.mu.Unlock()
+	for _, e := range loadExchangeEdits(dir) {
+		if s.exchanges.byID[e.ID] != nil {
 			continue
 		}
 		w.lost = w.lost || e.TooLarge
@@ -185,35 +185,35 @@ func editMade(realRoot string, b editapply.EditBlock) bool {
 		(!strings.Contains(now, b.Search) || strings.Contains(b.Replace, b.Search))
 }
 
-// reviewed forgets the edits of sc's ended turns: their review is over.
+// reviewed forgets the edits of sc's ended exchanges: their review is over.
 func (s *Server) reviewed(sc chatScope) {
-	dir := s.turnsDir(sc.Window)
+	dir := s.exchangesDir(sc.Window)
 	if dir == "" {
 		return
 	}
-	s.turns.mu.Lock()
-	defer s.turns.mu.Unlock()
-	all := loadTurnEdits(dir)
+	s.exchanges.mu.Lock()
+	defer s.exchanges.mu.Unlock()
+	all := loadExchangeEdits(dir)
 	if len(all) == 0 {
 		return
 	}
-	if err := writeTurnEdits(dir, slices.DeleteFunc(all, func(e turnEdits) bool { return s.turns.byTurn[e.Turn] == nil })); err != nil {
-		s.logger.Printf("turn journal: %v", err)
+	if err := writeExchangeEdits(dir, slices.DeleteFunc(all, func(e exchangeEdits) bool { return s.exchanges.byID[e.ID] == nil })); err != nil {
+		s.logger.Printf("exchange journal: %v", err)
 	}
 	_ = os.Remove(dir) // only when nothing is left in it
 }
 
-// forgetTurns drops what sc's window left of ended turns: its chat was cleared, or
+// forgetExchanges drops what sc's window left of ended exchanges: its chat was cleared, or
 // is another chat now. It returns what to add to the log line, as dropFolded does.
-func (s *Server) forgetTurns(sc chatScope) string {
-	dir := s.turnsDir(sc.Window)
+func (s *Server) forgetExchanges(sc chatScope) string {
+	dir := s.exchangesDir(sc.Window)
 	if dir == "" {
 		return ""
 	}
 	names, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	dropped := 0
 	for _, path := range names {
-		if turn := strings.TrimSuffix(filepath.Base(path), ".json"); validTaskID(turn) && !s.turnRunning(turn) && os.Remove(path) == nil {
+		if id := strings.TrimSuffix(filepath.Base(path), ".json"); validTaskID(id) && !s.exchangeRunning(id) && os.Remove(path) == nil {
 			dropped++
 		}
 	}
@@ -222,17 +222,17 @@ func (s *Server) forgetTurns(sc chatScope) string {
 	if dropped == 0 {
 		return ""
 	}
-	return ", with a turn that was cut off"
+	return ", with an exchange that was cut off"
 }
 
-// sweepTurns removes what windows cut off before cutoff left, once their record is
+// sweepExchanges removes what windows cut off before cutoff left, once their record is
 // gone or as old (sessionoffer.go keeps those).
-func (s *Server) sweepTurns(cutoff time.Time) {
+func (s *Server) sweepExchanges(cutoff time.Time) {
 	windows := s.windowsDir()
 	if windows == "" {
 		return
 	}
-	root := filepath.Join(filepath.Dir(filepath.Dir(windows)), "turns", filepath.Base(windows))
+	root := filepath.Join(filepath.Dir(filepath.Dir(windows)), "exchanges", filepath.Base(windows))
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return
@@ -244,7 +244,7 @@ func (s *Server) sweepTurns(cutoff time.Time) {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
-			s.logger.Printf("turn journal: %v", err)
+			s.logger.Printf("exchange journal: %v", err)
 		}
 	}
 }

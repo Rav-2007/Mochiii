@@ -41,7 +41,7 @@ func (s *Server) runAgentTurn(
 	// stopped BETWEEN calls -- during a tool that takes half a minute -- used to
 	// run the tool to completion and pay for another model call to narrate it to
 	// nobody.
-	ctx, tw := newTurnWriter(s.withTurnJournal(ctx, promptReq), enc) // turnjournal.go
+	ctx, tw := newTurnWriter(s.withExchangeJournal(ctx, promptReq), enc) // exchangejournal.go
 	defer tw.done()
 	writeToClient := tw.write
 	// A SWARM'S TURN writes everything through one bus (swarmturn.go,
@@ -82,9 +82,8 @@ func (s *Server) runAgentTurn(
 	// join whatever the assistant text itself produced on the Done message.
 	proposals, messages := s.newTurnSink(promptReq.Mode, spec, messages)
 	proposals.clientPID = promptReq.ClientPID // bgprocess.go
-	tw.journal.watch(proposals, promptReq)    // turnjournal.go
-	// A build's task list goes to the client the moment it changes. Best
-	// effort, like every other optional notice: it must not fail the turn.
+	tw.journal.watch(proposals, promptReq)    // exchangejournal.go
+	// A build's task list goes to the client the moment it changes, best effort: it must not fail the turn.
 	proposals.onTasks = func(tasks []protocol.TaskItem) {
 		_ = writeToClient(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Tasks: tasks})
 	}

@@ -524,7 +524,7 @@ func (st *stagedWorkspace) toReal(text string) string {
 const stageMaxNotes = 20
 
 // stageMaxOfferBytes is the largest file offered for review, the bound a saved
-// diff has. The copy is read during the turn too (turnjournal.go), and the size of
+// diff has. The copy is read during the turn too (exchangejournal.go), and the size of
 // what a command wrote there is the command's to choose.
 const stageMaxOfferBytes = maxTaskDiffBytes
 

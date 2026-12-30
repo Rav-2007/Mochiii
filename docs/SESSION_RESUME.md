@@ -47,16 +47,16 @@ Which review belongs to which question was known only to the window that was cut
 
 ### A question being answered
 
-While a question runs, the daemon keeps two files under `<state>/turns/<project>/<window>/` (`daemon/turnjournal.go`), readable only by you:
+While a question runs, the daemon keeps two files under `<state>/exchanges/<project>/<window>/` (`daemon/exchangejournal.go`), readable only by you:
 
 | File | Holds | Written | Goes |
 |---|---|---|---|
-| `<turn>.json` | the question (keys removed), the answer so far, the tools used | at the start, at each tool call, and within two seconds of new text | when the turn ends |
-| `edits.json` | the edits waiting for review, by turn | after each tool call that may have changed a file | when the review ends |
+| `<id>.json` | the question (keys removed), the answer so far, the tools used | at the start, at each tool call, and within two seconds of new text | when the answer ends |
+| `edits.json` | the edits waiting for review, by exchange | after each tool call that may have changed a file | when the review ends |
 
 The second outlives the first because a terminal can also die with the review open. The terminal says when the review is over.
 
-A turn's file that no running turn owns belongs to a turn that was cut off. One daemon serves a project and knows every turn it runs, so this is a fact and not a guess. `daemon/turnsettle.go` puts it in the chat, once, the next time its window asks for anything or a launch looks for a session. The model is told that nobody chose to stop it and that its edits may never have been applied.
+A file that no running exchange (a question with its answer) owns is what a cut-off one left. One daemon serves a project and knows every exchange it runs, so this is a fact and not a guess. `daemon/exchangesettle.go` puts it in the chat, once, the next time its window asks for anything or a launch looks for a session. The model is told that nobody chose to stop it and that its edits may never have been applied.
 
 **Who stopped it.** A closed connection looks the same whether you pressed esc or your terminal was killed. The window's lock tells them apart: with it free, the turn was interrupted, and its edits are kept.
 
@@ -71,7 +71,7 @@ At worst a crash loses the last two seconds of text. In a very large project it 
 | The record and its lock, for both halves | `protocol/windowrecord.go`, `protocol/windowlock_unix.go`, `protocol/windowlock_windows.go` |
 | The capability, the offer and the request | `protocol/sessionoffer.go`, `protocol/extras.go` |
 | Finding the newest cut-off session; the sweep | `daemon/sessionoffer.go`, `daemon/chatwindow.go` |
-| A question being answered, kept and settled | `daemon/turnjournal.go`, `daemon/turnsettle.go` |
+| A question being answered, kept and settled | `daemon/exchangejournal.go`, `daemon/exchangesettle.go` |
 | The line, `/resume last`, and a service that died under an open terminal | `clients/tui/sessionresume.go` |
 
 ## Not built

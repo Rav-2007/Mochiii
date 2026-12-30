@@ -78,7 +78,7 @@ stated. *Absent*: nothing in the code.
   launch, as one line naming `/task resume` ([`RESUME_OFFER.md`](RESUME_OFFER.md),
   2026-12-10); resuming is still the user's command. Checkpoints live in memory only.
   An ordinary turn is kept as it runs, with its unreviewed edits, and comes back with
-  `/resume last` (`daemon/turnjournal.go`, [`SESSION_RESUME.md`](SESSION_RESUME.md)).
+  `/resume last` (`daemon/exchangejournal.go`, [`SESSION_RESUME.md`](SESSION_RESUME.md)).
 
 ## B. Tool registry — Built
 
