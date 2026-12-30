@@ -67,7 +67,10 @@ func newSwarmModel(t *testing.T, units []swarmUnit) *swarmModel {
 // serve starts the model; a reply may block on its request's context.
 func (m *swarmModel) serve(t *testing.T) string {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return // cancelled while it was being sent: a swarm that was stopped
+		}
 		lines := m.reply(r.Context(), body)
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, line := range lines {
@@ -874,7 +877,10 @@ func TestTheWritersShareOneProviderLane(t *testing.T) {
 		most = max(most, inFlight)
 		mu.Unlock()
 		defer func() { mu.Lock(); inFlight--; mu.Unlock() }()
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return // cancelled while it was being sent: a swarm that was stopped
+		}
 		lines := m.reply(r.Context(), body)
 		time.Sleep(20 * time.Millisecond) // long enough for a second call to arrive if it is not held back
 		w.Header().Set("Content-Type", "text/event-stream")

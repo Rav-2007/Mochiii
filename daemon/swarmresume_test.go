@@ -260,3 +260,21 @@ func TestAShutdownMidSwarmIsRecordedAsInterrupted(t *testing.T) {
 		t.Errorf("a cut-off swarm stands as %q", got)
 	}
 }
+
+// A UNIT THE STOP CAUGHT BEFORE IT STARTED IS STILL TO DO, not failed: nothing was
+// tried, and a resume runs it. FOUND 2026-12-30 by CI on Windows: a stop between
+// one unit's end and the next one's start recorded that next unit as failed.
+func TestAUnitTheStopKeptFromStartingIsStillToDo(t *testing.T) {
+	r, h, stop := recordedRun(t)
+	if _, err := act(t, r, map[string]any{"action": "plan", "units": fourUnits}); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	r.startUnits([]string{"c1"})
+	if l := saved(t, r); l.Status["c1"] != unitPlanned || l.Attempts["c1"] != 0 {
+		t.Errorf("c1 is %s after %d tries, want planned and none: %s", l.Status["c1"], l.Attempts["c1"], lastDecision(l))
+	}
+	if n := len(h.startedUnits()); n != 0 {
+		t.Errorf("%d writer(s) started in a swarm that was stopping", n)
+	}
+}

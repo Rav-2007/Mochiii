@@ -80,6 +80,8 @@ func (r *swarmRun) startUnits(ready []string) []string {
 			said = append(said, out)
 		case errors.As(err, &full), r.sup.live(childWriter) > 0:
 			return said
+		case r.sup.ctx.Err() != nil:
+			return said // the swarm is stopping: the unit never ran, and a resume starts it
 		default:
 			r.mu.Lock()
 			var l *swarmLedger
