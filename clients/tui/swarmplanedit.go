@@ -187,10 +187,10 @@ func swarmPlanOutcome(p protocol.SwarmPlan, decision, note string) string {
 // before.
 func (m chatModel) approvalBottom(keys string) (bottom, help string) {
 	if !m.onPlanCard() {
-		return m.promptBox(renderKeys(m.approvalKeysLine(keys, "n no · esc stop"))), ""
+		return m.promptBox(renderKeys(m.approvalKeysLine(keys))), ""
 	}
 	if !m.editingPlan() {
-		return m.promptBox(renderKeys(m.approvalKeysLine(swarmPlanKeys, "e change · esc drop"))), ""
+		return m.promptBox(renderKeys(m.planKeysLine())), ""
 	}
 	return m.promptBox(m.planEditorLine()), renderKeys(swarmPlanEditKeys)
 }

@@ -53,19 +53,28 @@ func TestALongEditIsReviewedFromItsBeginning(t *testing.T) {
 	}
 }
 
-// AN EDIT THAT WAS NOT ALL SHOWN IS NOT APPLIED. Skipping it, and stopping the
-// review, stay one key away throughout.
-func TestALongEditIsNotAppliedBeforeItWasAllShown(t *testing.T) {
+// A LONG EDIT IS APPLIED FROM ITS FIRST SCREEN (approvalview.go; the owner,
+// 2026-12-30): y does not wait for the diff to be scrolled to its end.
+func TestALongEditIsAppliedWithoutScrolling(t *testing.T) {
 	m, root := longEditReview(t)
+	if m.approvalUnread() == 0 {
+		t.Fatal("the edit fits a 24-row screen; the test proves nothing")
+	}
 	m = pressRune(t, m, 'y')
-	if m.state != stateEditReview {
-		t.Fatalf("y left the review (state %v) with most of the edit never shown", m.state)
+	if m.state != stateIdle {
+		t.Fatalf("y did not apply the edit from its first screen; state = %v", m.state)
 	}
-	if got := readFileString(t, filepath.Join(root, "foo.go")); strings.Contains(got, "new_") {
-		t.Fatalf("the edit was written to disk before it had been shown")
+	if got := readFileString(t, filepath.Join(root, "foo.go")); !strings.Contains(got, "LAST-LINE") {
+		t.Errorf("foo.go does not hold the edit:\n%s", got)
 	}
+}
+
+// ITS KEY LINE has every answer and how much is below the screen, and skipping
+// it leaves the file alone.
+func TestALongEditIsSkippedFromItsFirstScreen(t *testing.T) {
+	m, root := longEditReview(t)
 	screen := ansi.Strip(m.View())
-	for _, want := range []string{"more line", "n skip", "q cancel"} {
+	for _, want := range []string{reviewHelpText, "more lines"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the key line does not show %q:\n%s", want, screen)
 		}
@@ -74,6 +83,9 @@ func TestALongEditIsNotAppliedBeforeItWasAllShown(t *testing.T) {
 	skipped := pressRune(t, m, 'n')
 	if skipped.state != stateIdle {
 		t.Fatalf("n did not skip the edit; state = %v", skipped.state)
+	}
+	if got := readFileString(t, filepath.Join(root, "foo.go")); strings.Contains(got, "new_") {
+		t.Fatalf("a skipped edit was written to disk")
 	}
 	if summary := lastSystemText(skipped.turns); !strings.Contains(summary, "0 applied, 1 skipped") {
 		t.Errorf("summary = %q, want the edit skipped", summary)
@@ -90,8 +102,8 @@ func TestALongEditIsNotAppliedBeforeItWasAllShown(t *testing.T) {
 	}
 }
 
-// READING IT TO THE END IS WHAT ALLOWS APPLYING IT.
-func TestReadingAnEditToItsEndAllowsApplyingIt(t *testing.T) {
+// READING IT TO THE END FIRST STILL WORKS, and reaches the last line.
+func TestReadingAnEditToItsEndThenApplyingIt(t *testing.T) {
 	m, root := longEditReview(t)
 
 	sawLast := false

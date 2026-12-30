@@ -2233,7 +2233,10 @@ When Mochiii asks to write a file, the card says what it will do in words —
 themselves: what is taken out on a red ground, what is put in on a green one, each
 with `-` or `+` and, where it is known, its line number. The edit
 review (`Edit 1 of 2: main.go · lines 1-2`) draws its lines the same way, numbered
-from where they are in the file. Every character of the edit is shown. A call with
+from where they are in the file. Every character of the edit is shown, from its
+beginning. When it is longer than the screen, the key line says how many lines are
+below (`↓ 250 more lines`) and `↑` `↓` `PgUp` `PgDn` scroll it; `y` works at once,
+whether you scroll or not. A call with
 anything beyond the path, the old text and the new text is shown with its arguments
 written out, as any other call is. The step that records your answer names the file:
 `✓ Approved new file trail/login.html`.

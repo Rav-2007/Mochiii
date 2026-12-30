@@ -2439,10 +2439,10 @@ func (m chatModel) handleReviewKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.String() {
 	case "y":
-		// Not before all of the edit has been on screen (approvalview.go).
-		if m.approvalUnread() > 0 {
-			return m, nil
-		}
+		// From the first screen of the edit, however long it is: scrolling is
+		// for whoever wants to read on, not a condition of saying yes. The key
+		// line says how much is below (approvalKeysLine, approvalview.go), and
+		// an applied edit is backed up and can be undone.
 		return m.applyCurrentReviewEdit()
 	case "n":
 		m.reviewSkipped++
@@ -2488,13 +2488,13 @@ func (m chatModel) handleApprovalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	switch msg.String() {
-	case "y", "a", "s":
-		// Not before all of the question has been on screen (approvalview.go).
-		if m.approvalUnread() > 0 {
-			return m, nil
-		}
-	}
+	// A YES IS NOT HELD UNTIL THE QUESTION WAS SCROLLED TO ITS END (the owner,
+	// 2026-12-30: y on a 282-line new file did nothing until all of it had been
+	// paged through, and read as a broken key). The question is still shown from
+	// its beginning, and the key line still says how many lines are below the
+	// screen (approvalview.go). What holds a yes back is only what is above: a
+	// letter that was typed as text. A swarm's plan card keeps its own rule,
+	// the whole plan before enter (swarmplanedit.go).
 	switch msg.String() {
 	case "y":
 		return m.answerApproval(protocol.ApprovalApprove)
@@ -3124,7 +3124,7 @@ func (m chatModel) view() string { // View (inline.go) draws nothing once quitti
 	var bottomLine, help string
 	if m.state == stateEditReview && m.reviewPrepared != nil {
 		bottomLine = m.promptBox(assistantStyle.Render(fmt.Sprintf("Apply edit %d of %d to %s ?", m.reviewIndex+1, len(m.reviewBlocks), sanitizeText(m.reviewPrepared.Block.FilePath))))
-		help = renderKeys(m.approvalKeysLine(reviewHelpText, "n skip · q cancel remaining"))
+		help = renderKeys(m.approvalKeysLine(reviewHelpText))
 	} else if m.state == stateToolApproval && m.pendingApproval != nil {
 		// The keys, and only the keys: the question is already on screen.
 		keys := approvalHelpText
