@@ -90,7 +90,10 @@ func fakeDaemonRecordingPrompts(t *testing.T, workspace string) <-chan string {
 }
 
 // startTUIRecording is startTUI against that daemon, at the prompt and ready.
-func startTUIRecording(t *testing.T) (*screen, *os.File, <-chan string) {
+// extraEnv is added to the subprocess's environment, which is the only way a
+// test here can reach a package var the real binary reads at startup, since
+// the client runs in its own process (typedpaste.go, MOCHIII_PASTE_GAP_MS).
+func startTUIRecording(t *testing.T, extraEnv ...string) (*screen, *os.File, <-chan string) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("builds a binary and starts a subprocess")
@@ -111,6 +114,7 @@ func startTUIRecording(t *testing.T) (*screen, *os.File, <-chan string) {
 	cmd := exec.Command(bin, "--workspace", real)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "HOME="+t.TempDir())
+	cmd.Env = append(cmd.Env, extraEnv...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("starting the client: %v", err)
@@ -178,7 +182,13 @@ func TestAMultiLinePasteIsOneQuestionInARealTerminal(t *testing.T) {
 // its newlines as one stream of keys (2026-12-10, a user's screenshot: the
 // article's first paragraph was sent alone). typedpaste.go.
 func TestAPasteSentAsTypingIsOneQuestionInARealTerminal(t *testing.T) {
-	sc, master, prompts := startTUIRecording(t)
+	// The subprocess measures the gap between keys with a clock that a render
+	// or a GC pause between two of a paste's keys can stretch past the 8ms
+	// default, which once made this test submit the first line (a ~5-40% flake).
+	// A paste's keys really do arrive close together, so a wide gap matches a
+	// real terminal while swamping that scheduling noise; the 8ms discrimination
+	// itself is unit-tested deterministically in typedpaste_test.go.
+	sc, master, prompts := startTUIRecording(t, "MOCHIII_PASTE_GAP_MS=400")
 	_, _ = master.Write([]byte("first paragraph.\r\rsecond paragraph.\rthird line"))
 	noPromptFor(t, prompts, 1500*time.Millisecond, "a typed paste's newlines")
 	if !sc.waitFor("third line", 5*time.Second) {

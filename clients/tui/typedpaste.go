@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"strconv"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -37,6 +39,23 @@ const promptCharLimit = 32000
 // paste. Tests of this package that type and press Enter in the same
 // microsecond set it to zero (TestMain).
 var typedPasteGap = 8 * time.Millisecond
+
+// typedPasteGapEnv widens typedPasteGap, in milliseconds, at startup. A paste
+// over a slow link (SSH, a multiplexer) can arrive with more than a few
+// milliseconds between its keys, so a terminal that still submits a pasted
+// first line has this escape hatch. It is also the only seam a test driving
+// the real binary as a subprocess has, since it cannot set the var directly
+// (paste_pty_test.go). Unset, empty or unparseable keeps the 8ms default; a
+// value below zero is ignored, and zero turns the heuristic off.
+const typedPasteGapEnv = "MOCHIII_PASTE_GAP_MS"
+
+// pinTypedPasteGap applies typedPasteGapEnv. Main calls it at startup, beside
+// the other pin* calls; tests never do, so their own typedPasteGap stands.
+func pinTypedPasteGap() {
+	if ms, err := strconv.Atoi(os.Getenv(typedPasteGapEnv)); err == nil && ms >= 0 {
+		typedPasteGap = time.Duration(ms) * time.Millisecond
+	}
+}
 
 // typedPasteState is when the last two keys arrived, whatever they were.
 type typedPasteState struct {
