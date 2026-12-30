@@ -677,8 +677,8 @@ first when the chat is not saved — **"This chat is not saved and will be erase
 quit?"** — `s` saves and then quits, `q` quits and erases it, Esc stays, and ctrl+c again
 quits and erases. ctrl+c and `/exit` ask the same. **A session that was cut off** -- a crash,
 a reboot, a closed window, a dropped connection -- is not erased: the next launch says so in
-one line, and `/resume last` goes on with it, for up to seven days
-([`SESSION_RESUME.md`](SESSION_RESUME.md)). The VS Code panel has its own chat
+one line, and `/resume last` goes on with it, for up to seven days, with a question that was
+being answered and its unreviewed edits ([`SESSION_RESUME.md`](SESSION_RESUME.md)). The VS Code panel has its own chat
 (since 1.6.0), so a new launch leaves the panel's chat as it was. If the daemon does
 not answer when the old chat is to be erased, the launch shows that chat as it was and says
 so in one line: when it began, how many turns it holds, how many of them are on screen, and

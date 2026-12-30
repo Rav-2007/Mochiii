@@ -455,8 +455,8 @@ func (m *chatModel) showChat(arg string) string {
 // REPLACED, so when it is not saved the first resume only says so -- the same
 // command again goes ahead, as a second ctrl+n does.
 func (m chatModel) resumeChat(arg string) (tea.Model, tea.Cmd) {
-	if next, ok := m.resumeCutOff(arg); ok { // /resume last (sessionresume.go)
-		return next, nil
+	if next, cmd, ok := m.resumeCutOff(arg); ok { // /resume last (sessionresume.go)
+		return next, cmd
 	}
 	id, problem := m.chatIDFor(arg, false)
 	if problem == "" && m.resumeArmed != id && m.currentChatUnsaved() {
@@ -569,6 +569,8 @@ func incompleteReason(reason string) string {
 		return "the provider failed mid-answer"
 	case protocol.IncompleteContentFilter:
 		return "a content filter stopped it"
+	case protocol.IncompleteInterrupted:
+		return "it was interrupted"
 	}
 	return "it did not finish"
 }

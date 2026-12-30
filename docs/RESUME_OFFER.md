@@ -90,4 +90,4 @@ Nothing is written to decide it: the ledger is read, never rewritten.
   - **Why not:** the same line could cover it, but tasks saved before the review record (#168) have no `review.json`, so it would misfire on them.
   - **What would settle it:** measuring how often it happens first.
 - **Resuming on its own; VS Code.**
-- **Saving an interrupted ordinary turn; keeping checkpoints on disk.**
+- **Keeping checkpoints on disk.** (An interrupted ordinary turn is saved since 2026-12-30: [`SESSION_RESUME.md`](SESSION_RESUME.md).)

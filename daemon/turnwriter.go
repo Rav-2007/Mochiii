@@ -32,19 +32,25 @@ type turnWriter struct {
 	// as a turn that failed. "context canceled" is what shutdown looks like too,
 	// and an operator reading the log should not have to guess which happened.
 	gone bool
+	// journal keeps the turn on disk as it is written (turnjournal.go); nil for a
+	// turn that is not kept.
+	journal *turnJournal
 }
 
 // newTurnWriter returns the turn's own cancellable context and its writer. The
 // caller defers w.done().
 func newTurnWriter(ctx context.Context, enc *json.Encoder) (context.Context, *turnWriter) {
 	ctx, cancel := context.WithCancel(ctx)
-	return ctx, &turnWriter{enc: enc, cancel: cancel}
+	j := journalFrom(ctx)
+	j.stopsWith(cancel)
+	return ctx, &turnWriter{enc: enc, cancel: cancel, journal: j}
 }
 
 // write sends one message. A failure means the answer has nowhere left to go --
 // either the peer hung up, or it has not drained a byte for a full idle
 // timeout, and neither is a state to keep working through.
 func (w *turnWriter) write(resp protocol.TokenResponse) error {
+	w.journal.saw(resp)
 	if err := w.enc.Encode(resp); err != nil {
 		w.gone = true
 		w.cancel()
@@ -53,8 +59,12 @@ func (w *turnWriter) write(resp protocol.TokenResponse) error {
 	return nil
 }
 
-// clientGone reports whether a write has failed this turn.
-func (w *turnWriter) clientGone() bool { return w.gone }
+// clientGone reports whether a write has failed this turn, or another terminal has
+// taken over the session of one that is gone.
+func (w *turnWriter) clientGone() bool { return w.gone || w.journal.abandoned() }
 
-// done releases the turn's context.
-func (w *turnWriter) done() { w.cancel() }
+// done releases the turn's context and ends its journal.
+func (w *turnWriter) done() {
+	w.cancel()
+	w.journal.done()
+}

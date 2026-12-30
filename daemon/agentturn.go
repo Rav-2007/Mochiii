@@ -41,7 +41,7 @@ func (s *Server) runAgentTurn(
 	// stopped BETWEEN calls -- during a tool that takes half a minute -- used to
 	// run the tool to completion and pay for another model call to narrate it to
 	// nobody.
-	ctx, tw := newTurnWriter(ctx, enc)
+	ctx, tw := newTurnWriter(s.withTurnJournal(ctx, promptReq), enc) // turnjournal.go
 	defer tw.done()
 	writeToClient := tw.write
 	// A SWARM'S TURN writes everything through one bus (swarmturn.go,
@@ -82,6 +82,7 @@ func (s *Server) runAgentTurn(
 	// join whatever the assistant text itself produced on the Done message.
 	proposals, messages := s.newTurnSink(promptReq.Mode, spec, messages)
 	proposals.clientPID = promptReq.ClientPID // bgprocess.go
+	tw.journal.watch(proposals, promptReq)    // turnjournal.go
 	// A build's task list goes to the client the moment it changes. Best
 	// effort, like every other optional notice: it must not fail the turn.
 	proposals.onTasks = func(tasks []protocol.TaskItem) {
@@ -361,7 +362,7 @@ func (s *Server) runAgentTurn(
 	// Saved BEFORE the Done, as the chat path is (server.go), so the Done can
 	// say where the shared chat now stands.
 	persist := trace.From(ctx).Begin(trace.StagePersist, trace.Tool{}, 0) // TRACE D9
-	before, after := s.persistTurnIn(ctx, s.scope(ctx), promptReq.Prompt, remembered+sources+report+summariseToolActivity(result.ToolNames), result.Incomplete)
+	before, after := s.persistTurnIn(offering(ctx, blocks), s.scope(ctx), promptReq.Prompt, remembered+sources+report+summariseToolActivity(result.ToolNames), result.Incomplete)
 	persist.End(trace.StatusOK, trace.ClassNone) // TRACE D9
 	traceDone(ctx, "", result.Incomplete)        // TRACE D9
 

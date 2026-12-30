@@ -461,6 +461,7 @@ type chatModel struct {
 	turnChatRev  string
 	chatQuiet    bool
 	resetPending bool
+	lostTurn     bool // the daemon stopped mid-turn, and has not been asked what it kept (sessionresume.go)
 
 	// preferredTier is the models.json tier name chosen via /model <name>.
 	// Empty means default routing. Sent as PromptRequest.Tier on every turn.
@@ -1179,7 +1180,7 @@ func (m chatModel) handleStreamDone() (tea.Model, tea.Cmd) {
 	// The other window wrote while this turn ran (chatRevMsg): show the chat as
 	// it now is. Not while a review is open -- the next question or focus does
 	// it then.
-	if after, ok := next.(chatModel); ok && after.chatRev == "" && after.canCatchUp() {
+	if after, ok := next.(chatModel); ok && (after.chatRev == "" || after.lostTurn) && after.canCatchUp() {
 		return after, tea.Batch(cmd, after.catchUpCmd())
 	}
 	return next, cmd
@@ -1221,7 +1222,7 @@ func (m chatModel) handleStreamErr(msg streamErrMsg) (tea.Model, tea.Cmd) {
 	// by validTurn server-side anyway.
 	if m.streamAssistant >= 0 && m.streamAssistant < len(m.turns) &&
 		strings.TrimSpace(m.turns[m.streamAssistant].text) != "" {
-		m.turns[m.streamAssistant].incomplete = protocol.IncompleteProviderError
+		m.turns[m.streamAssistant].incomplete = msg.cutOffReason() // sessionresume.go
 	} else {
 		// NOTHING STREAMED, so the branch above has no partial answer to
 		// mark -- and until this existed that meant the transcript recorded
@@ -1241,7 +1242,8 @@ func (m chatModel) handleStreamErr(msg streamErrMsg) (tea.Model, tea.Cmd) {
 	if msg.keyReplaceable {
 		return m.beginConnectForRefusedKey(msg.class, m.turnProducedNothing())
 	}
-	return m, m.input.Focus()
+	recovery := m.recoverLostTurn(msg.lost) // sessionresume.go
+	return m, tea.Batch(m.input.Focus(), recovery)
 }
 
 // turnProducedNothing reports whether the turn in flight has so far streamed
@@ -2358,6 +2360,11 @@ func (m chatModel) checkForEditBlocks() (tea.Model, tea.Cmd) {
 		return m, m.input.Focus()
 	}
 
+	return m.startReview(blocks)
+}
+
+// startReview offers blocks one at a time.
+func (m chatModel) startReview(blocks []editapply.EditBlock) (tea.Model, tea.Cmd) {
 	m.reviewBlocks = blocks
 	m.reviewIndex = 0
 	m.reviewApplied = 0
@@ -2691,7 +2698,7 @@ func (m chatModel) finishReview() (tea.Model, tea.Cmd) {
 	m.reviewIndex = 0
 	m.state = stateIdle
 	m.refreshViewport()
-	return m, tea.Batch(m.input.Focus(), m.reportTaskReview()) // a task's review reaches its ledger (experience.go)
+	return m, tea.Batch(m.input.Focus(), m.reportTaskReview(), m.reportReviewed()) // a task's review reaches its ledger (experience.go); the edits kept in case this window died can go (sessionresume.go)
 }
 
 func (m *chatModel) refreshViewport() {

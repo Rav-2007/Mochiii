@@ -39,5 +39,17 @@ func (s *Server) persistStopped(ctx context.Context, prompt, said string, tools 
 	if strings.TrimSpace(answer) == "" {
 		answer = stoppedBeforeAnswering
 	}
-	s.persistTurnIn(ctx, s.scope(ctx), prompt, answer, &protocol.IncompleteInfo{Reason: protocol.IncompleteUserCancelled})
+	reason := protocol.IncompleteUserCancelled
+	if journalFrom(ctx).cutOff() { // its terminal died: nobody stopped it (turnjournal.go)
+		reason = protocol.IncompleteInterrupted
+	}
+	s.persistTurnIn(ctx, s.scope(ctx), prompt, answer, &protocol.IncompleteInfo{Reason: reason})
+}
+
+// persistCutOff is persistStopped for the plain path, which keeps only a turn that
+// its user did not stop.
+func (s *Server) persistCutOff(ctx context.Context, prompt, said string) {
+	if journalFrom(ctx).cutOff() {
+		s.persistStopped(ctx, prompt, said, nil)
+	}
 }

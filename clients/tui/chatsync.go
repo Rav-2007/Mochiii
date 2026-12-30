@@ -49,6 +49,8 @@ type chatCaughtUpMsg struct {
 	since string
 	resp  protocol.HistoryResponse
 	err   error
+	lost  bool // it asked what the daemon kept of a turn it stopped in (sessionresume.go)
+	now   bool // right after that turn, whose exchange this transcript already shows
 }
 
 // canCatchUp reports whether the transcript may be changed under the user now:
@@ -77,12 +79,13 @@ func (m chatModel) canCatchUp() bool {
 // catchUpCmd asks the daemon, off the UI goroutine, what the chat has gained
 // since this client last looked.
 func (m chatModel) catchUpCmd() tea.Cmd {
-	since, clientName, root := m.chatRev, m.clientName, m.workspaceRoot
+	since, clientName, root, lost := m.chatRev, m.clientName, m.workspaceRoot, m.lostTurn
 	return func() tea.Msg {
 		resp, err := sendHistory(clientName, protocol.HistoryRequest{
 			Action: protocol.HistoryCurrent, Workspace: root, Since: since,
+			HistoryRequestExtras: protocol.HistoryRequestExtras{Unreviewed: lost},
 		})
-		return chatCaughtUpMsg{since: since, resp: resp, err: err}
+		return chatCaughtUpMsg{since: since, resp: resp, err: err, lost: lost}
 	}
 }
 
@@ -92,6 +95,9 @@ func (m chatModel) handleChatCaughtUp(msg chatCaughtUpMsg) (tea.Model, tea.Cmd) 
 	// question tries again.
 	if msg.err != nil || msg.since != m.chatRev || !m.canCatchUp() {
 		return m, nil
+	}
+	if msg.lost && m.lostTurn {
+		return m.showLostTurn(msg) // sessionresume.go
 	}
 	m.adoptChat(msg.resp)
 	return m, nil

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
 	"mochiii/editapply"
@@ -57,26 +58,32 @@ func sessionSays(o *protocol.SessionOffer, now time.Time) string {
 	if last := oneLineGoal(ansi.Strip(o.Last)); last != "" {
 		s += " · last: \"" + last + "\""
 	}
+	if o.Unfinished {
+		s += " (not finished)"
+	}
+	if o.Unreviewed > 0 {
+		s += fmt.Sprintf(" · %d edit%s not reviewed", o.Unreviewed, plural(o.Unreviewed))
+	}
 	return s
 }
 
 // resumeCutOff is /resume last. ok is false when arg is not for it: another word,
 // or "last" with nothing cut off and a saved chat of that name.
-func (m chatModel) resumeCutOff(arg string) (next chatModel, ok bool) {
+func (m chatModel) resumeCutOff(arg string) (next tea.Model, cmd tea.Cmd, ok bool) {
 	if !strings.EqualFold(strings.TrimSpace(arg), lastSession) {
-		return m, false
+		return m, nil, false
 	}
-	say := func(text string) (chatModel, bool) {
+	say := func(text string) (tea.Model, tea.Cmd, bool) {
 		m.appendTurn(turn{role: roleSystem, text: text})
 		m.resizeViewport()
 		m.refreshViewport()
-		return m, true
+		return m, nil, true
 	}
 	resp, err := sendHistory(m.clientName, protocol.HistoryRequest{Action: protocol.HistoryCutOff, Workspace: m.workspaceRoot})
 	o := resp.Session
 	if err != nil || o == nil {
 		if id, _ := m.chatIDFor(arg, false); id != "" {
-			return m, false
+			return m, nil, false
 		}
 		if err != nil {
 			return say("the last session could not be looked up: " + err.Error())
@@ -88,33 +95,41 @@ func (m chatModel) resumeCutOff(arg string) (next chatModel, ok bool) {
 		return say("the chat on screen is not saved -- /save keeps it; /resume last again replaces it")
 	}
 	m.resumeArmed = ""
-	switch err := m.takeOver(o.Window); {
+	kept, err := m.takeOver(o.Window)
+	switch {
 	case errors.Is(err, protocol.ErrWindowTaken), errors.Is(err, os.ErrNotExist):
 		return say("that session was just brought back in another window")
 	case err != nil:
 		return say("the last session could not be brought back, and is still kept: " + err.Error())
 	}
-	return say("↻ this is your last session again, cut off " + sessionSays(o, time.Now()))
+	note := "↻ this is your last session again, cut off " + sessionSays(o, time.Now())
+	if o.Unfinished {
+		note += "\n  its last question was not finished, and is not asked again by itself -- type continue to go on with it"
+	}
+	next, cmd = m.reviewKept(note, kept)
+	return next, cmd, true
 }
 
 // takeOver makes window's session this window's and shows its chat. When it
 // fails, this window's own chat is as it was and the session can still be claimed.
-func (m *chatModel) takeOver(window string) error {
+// It returns what the daemon kept beside the chat: edits nobody has reviewed.
+func (m *chatModel) takeOver(window string) (kept protocol.HistoryExtras, err error) {
 	dir, err := windowsDir(m.workspaceRoot)
 	if err != nil {
-		return err
+		return kept, err
 	}
 	claim, err := protocol.ClaimWindow(dir, window)
 	if err != nil {
-		return err
+		return kept, err
 	}
 	mine := daemonWindowID()
 	setDaemonWindowID(window)
-	resp, err := sendHistory(m.clientName, protocol.HistoryRequest{Action: protocol.HistoryCurrent, Workspace: m.workspaceRoot})
+	resp, err := sendHistory(m.clientName, protocol.HistoryRequest{Action: protocol.HistoryCurrent, Workspace: m.workspaceRoot,
+		HistoryRequestExtras: protocol.HistoryRequestExtras{Unreviewed: true}})
 	if err != nil {
 		setDaemonWindowID(mine)
 		claim.Release()
-		return err
+		return kept, err
 	}
 
 	// The chat that was on screen goes, as any chat /resume replaces does. Best
@@ -126,7 +141,7 @@ func (m *chatModel) takeOver(window string) error {
 
 	m.showResumed(resp)
 	m.remarkReviews(window)
-	return nil
+	return resp.HistoryExtras, nil
 }
 
 // remarkReviews gives each question its reviews' backup sessions again
@@ -166,3 +181,103 @@ func (m *chatModel) remarkReviews(window string) {
 		}
 	}
 }
+
+// reviewKept says note and, when the daemon kept edits nobody has reviewed, puts
+// them in the ordinary review: each is checked against the file as it is now, and
+// nothing is written without a yes.
+func (m chatModel) reviewKept(note string, kept protocol.HistoryExtras) (tea.Model, tea.Cmd) {
+	if n := len(kept.Unreviewed); n > 0 {
+		note += fmt.Sprintf("\n  %d edit%s it had made for you to review:", n, plural(n))
+	}
+	if kept.UnreviewedLost {
+		note += "\n  some of its edits were too large to keep"
+	}
+	if note = strings.TrimSpace(note); note != "" {
+		m.appendTurn(turn{role: roleSystem, text: note})
+	}
+	m.resizeViewport()
+	m.refreshViewport()
+	if len(kept.Unreviewed) == 0 {
+		return m, nil
+	}
+	m.gotDaemonProposals = true // so the end of the review is reported
+	return m.startReview(blocksFromWire(kept.Unreviewed))
+}
+
+// THE DAEMON CAN DIE WITH THE TERMINAL STILL OPEN. The connection then ends with
+// no Done, which used to read as the end of the answer: half an answer stood as a
+// whole one, and edits filed with a tool were gone without a word. The daemon is
+// started again now, as the next question would have done, and asked what it had
+// kept of the turn. Nothing is asked of the model.
+
+// errDaemonStopped is a connection that ended in the middle of a turn.
+var errDaemonStopped = errors.New("Mochiii's background service stopped while it was answering")
+
+// cutOffReason is why the answer that was streaming stops where it does.
+func (e streamErrMsg) cutOffReason() string {
+	if e.lost {
+		return protocol.IncompleteInterrupted
+	}
+	return protocol.IncompleteProviderError
+}
+
+// recoverLostTurn asks a daemon started again what it kept, nil when nothing was
+// lost.
+func (m *chatModel) recoverLostTurn(lost bool) tea.Cmd {
+	if !lost || !m.chatSync {
+		return nil
+	}
+	m.lostTurn, m.chatRev, m.chatQuiet = true, "", true
+	clientName, root := m.clientName, m.workspaceRoot
+	return func() tea.Msg {
+		req := protocol.HistoryRequest{Action: protocol.HistoryCurrent, Workspace: root,
+			HistoryRequestExtras: protocol.HistoryRequestExtras{Unreviewed: true}}
+		resp, err := sendHistory(clientName, req)
+		if foundNoDaemon(err) && wakeDaemon(clientName) == nil {
+			resp, err = sendHistory(clientName, req)
+		}
+		return chatCaughtUpMsg{resp: resp, err: err, lost: true, now: true}
+	}
+}
+
+// showLostTurn shows what the daemon kept of the turn it stopped in. Right after
+// it, the transcript already shows the exchange, so only the chat's revision is
+// taken; later, after another question, the chat is fetched as any other time.
+func (m chatModel) showLostTurn(msg chatCaughtUpMsg) (tea.Model, tea.Cmd) {
+	m.lostTurn = false
+	note := ""
+	if msg.now {
+		m.chatRev, m.chatQuiet = msg.resp.ChatRevision, false
+		m.state, m.statusErr = stateIdle, ""
+		note = "↻ Mochiii's background service is running again. The question above is kept as not finished -- "
+		if m.taskRunning() { // its ledger is the checkpoint (task.go)
+			m.taskStatus.State = protocol.TaskStateStopped
+			note += "the task is saved: /task resume carries on"
+		} else {
+			note += "type continue to go on with it"
+		}
+	} else {
+		m.adoptChat(msg.resp)
+		if len(msg.resp.Unreviewed) > 0 {
+			note = "↻ from the question that was cut off"
+		}
+	}
+	return m.reviewKept(note, msg.resp.HistoryExtras)
+}
+
+// reportReviewed tells the daemon that the review of a turn's edits ended, so it
+// stops keeping them; nil for edits it never sent. Its answer is not shown: at
+// worst a later /resume last offers one of them again.
+func (m chatModel) reportReviewed() tea.Cmd {
+	if !m.gotDaemonProposals {
+		return nil
+	}
+	clientName, root, send := m.clientName, m.workspaceRoot, reviewedSender
+	return func() tea.Msg {
+		_, _ = send(clientName, protocol.HistoryRequest{Action: protocol.HistoryReviewed, Workspace: root})
+		return nil
+	}
+}
+
+// reviewedSender makes the round trip; a variable so a test can watch it.
+var reviewedSender = sendHistory

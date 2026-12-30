@@ -150,7 +150,7 @@ func incompleteHistoryNote(reason string) string {
 		return "\n\n[This answer was cut off: the model provider failed partway through the turn. " +
 			"The work above is real but unfinished.]"
 	default:
-		return ""
+		return interruptedNote(reason) // turnsettle.go
 	}
 }
 

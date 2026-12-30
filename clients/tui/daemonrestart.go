@@ -20,7 +20,8 @@ import (
 // one-shot -p never arm it, because a script must hear that there is no
 // service.
 //
-// ONLY connectForQuestion STARTS ONE, and only the stream goroutine calls it.
+// ONLY connectForQuestion STARTS ONE, and only the stream goroutine calls it, and
+// the one that asks after a turn the daemon died in (wakeDaemon).
 // Every other request uses connectToDaemon, which never starts a daemon and
 // fails at once, as before. Some of those run on the UI goroutine (the
 // catch-up with the shared chat just before a question is sent, most
@@ -88,4 +89,14 @@ func connectForQuestion(st *streamTrace, clientName string, capabilities ...stri
 		return nil, fmt.Errorf("%w (starting it again failed: %v)", err, rerr)
 	}
 	return connectToDaemon(clientName, capabilities...)
+}
+
+// wakeDaemon starts the chat's daemon when none answers, for a request made off
+// the UI goroutine (sessionresume.go).
+func wakeDaemon(clientName string) error {
+	sess, err := connectForQuestion(nil, clientName)
+	if err != nil {
+		return err
+	}
+	return sess.Close()
 }

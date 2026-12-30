@@ -160,6 +160,9 @@ type streamErrMsg struct {
 	// and KeyReplaceable, empty for a failure that never got an answer.
 	class          string
 	keyReplaceable bool
+	// lost is true when the connection ended with no answer to the prompt: the
+	// daemon stopped, and may have kept the turn (sessionresume.go).
+	lost bool
 }
 
 // resetErrMsg signals that clearing conversation memory on the daemon (the
@@ -503,11 +506,12 @@ func streamPromptWith(ctx context.Context, clientName, workspace, prompt, prompt
 			if ctx.Err() != nil {
 				return
 			}
+			// No Done came, so this is not the end of an answer: the daemon stopped
+			// (sessionresume.go).
 			if errors.Is(err, io.EOF) {
-				deliver(ctx, ch, streamDoneMsg{})
-				return
+				err = errDaemonStopped
 			}
-			deliver(ctx, ch, streamErrMsg{err: err, sent: true})
+			deliver(ctx, ch, streamErrMsg{err: err, sent: true, lost: true})
 			return
 		}
 		st.answered()

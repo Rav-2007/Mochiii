@@ -201,8 +201,8 @@ type Server struct {
 	// runningTasks holds the ID of each long task a request is running
 	// (longtask.go), so a second run of the same task -- two terminals on one
 	// workspace -- is refused rather than racing the first for its ledger.
-	// The zero value is ready to use.
 	runningTasks sync.Map
+	turns        turnsInFlight // the turns being kept as they run (turnjournal.go)
 
 	// inFlight counts connections currently being handled, so shutdown can wait
 	// for them instead of exiting from under them. Serve adds before dispatching
@@ -986,7 +986,7 @@ func (s *Server) serveConn(conn net.Conn) {
 	// (turnwriter.go): a client that hung up while the model was still thinking
 	// used to be noticed only at the first answer token, after every thinking
 	// token had been generated and billed.
-	ctx, tw := newFallbackTurnWriter(ctx, enc) // fallback.go: the answer says when the backup gave it
+	ctx, tw := newFallbackTurnWriter(s.withTurnJournal(ctx, promptReq), enc) // fallback.go: the answer says when the backup gave it; turnjournal.go
 	defer tw.done()
 
 	// No tools on this path. Agent mode has its own entry point; passing nil
@@ -1060,8 +1060,8 @@ func (s *Server) serveConn(conn net.Conn) {
 		s.logger.Printf("model API: streamed %d byte(s) of reasoning alongside the answer", reasoningBytes)
 	}
 	if err != nil && tw.clientGone() {
-		// THE INTERRUPT PATH, as quiet as the agent turn's: nobody is left to
-		// send a Done to, and a turn the user stopped is not persisted.
+		// THE INTERRUPT PATH, as quiet as the agent turn's: a turn the user stopped is not persisted, one cut off is.
+		s.persistCutOff(ctx, promptReq.Prompt, full.String()) // stoppedturn.go
 		s.logger.Printf("the client went away mid-answer; stopped after %d byte(s) of reasoning and %d of answer",
 			reasoningBytes, full.Len())
 		s.stopped.hold(tally.report(decision.Slug, s.contextWindowFor(decision.Slug)))
@@ -1115,7 +1115,7 @@ func (s *Server) serveConn(conn net.Conn) {
 	// the chat rather than racing it there. After the empty-greeting check
 	// above, so what is persisted carries that incomplete reason too.
 	persist := trace.From(ctx).Begin(trace.StagePersist, trace.Tool{}, 0) // TRACE D9
-	before, after := s.persistTurnIn(ctx, s.scope(ctx), promptReq.Prompt, full.String(), incomplete)
+	before, after := s.persistTurnIn(offering(ctx, blocks), s.scope(ctx), promptReq.Prompt, full.String(), incomplete)
 	persist.End(trace.StatusOK, trace.ClassNone) // TRACE D9
 	traceDone(ctx, "", incomplete)               // TRACE D9
 	done := protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Done: true, EditProposals: editProposalsFromBlocks(blocks), EditRejections: rejections, Incomplete: incomplete,
@@ -1638,7 +1638,7 @@ func (s *Server) resetPersistedHistory(sc chatScope) string {
 	if archive, err := s.archiveForScope(sc); err == nil {
 		archive.clearLink()
 	}
-	s.logger.Printf("persisted history cleared (%s)%s", sc.Surface, dropFolded(sc)) // and what its folds kept (foldkeep.go)
+	s.logger.Printf("persisted history cleared (%s)%s", sc.Surface, dropFolded(sc)+s.forgetTurns(sc)) // and what its folds kept (foldkeep.go), and its turns (turnsettle.go)
 	return s.chatReplacedLocked(ctx, sc)
 }
 
