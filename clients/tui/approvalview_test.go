@@ -76,44 +76,77 @@ func TestALongApprovalQuestionIsShownFromItsBeginning(t *testing.T) {
 	}
 }
 
-// A QUESTION THAT WAS NOT ALL SHOWN CANNOT BE ANSWERED YES.
+// A LONG QUESTION IS ANSWERED FROM ITS FIRST SCREEN (the owner, 2026-12-30).
 //
-// Refusing stays one key away throughout: the gate is on agreeing to what has
-// not been on screen, never on declining it.
-func TestAnApprovalIsNotGrantedBeforeItWasAllShown(t *testing.T) {
-	for _, key := range []rune{'y', 'a'} {
+// Until then y and a did nothing before every line had been scrolled past, and
+// on a 282-line new file that read as a broken key. The keys are on the key
+// line from the start, beside how much of the question is below the screen.
+func TestALongApprovalIsAnsweredWithoutScrolling(t *testing.T) {
+	for key, want := range map[rune]string{
+		'y': protocol.ApprovalApprove,
+		'a': protocol.ApprovalApproveForTurn,
+		'n': protocol.ApprovalDeny,
+	} {
 		t.Run(string(key), func(t *testing.T) {
 			m, reply := sizedApprovalModel(t, 80, 24, longLaneBRequest())
-			m = pressRune(t, m, key)
+			if m.approvalUnread() == 0 {
+				t.Fatal("the question fits a 24-row screen; the test proves nothing")
+			}
+			pressRune(t, m, key)
 			select {
 			case got := <-reply:
-				t.Fatalf("%q answered %q while most of the question had never been on screen", key, got)
-			default:
-			}
-			if m.state != stateToolApproval {
-				t.Fatalf("%q dismissed the question without answering it", key)
-			}
-			// All of it, at 80 columns: how much is unread, and the way out.
-			for _, want := range []string{"more line", "n no", "esc stop"} {
-				if screen := ansi.Strip(m.View()); !strings.Contains(screen, want) {
-					t.Errorf("the key line does not show %q at 80 columns:\n%s", want, screen)
+				if got != want {
+					t.Errorf("%q sent %q, want %q", key, got, want)
 				}
+			default:
+				t.Fatalf("%q did nothing on the first screen of a long question", key)
 			}
 		})
 	}
-
-	t.Run("n still refuses", func(t *testing.T) {
-		m, reply := sizedApprovalModel(t, 80, 24, longLaneBRequest())
-		pressRune(t, m, 'n')
-		if got := <-reply; got != protocol.ApprovalDeny {
-			t.Errorf("n sent %q, want %q", got, protocol.ApprovalDeny)
-		}
-	})
 }
 
-// READING TO THE END, A PAGE AT A TIME, IS WHAT UNLOCKS THE ANSWER -- and the
-// end is really the end: the last word of the arguments has been on screen.
-func TestReadingAnApprovalToItsEndAllowsTheAnswer(t *testing.T) {
+// THE REPORTED CASE: a new file of 282 lines, drawn as code under its card.
+func TestALongNewFileIsCreatedFromItsFirstScreen(t *testing.T) {
+	req := editRequest(t, "propose_edit", map[string]string{
+		"path": "medical-portal/index.html", "search": "", "replace": strings.Repeat("<p>line</p>\n", 282),
+	})
+	m, reply := sizedApprovalModel(t, 183, 45, req)
+	screen := ansi.Strip(m.View())
+	for _, want := range []string{"Create medical-portal/index.html · 282 lines ?", approvalHelpText + " · ↓ "} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the screen does not show %q:\n%s", want, screen)
+		}
+	}
+	pressRune(t, m, 'y')
+	select {
+	case got := <-reply:
+		if got != protocol.ApprovalApprove {
+			t.Errorf("y sent %q, want %q", got, protocol.ApprovalApprove)
+		}
+	default:
+		t.Fatal("y did nothing on the first screen of a long new file")
+	}
+}
+
+// THE KEY LINE SAYS HOW MUCH IS BELOW THE SCREEN, whole at 80 columns, for as
+// long as something is: a yes to lines nobody scrolled to is the person's to
+// give, and not to give unknowingly.
+func TestALongApprovalSaysHowMuchIsBelowTheScreen(t *testing.T) {
+	m, _ := sizedApprovalModel(t, 80, 24, longLaneBRequest())
+	for _, keys := range []string{approvalHelpText, approvalSpecHelpText, reviewHelpText} {
+		line := ansi.Strip(m.promptBox(renderKeys(m.approvalKeysLine(keys))))
+		if want := fmt.Sprintf("↓ %d more lines", m.approvalUnread()); !strings.Contains(line, want) {
+			t.Errorf("%q: the key line does not show %q at 80 columns:\n%s", keys, want, line)
+		}
+	}
+	if screen := ansi.Strip(m.View()); !strings.Contains(screen, "y yes") || !strings.Contains(screen, "more lines") {
+		t.Errorf("the screen does not offer y beside what is below it:\n%s", screen)
+	}
+}
+
+// READING TO THE END, A PAGE AT A TIME, TAKES THE COUNT AWAY -- and the end is
+// really the end: the last word of the arguments has been on screen.
+func TestReadingAnApprovalToItsEnd(t *testing.T) {
 	m, reply := sizedApprovalModel(t, 80, 24, longLaneBRequest())
 
 	sawLast := false
@@ -127,8 +160,8 @@ func TestReadingAnApprovalToItsEndAllowsTheAnswer(t *testing.T) {
 	if !sawLast {
 		t.Fatalf("the question counts as read, but its last word was never on screen")
 	}
-	if screen := ansi.Strip(m.View()); !strings.Contains(screen, "y yes") {
-		t.Errorf("the keys are not offered once the question has been read:\n%s", screen)
+	if screen := ansi.Strip(m.View()); !strings.Contains(screen, approvalHelpText) || strings.Contains(screen, "more line") {
+		t.Errorf("the key line after the whole question was read:\n%s", screen)
 	}
 
 	pressRune(t, m, 'y')
@@ -142,21 +175,16 @@ func TestReadingAnApprovalToItsEndAllowsTheAnswer(t *testing.T) {
 	}
 }
 
-// JUMPING PAST THE MIDDLE IS NOT READING IT. A mouse wheel or a resize can put
-// the end on screen without the lines between ever having been there.
+// JUMPING PAST THE MIDDLE IS NOT READING IT: the count stays. A mouse wheel or
+// a resize can put the end on screen without the lines between ever having
+// been there.
 func TestSkippingTheMiddleOfAnApprovalDoesNotCountAsReadingIt(t *testing.T) {
-	m, reply := sizedApprovalModel(t, 80, 24, longLaneBRequest())
+	m, _ := sizedApprovalModel(t, 80, 24, longLaneBRequest())
 	m.viewport.GotoBottom()
 	m.noteApprovalShown()
 
 	if m.approvalUnread() == 0 {
 		t.Fatalf("jumping to the end marked the whole question as read")
-	}
-	pressRune(t, m, 'y')
-	select {
-	case got := <-reply:
-		t.Fatalf("y answered %q after a jump to the end", got)
-	default:
 	}
 }
 
