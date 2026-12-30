@@ -1144,6 +1144,7 @@ func (f *mdFlow) flushWord() {
 	if len(f.word) == 0 {
 		return
 	}
+	f.linkWord() // an address nothing marked as one (addresslink.go)
 	switch {
 	case f.w > 0 && f.w+f.spaces+f.wordW > f.avail:
 		f.newline()

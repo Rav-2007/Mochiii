@@ -347,7 +347,8 @@ var notYetPorted = map[string]string{
 	// Scheduled jobs (2026-12-10) are the terminal's by the owner's decision:
 	// `mochiii jobs` makes them, and /jobs reads their runs. Windows comes
 	// before the extension.
-	"jobs": "scheduled jobs are terminal-first (owner, 2026-12-10); the extension gets /jobs after Windows has jobs",
+	"servers": "terminal only until the owner asks for VS Code work again (2026-12-22)",
+	"jobs":    "scheduled jobs are terminal-first (owner, 2026-12-10); the extension gets /jobs after Windows has jobs",
 	// Rewind (2026-12-11) is the terminal plan's PR 6, terminal only by its
 	// approved scope: the extension applies its edits through its own review,
 	// whose sessions it would have to record the same way first.

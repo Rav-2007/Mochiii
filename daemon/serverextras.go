@@ -112,6 +112,12 @@ func (s *Server) handleConnectOrMCP(ctx context.Context, enc *json.Encoder, raw 
 		s.handleFiles(ctx, enc, filesReq)
 		return
 	}
+	// What the agent left running (devservers.go): a command line is not logged
+	// from here either.
+	if isDevServersRequest(raw) {
+		s.handleDevServersRaw(ctx, enc, raw)
+		return
+	}
 	if isLocalRequest(raw) {
 		var localReq protocol.LocalRequest
 		if err := json.Unmarshal(raw, &localReq); err != nil {

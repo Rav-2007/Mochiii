@@ -95,7 +95,7 @@ var slashCatalog = []slashDef{
 	{Name: "resume", Kind: slashLocal, Summary: "continue a saved chat (/resume <name or number>)"},
 	{Name: "history", Kind: slashLocal, Summary: "saved chats: list them, read one (/history <n>), /history delete <n>"},
 	{Name: "usage", Kind: slashLocal, Summary: "tokens and cost this session, and how full the context is"},
-	{Name: "budget", Kind: slashLocal, Summary: "spending limits for this session and today (/budget more raises one that is near)"}, {Name: "jobs", Kind: slashLocal, Summary: "this project's scheduled jobs and their last runs (/jobs <name> shows one's answer; mochiii jobs add makes one)"},
+	{Name: "budget", Kind: slashLocal, Summary: "spending limits for this session and today (/budget more raises one that is near)"}, {Name: "jobs", Kind: slashLocal, Summary: "this project's scheduled jobs and their last runs (/jobs <name> shows one's answer; mochiii jobs add makes one)"}, {Name: "servers", Kind: slashLocal, Summary: "the local servers Mochiii started: their addresses; /servers open, restart or stop <id> (ctrl+o opens the latest)"},
 	{Name: "remember", Kind: slashLocal, Summary: "keep a fact or an instruction for every later chat in this project (/remember <text>)", NeedsArgs: true},
 	{Name: "rules", Kind: slashLocal, Summary: "the rules saved for this project, numbered"},
 	{Name: "forget", Kind: slashLocal, Summary: "remove a saved rule (/forget <number>)", NeedsArgs: true},
@@ -297,6 +297,7 @@ func formatSlashHelp() string {
 	b.WriteString("  enter, in a turn  queue the next question: sent when the answer ends; a stop or a failure pauses the queue\n")
 	b.WriteString("  ctrl+c         stop the turn in flight, or quit when nothing is running (asks first if this chat is not saved)\n")
 	b.WriteString("  ctrl+n         start a new chat (same as /clear); /save first to keep this one\n")
+	b.WriteString("  ctrl+o         open the running local server in your browser (/servers lists them)\n")
 	b.WriteString("  ctrl+space     auto-approve on or off (same as /auto); off at every start\n")
 	b.WriteString("  shift+enter    a new line in the question (alt+enter or ctrl+j where the terminal sends shift+enter as enter)\n")
 	if helpInline {
