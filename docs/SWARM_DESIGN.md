@@ -41,8 +41,7 @@ Three measured lessons shape the rest:
    - **What still goes to the person:** everything auto-approve asks about, namely credentials, the user's
      accounts and keys (gh, ssh, aws, npm publish, a keyed MCP server), sends other than curl and git push,
      deletes, decoded text given to a shell, anything set to run later, and `MOCHIII.md`.
-   - **Lifetime:** in memory only. It ends with the swarm and is never saved. `/swarm resume` gives it again
-     ([Resuming](#resuming)).
+   - **Lifetime:** in memory only. It ends with the swarm and is never saved. `/swarm resume` gives it again ([Resuming](#resuming)).
    - **The plan card says it in one line:** "Workers run under auto-approve's rule; they stop for
      credentials, accounts and deletes."
 2. **When a worker reaches one of those questions, only that worker pauses.** Its question waits in the
@@ -51,40 +50,6 @@ Three measured lessons shape the rest:
 3. **The first version has all four extras:** the hypothesis race, the shared notes, new units proposed
    during the run, and steering one worker from the terminal. Each is on inside `/swarm` and has its own
    setting to turn it off. None of them changes anything outside `/swarm`.
-
-## Resuming
-
-Owner's decision, 2026-12-30: **one resume is enough**, not a yes for each agent. Built the same day
-(`daemon/swarmresume.go`).
-
-A swarm that was cut off is named at the next launch, once, for seven days:
-
-```text
-↻ Your swarm "add user accounts" was interrupted 5m ago when Mochiii stopped · 1 of 3 units done
-  /swarm resume carries on · /swarm review shows where it stood
-```
-
-**Typing `/swarm resume` is the yes** for the rest of the plan. It gives the swarm grant again, before any
-worker starts, and one line says what it covers:
-
-```text
-▸ swarm — resuming: 1 done (kept) · 2 to do: the API, the tests · $0.31 of $0.50 left. Workers run under
-  auto-approve's rule; they stop for credentials, accounts and deletes.
-```
-
-Before this, the plan was already in the ledger, so no plan card came, nothing gave the grant, and in manual
-mode every edit and command of every worker was asked about.
-
-- **Why that is a yes to this plan.** Units enter a ledger only after the person's yes to them. A swarm cut off
-  before its plan was approved has none: it gets no grant, and its plan card comes as in a new swarm.
-- **No wider than the plan card's yes.** Credentials, accounts, sends, deletes and any new plan still ask. The
-  whole diff is still reviewed at the end.
-- **Nothing about permission is saved.** The ledger says what was planned, never that it may run.
-- **What is kept and what is run again.** Done units stay done and their merged work is built on. A unit that
-  was being worked on starts again in a fresh copy, and that try is not counted against it. Money and calls
-  already spent stay spent.
-- **One run of a swarm at a time.** Resuming a swarm that is running in another terminal is refused. One whose
-  terminal was just killed is waited for, for up to ten seconds.
 
 ## How a swarm runs
 
@@ -825,3 +790,37 @@ it. daemon/swarmguard.go implements them.
   - With auto-approve on: a card the person answers.
   - With auto-approve off: the client answers it, and the review lists the unit, with who proposed it and why
     (the owner's choice, 2026-12-26).
+
+## Resuming
+
+Owner's decision, 2026-12-30: **one resume is enough**, not a yes for each agent. Built the same day
+(`daemon/swarmresume.go`).
+
+A swarm that was cut off is named at the next launch, once, for seven days:
+
+```text
+↻ Your swarm "add user accounts" was interrupted 5m ago when Mochiii stopped · 1 of 3 units done
+  /swarm resume carries on · /swarm review shows where it stood
+```
+
+**Typing `/swarm resume` is the yes** for the rest of the plan. It gives the swarm grant again, before any
+worker starts, and one line says what it covers:
+
+```text
+▸ swarm — resuming: 1 done (kept) · 2 to do: the API, the tests · $0.31 of $0.50 left. Workers run under
+  auto-approve's rule; they stop for credentials, accounts and deletes.
+```
+
+Before this, the plan was already in the ledger, so no plan card came, nothing gave the grant, and in manual
+mode every edit and command of every worker was asked about.
+
+- **Why that is a yes to this plan.** Units enter a ledger only after the person's yes to them. A swarm cut off
+  before its plan was approved has none: it gets no grant, and its plan card comes as in a new swarm.
+- **No wider than the plan card's yes.** Credentials, accounts, sends, deletes and any new plan still ask. The
+  whole diff is still reviewed at the end.
+- **Nothing about permission is saved.** The ledger says what was planned, never that it may run.
+- **What is kept and what is run again.** Done units stay done and their merged work is built on. A unit that
+  was being worked on starts again in a fresh copy, and that try is not counted against it. Money and calls
+  already spent stay spent.
+- **One run of a swarm at a time.** Resuming a swarm that is running in another terminal is refused. One whose
+  terminal was just killed is waited for, for up to ten seconds.
