@@ -28,12 +28,13 @@ const (
 	jobLaunchWindow = 7 * 24 * time.Hour
 )
 
-// noteAtLaunch adds the launch's lines: a session that was cut off
-// (sessionresume.go), a long task that was
-// (taskoffer.go), then this project's job runs not shown yet.
+// noteAtLaunch adds the launch's lines: a session, a long task and a swarm that
+// were cut off (sessionresume.go, taskoffer.go, swarmoffer.go), then this
+// project's job runs not shown yet.
 func (m *chatModel) noteAtLaunch(x protocol.HandshakeExtras, now time.Time) {
 	m.noteSessionOffer(x.SessionOffer, now)
 	m.noteTaskOffer(x.TaskOffer, now)
+	m.noteSwarmOffer(x.SwarmOffer, now)
 	if note := jobRunsNote(m.workspaceRoot, now); note != "" {
 		m.appendTurn(turn{role: roleSystem, text: note})
 	}

@@ -41,7 +41,8 @@ Three measured lessons shape the rest:
    - **What still goes to the person:** everything auto-approve asks about, namely credentials, the user's
      accounts and keys (gh, ssh, aws, npm publish, a keyed MCP server), sends other than curl and git push,
      deletes, decoded text given to a shell, anything set to run later, and `MOCHIII.md`.
-   - **Lifetime:** in memory only. It ends with the swarm and is never saved. A resumed swarm asks again.
+   - **Lifetime:** in memory only. It ends with the swarm and is never saved. `/swarm resume` gives it again
+     ([Resuming](#resuming)).
    - **The plan card says it in one line:** "Workers run under auto-approve's rule; they stop for
      credentials, accounts and deletes."
 2. **When a worker reaches one of those questions, only that worker pauses.** Its question waits in the
@@ -50,6 +51,40 @@ Three measured lessons shape the rest:
 3. **The first version has all four extras:** the hypothesis race, the shared notes, new units proposed
    during the run, and steering one worker from the terminal. Each is on inside `/swarm` and has its own
    setting to turn it off. None of them changes anything outside `/swarm`.
+
+## Resuming
+
+Owner's decision, 2026-12-30: **one resume is enough**, not a yes for each agent. Built the same day
+(`daemon/swarmresume.go`).
+
+A swarm that was cut off is named at the next launch, once, for seven days:
+
+```text
+↻ Your swarm "add user accounts" was interrupted 5m ago when Mochiii stopped · 1 of 3 units done
+  /swarm resume carries on · /swarm review shows where it stood
+```
+
+**Typing `/swarm resume` is the yes** for the rest of the plan. It gives the swarm grant again, before any
+worker starts, and one line says what it covers:
+
+```text
+▸ swarm — resuming: 1 done (kept) · 2 to do: the API, the tests · $0.31 of $0.50 left. Workers run under
+  auto-approve's rule; they stop for credentials, accounts and deletes.
+```
+
+Before this, the plan was already in the ledger, so no plan card came, nothing gave the grant, and in manual
+mode every edit and command of every worker was asked about.
+
+- **Why that is a yes to this plan.** Units enter a ledger only after the person's yes to them. A swarm cut off
+  before its plan was approved has none: it gets no grant, and its plan card comes as in a new swarm.
+- **No wider than the plan card's yes.** Credentials, accounts, sends, deletes and any new plan still ask. The
+  whole diff is still reviewed at the end.
+- **Nothing about permission is saved.** The ledger says what was planned, never that it may run.
+- **What is kept and what is run again.** Done units stay done and their merged work is built on. A unit that
+  was being worked on starts again in a fresh copy, and that try is not counted against it. Money and calls
+  already spent stay spent.
+- **One run of a swarm at a time.** Resuming a swarm that is running in another terminal is refused. One whose
+  terminal was just killed is waited for, for up to ten seconds.
 
 ## How a swarm runs
 
@@ -315,8 +350,8 @@ so a check a model wrote is judged like any other command.
 | A unit's dependency failed | it does not start; the report says which unit it waited on |
 | Every unit failed | the swarm ends failed and nothing is merged; the report gives each reason |
 | Rate limits | the provider lane halves; the swarm slows, and finishes later |
-| The person presses esc, or closes the terminal | every worker stops; the ledger is saved; nothing is merged; `/swarm resume` and `/swarm review` are offered |
-| The daemon stops or crashes | the ledger saved after every segment loses at most each worker's segment in flight; the resume offer appears at the next start ([`RESUME_OFFER.md`](RESUME_OFFER.md)) |
+| The person presses esc, or closes the terminal | every worker stops; the ledger is saved; nothing is merged; the next launch says so, and `/swarm resume` carries on ([Resuming](#resuming)) |
+| The daemon stops or crashes | the ledger saved after every segment loses at most each worker's segment in flight; the next launch says so, and `/swarm resume` carries on ([Resuming](#resuming)) |
 | A merge the integrator cannot resolve | that unit's change is left out and reported; the rest is delivered |
 | The whole check fails after two repairs | the diff is offered marked failed, and never applied without the person's yes |
 
@@ -465,7 +500,7 @@ onwards and `i1` onwards.
   is spent, the supervisor runs the rest of the plan by itself in dependency order (**autopilot**), then
   joins and delivers. It says so: "master unavailable, finishing the plan".
 - **The ledger** records every master action and every change of a child's state as it happens. So
-  `/swarm resume` brings back the master, the readers and the unfinished units.
+  `/swarm resume` brings back the master, the readers and the unfinished units ([Resuming](#resuming)).
 
 ### The master
 

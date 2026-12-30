@@ -139,7 +139,7 @@ func runChat(workspace string, launch launchOptions) {
 	sayIfNotAProject(os.Stderr, workspaceRoot)
 	prepareDaemon(workspaceRoot, launch, true)
 
-	preflight, err := connectToDaemon("mochiii-tui", protocol.CapInstructions, protocol.CapTaskOffer, protocol.CapSessionOffer) // its handshake: a MOCHIII.md to ask about, a task or session cut off
+	preflight, err := connectToDaemon("mochiii-tui", protocol.CapInstructions, protocol.CapTaskOffer, protocol.CapSwarmOffer, protocol.CapSessionOffer) // its handshake: a MOCHIII.md to ask about, a task, swarm or session cut off
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)

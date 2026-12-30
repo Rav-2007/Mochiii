@@ -248,6 +248,7 @@ type swarmTurnResult struct {
 	done     protocol.TokenResponse
 	statuses []protocol.SwarmStatus
 	acts     []protocol.ToolActivity
+	asked    []protocol.ToolApprovalRequest // every question, each answered yes
 	text     string
 }
 
@@ -269,6 +270,7 @@ func runSwarmClient(t *testing.T, addr protocol.Address, req protocol.PromptRequ
 			t.Fatalf("reading the turn: %v (statuses %d, text %q)", err, len(out.statuses), text.String())
 		}
 		if q := msg.ToolApproval; q != nil {
+			out.asked = append(out.asked, *q)
 			_ = enc.Encode(protocol.ToolApprovalResponse{ProtocolVersion: protocol.ProtocolVersion, Approval: true,
 				CallID: q.CallID, ArgumentsSHA256: q.ArgumentsSHA256, Decision: protocol.ApprovalApprove})
 		}
@@ -762,6 +764,15 @@ func resumeMergedWork(t *testing.T, finishAtOnce bool) {
 	}
 	if len(res.statuses) == 0 {
 		t.Fatal("the resumed turn showed no status")
+	}
+	// ONE YES (swarmresume.go): /swarm resume was it, so no edit, check or finish
+	// of a worker is asked about again.
+	for _, q := range res.asked {
+		t.Errorf("the resumed swarm asked about %s's %s__%s %s", q.Agent, q.Server, q.Tool, q.Arguments)
+	}
+	if line := stepSaid(res.acts, "resuming: "); !strings.HasPrefix(line, "resuming: 1 done (kept) · 1 to do: handler · $") ||
+		!strings.Contains(line, "of $0.50 left. "+protocol.SwarmGrantLine) {
+		t.Errorf("what the resume covers was said as %q", line)
 	}
 	for _, st := range res.statuses {
 		if st.Budget.USD != 0.5 || st.Budget.Calls != 300 {
