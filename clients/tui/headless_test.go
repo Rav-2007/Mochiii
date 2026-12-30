@@ -136,7 +136,7 @@ func headlessDaemonAnswering(t *testing.T, answer protocol.HandshakeResponse, sc
 		t.Fatal(err)
 	}
 	t.Cleanup(setLockPathForTest(t, lockPath))
-	old := daemonWindowID
+	old := daemonWindowID()
 	t.Cleanup(func() { setDaemonWindowID(old) })
 	hs, req = make(chan protocol.HandshakeRequest, 4), make(chan protocol.PromptRequest, 4)
 	go func() {

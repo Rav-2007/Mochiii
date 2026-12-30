@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"mochiii/protocol"
 )
 
 // A job's runs, said in the chat (jobsview.go).
@@ -210,12 +212,12 @@ func TestTheLaunchNotesThisProjectsJobRuns(t *testing.T) {
 	writeTestRun(t, "nightly", twoHoursAgo(now), runDone, aDoneResult("ok"))
 	m := newTestModelWithRoot(testRoot("/workspace"))
 	before := len(m.turns)
-	m.noteAtLaunch(nil, now)
+	m.noteAtLaunch(protocol.HandshakeExtras{}, now)
 	if len(m.turns) != before+1 || m.turns[before].role != roleSystem || !strings.HasPrefix(m.turns[before].text, "◷ Job nightly ran 2h ago") {
 		t.Fatalf("the launch added %d turn(s): %+v", len(m.turns)-before, m.turns[before:])
 	}
 	m = newTestModelWithRoot(testRoot("/workspace"))
-	m.noteAtLaunch(nil, now)
+	m.noteAtLaunch(protocol.HandshakeExtras{}, now)
 	if len(m.turns) != before {
 		t.Error("the second launch said it again")
 	}

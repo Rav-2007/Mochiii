@@ -43,7 +43,7 @@ const (
 	historyAnswerRunes = 600
 )
 
-const historyUsage = "usage: /save [name] · /resume <n> · /history · /history <n> · /history delete <n>\n" +
+const historyUsage = "usage: /save [name] · /resume <n> · /resume last · /history · /history <n> · /history delete <n>\n" +
 	"<n> is the chat's number in /history, or its name"
 
 // noChatNamed opens the answer to a name no saved chat has. A constant because
@@ -455,6 +455,9 @@ func (m *chatModel) showChat(arg string) string {
 // REPLACED, so when it is not saved the first resume only says so -- the same
 // command again goes ahead, as a second ctrl+n does.
 func (m chatModel) resumeChat(arg string) (tea.Model, tea.Cmd) {
+	if next, ok := m.resumeCutOff(arg); ok { // /resume last (sessionresume.go)
+		return next, nil
+	}
 	id, problem := m.chatIDFor(arg, false)
 	if problem == "" && m.resumeArmed != id && m.currentChatUnsaved() {
 		m.resumeArmed = id
@@ -469,17 +472,7 @@ func (m chatModel) resumeChat(arg string) (tea.Model, tea.Cmd) {
 		if err != nil {
 			problem = "history: " + err.Error()
 		} else {
-			m.chatIDs = nil             // every number has moved
-			m.chatUsage = usageTotals{} // a different chat; the session's total carries on
-			m.stopsInChat = 0
-			m.turns = turnsFromProtocol(resp.Turns)
-			renewConversation() // a server kept running for the chat on screen stays with it (conversation.go)
-			// The resumed chat IS the shared chat now, as of this revision.
-			m.chatRev, m.chatQuiet = resp.ChatRevision, false
-			m.promptHistory = promptsFrom(resp.Turns)
-			m.historyIdx, m.historyDraft = -1, ""
-			m.lastGrounding, m.lastRedactions, m.lastDegraded = nil, nil, nil
-			m.lastProvider, m.lastHistoryTruncated, m.fold = "", false, nil
+			m.showResumed(resp)
 			m.appendTurn(turn{role: roleSystem, text: m.resumedNote(resp.Entry, resp.Turns)})
 			m.resizeViewport()
 			m.refreshViewport()
@@ -490,6 +483,21 @@ func (m chatModel) resumeChat(arg string) (tea.Model, tea.Cmd) {
 	m.resizeViewport()
 	m.refreshViewport()
 	return m, nil
+}
+
+// showResumed puts a chat brought back on the screen in place of the one there.
+func (m *chatModel) showResumed(resp protocol.HistoryResponse) {
+	m.chatIDs = nil             // every number has moved
+	m.chatUsage = usageTotals{} // a different chat; the session's total carries on
+	m.stopsInChat = 0
+	m.turns = turnsFromProtocol(resp.Turns)
+	renewConversation() // a server kept running for the chat on screen stays with it (conversation.go)
+	// The resumed chat IS the shared chat now, as of this revision.
+	m.chatRev, m.chatQuiet = resp.ChatRevision, false
+	m.promptHistory = promptsFrom(resp.Turns)
+	m.historyIdx, m.historyDraft = -1, ""
+	m.lastGrounding, m.lastRedactions, m.lastDegraded = nil, nil, nil
+	m.lastProvider, m.lastHistoryTruncated, m.fold = "", false, nil
 }
 
 // resumedNote says where the chat left off, and restores its spec.

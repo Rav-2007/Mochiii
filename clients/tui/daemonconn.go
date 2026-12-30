@@ -110,6 +110,11 @@ var lockPathFunc = func() string { return protocol.LockPathFor(daemonWorkspaceRo
 // generally cannot, and a client that declares a capability it cannot honour
 // leaves the daemon asking a question nobody will answer.
 func connectToDaemon(clientName string, capabilities ...string) (*daemonSession, error) {
+	return connectAsWindow(daemonWindowID(), clientName, capabilities...)
+}
+
+// connectAsWindow is connectToDaemon naming window as the chat it is about.
+func connectAsWindow(window, clientName string, capabilities ...string) (*daemonSession, error) {
 	lockPath := lockPathFunc()
 	lock, err := readLockFile(lockPath)
 	if err != nil {
@@ -139,7 +144,7 @@ func connectToDaemon(clientName string, capabilities ...string) (*daemonSession,
 		// hardcoded for every caller that shares this function.
 		Capabilities: capabilities,
 		// This window's id, on every connection it makes (window.go).
-		WindowID: daemonWindowID,
+		WindowID: window,
 	}); err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("sending handshake: %w", err)

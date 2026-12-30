@@ -155,6 +155,9 @@ func (s *Server) handleHistory(ctx context.Context, enc *json.Encoder, req proto
 		}
 		reply(resp)
 
+	case protocol.HistoryCutOff:
+		reply(protocol.HistoryResponse{HistoryExtras: protocol.HistoryExtras{Session: s.cutOffSession(ctx, time.Now())}}) // sessionoffer.go
+
 	case protocol.HistoryRewind:
 		resp, err := s.handleRewind(ctx, req.Rewind) // rewind.go
 		if errors.Is(err, errRewindMoved) {

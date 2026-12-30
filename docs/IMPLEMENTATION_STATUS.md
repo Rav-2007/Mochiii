@@ -195,7 +195,8 @@ stated. *Absent*: nothing in the code.
   chat turns leave no ledger and are not offered it.
 - The model cannot search past conversations. `/search` is the user's alone.
 - A fact is remembered only when the user types it (`/remember`).
-- The terminal erases its stored chat at launch (`clients/tui/freshchat.go`). VS Code
+- The terminal opens a fresh chat at every launch; one that was cut off is brought back
+  with `/resume last` ([`SESSION_RESUME.md`](SESSION_RESUME.md), 2026-12-30). VS Code
   reloads the last 12 turns.
 
 ## Headless runs (since 2026-12-01)

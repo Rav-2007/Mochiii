@@ -86,7 +86,7 @@ func (m *chatModel) withReviewMark(t turn) turn {
 		mark.sessions = append(append([]string(nil), mark.sessions...), m.reviewBackupDir)
 		mark.files += m.reviewApplied
 		m.turns[i].mark = mark
-		if editapply.PinBackupSession(m.reviewBackupDir, daemonWindowID) == nil {
+		if editapply.PinBackupSession(m.reviewBackupDir, daemonWindowID()) == nil {
 			pinnedRoot = m.workspaceRoot
 		}
 		break
@@ -98,7 +98,7 @@ func (m *chatModel) withReviewMark(t turn) turn {
 // closing. A pin left behind expires on its own.
 func unpinRewind() {
 	if pinnedRoot != "" {
-		editapply.UnpinBackupSessions(pinnedRoot, daemonWindowID)
+		editapply.UnpinBackupSessions(pinnedRoot, daemonWindowID())
 	}
 }
 

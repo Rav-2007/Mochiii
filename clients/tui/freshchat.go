@@ -33,6 +33,12 @@ import (
 // window sends SIGHUP and a process cannot put a question to a window that is
 // going away.
 //
+// CHANGED 2026-12-30 (docs/SESSION_RESUME.md), by the owner: a session cut off --
+// a crash, a reboot, a closed window -- is no longer erased by the next launch.
+// The launch is still fresh, with one line on top saying how to bring it back
+// (sessionresume.go). Each window has had a chat of its own since window.go, so
+// what startFresh erases is only ever this window's.
+//
 // THE CHAT IS ONE PER WORKSPACE AND THE VS CODE PANEL WRITES TO IT TOO
 // (chatsync.go). Erasing it here erases it there, and a second Mochiii opened
 // in the same folder blanks the first. ctrl+n has always done the same to the
@@ -54,7 +60,12 @@ var errResetTimeout = errors.New("the daemon did not answer the request to start
 // asynchronous /clear; it is kept apart because its failure paths are tied to a
 // cancellable context and the channel a Bubble Tea Cmd is blocked on.
 func requestChatReset(clientName string) (string, error) {
-	sess, err := connectToDaemon(clientName)
+	return requestWindowReset(daemonWindowID(), clientName)
+}
+
+// requestWindowReset is requestChatReset for the chat of window.
+func requestWindowReset(window, clientName string) (string, error) {
+	sess, err := connectAsWindow(window, clientName)
 	if err != nil {
 		return "", err
 	}

@@ -520,3 +520,41 @@ func RecordCreatedFiles(sessionDir string, rels []string) error {
 	}
 	return os.WriteFile(manifest, out, 0644)
 }
+
+// PinnedSession is a backup session a window pinned: its folder, and when.
+type PinnedSession struct {
+	Dir string
+	At  time.Time
+	// Command says the session holds what a command, or an edit auto-approve
+	// answered, changed: the daemon finds those itself.
+	Command bool
+}
+
+// PinnedSessions lists the backup sessions window has pinned, oldest first: how a
+// window that takes a cut-off session over learns which reviews were its own.
+func PinnedSessions(realWorkspaceRoot, window string) []PinnedSession {
+	if !pinNameOK(window) {
+		return nil
+	}
+	base := filepath.Join(realWorkspaceRoot, ".mochiii", "backups")
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return nil
+	}
+	var out []PinnedSession
+	for _, e := range entries {
+		dir := filepath.Join(base, e.Name())
+		info, err := os.Lstat(filepath.Join(dir, pinPrefix+window))
+		if !e.IsDir() || err != nil {
+			continue
+		}
+		_, err = os.Lstat(filepath.Join(dir, CommandRecordName))
+		out = append(out, PinnedSession{Dir: dir, At: info.ModTime(), Command: err == nil})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.Before(out[j].At) })
+	return out
+}
+
+// CommandRecordName is the file in a backup session that says a command made it
+// (the daemon's outsideundo.go).
+const CommandRecordName = "command.json"

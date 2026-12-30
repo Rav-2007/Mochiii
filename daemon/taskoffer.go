@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -73,6 +74,7 @@ func (s *Server) taskInterrupted(l *taskLedger) bool {
 func (s *Server) handshakeExtras(hs protocol.HandshakeRequest) protocol.HandshakeExtras {
 	x := s.instructionsHandshake(hs) // projectinstructions.go
 	x.TaskOffer = s.taskOffer(hs, time.Now())
+	x.SessionOffer = s.sessionOffer(context.Background(), hs, time.Now()) // sessionoffer.go
 	return x
 }
 
