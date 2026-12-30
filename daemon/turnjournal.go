@@ -204,10 +204,10 @@ func changesReviewed(tool string) bool {
 	return editToolPaths[tool] != "" || commandTools[tool] || tool == "checkpoint"
 }
 
-// saw keeps what one message of the turn showed the user.
-func (j *turnJournal) saw(resp protocol.TokenResponse) {
+// saw keeps what one message of the turn showed the user, and returns it.
+func (j *turnJournal) saw(resp protocol.TokenResponse) protocol.TokenResponse {
 	if j == nil {
-		return
+		return resp
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -239,6 +239,7 @@ func (j *turnJournal) saw(resp protocol.TokenResponse) {
 			}
 		})
 	}
+	return resp
 }
 
 // scan keeps the turn's edits as they are now. The caller holds mu.
@@ -320,13 +321,27 @@ func (j *turnJournal) abandoned() bool {
 	return j.left
 }
 
-// stopsWith gives the turn's own cancel to abandon.
-func (j *turnJournal) stopsWith(cancel context.CancelFunc) {
+// keptTurn is a turnWriter's cancel with the turn's journal, nil for a turn that is
+// not kept.
+type keptTurn struct {
+	cancel  context.CancelFunc
+	journal *turnJournal
+}
+
+// keepTurn pairs cancel with ctx's journal, and gives it to abandonTurns.
+func keepTurn(ctx context.Context, cancel context.CancelFunc) keptTurn {
+	j := journalFrom(ctx)
 	if j != nil {
 		j.mu.Lock()
 		j.cancel = cancel
 		j.mu.Unlock()
 	}
+	return keptTurn{cancel: cancel, journal: j}
+}
+
+func (k keptTurn) end() {
+	k.cancel()
+	k.journal.done()
 }
 
 // done ends the journal with its turn, whose file goes: the turn is saved in the
