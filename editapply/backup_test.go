@@ -262,3 +262,49 @@ func TestAPinnedSessionSurvivesPruning(t *testing.T) {
 		t.Error("an unpinned session was still kept")
 	}
 }
+
+// A WINDOW'S OWN REVIEWS, OLDEST FIRST: what a window that takes a cut-off session
+// over is told (docs/SESSION_RESUME.md). By when each was pinned, not by folder
+// name; never another window's; and marked when a command made it.
+func TestPinnedSessionsAreTheWindowsOwnOldestFirst(t *testing.T) {
+	root := realTempDir(t)
+	const mine, other = "0123456789abcdef", "fedcba9876543210"
+	if got := PinnedSessions(root, mine); got != nil {
+		t.Errorf("a project with no backups: %+v", got)
+	}
+	backupsRoot := filepath.Join(root, ".mochiii", "backups")
+	now := time.Now().Truncate(time.Second)
+	pinned := func(name, window string, ago time.Duration) string {
+		mkBackupSessionDir(t, backupsRoot, name)
+		dir := filepath.Join(backupsRoot, name)
+		if err := PinBackupSession(dir, window); err != nil {
+			t.Fatal(err)
+		}
+		at := now.Add(-ago)
+		if err := os.Chtimes(filepath.Join(dir, pinPrefix+window), at, at); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	newer := pinned("20200101-000001", mine, time.Minute)
+	older := pinned("20200101-000002", mine, time.Hour)
+	pinned("20200101-000003", other, 2*time.Hour)
+	mkBackupSessionDir(t, backupsRoot, "20200101-000004") // nobody's
+	if err := os.WriteFile(filepath.Join(newer, CommandRecordName), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(backupsRoot, "stray.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := PinnedSessions(root, mine)
+	if len(got) != 2 || got[0].Dir != older || got[1].Dir != newer {
+		t.Fatalf("got %+v, want %s then %s", got, older, newer)
+	}
+	if !got[0].At.Equal(now.Add(-time.Hour)) || got[0].Command || !got[1].Command {
+		t.Errorf("when, and what made it: %+v", got)
+	}
+	if got := PinnedSessions(root, "../"+mine); got != nil {
+		t.Errorf("a name that is not a window id: %+v", got)
+	}
+}
