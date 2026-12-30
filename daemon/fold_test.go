@@ -396,6 +396,10 @@ func TestFold_ASummaryWrittenAheadIsUsedAndTheQuestionDoesNotWait(t *testing.T) 
 		t.Fatalf("the seventh question folded already: %+v", c.folds)
 	}
 	d.waitForSummaries(t, 1)
+	// The count above rises when the request reaches the provider, before its
+	// answer is back. Asked then, the eighth question rightly waits for it, which
+	// a slow runner showed (macOS CI, PR #273). Written ahead means finished.
+	waitForFoldJobs(t, d)
 	c.ask(t, question(8))
 	if len(c.folds) != 1 {
 		t.Fatalf("the eighth question made %d folds, want 1", len(c.folds))
