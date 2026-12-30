@@ -106,6 +106,8 @@ type chatExtras struct {
 	queue questionQueue
 	// carry is a turn stopped at a size limit being carried on (carryon.go).
 	carry carryOnState
+	// servers is what the agent left running, and the browser (servers.go).
+	servers serversUI
 }
 
 // connInfo is what the daemon last said it is sending to.
@@ -274,6 +276,12 @@ func (m chatModel) handleSideAnswer(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.handleClipImage(msg)
 	case recentChatsMsg: // the saved chats the first screen lists (home.go)
 		return m.handleRecentChats(msg)
+	case devServersMsg: // what the agent left running (servers.go)
+		return m.handleDevServers(msg)
+	case serversTickMsg:
+		return m.handleServersTick()
+	case browserFailedMsg:
+		return m.handleBrowserFailed(msg)
 	case mentionsNotSentMsg: // a daemon that predates @files
 		return m.handleMentionsNotSent(msg)
 	}
@@ -445,6 +453,11 @@ var queueHints = [...]string{"enter queues the next question", "enter queues"}
 func (m chatModel) actionRow(help string) string {
 	m.width = max(m.width-rightEdgeGap, 1) // where the name at the end stops, too
 	dot := statusLineStyle.Render(" · ")
+	if chip := m.serverChip(); chip != "" && m.width-lipgloss.Width(chip+dot) >= serverRowRest {
+		// What runs now comes first, while the row has room for the rest (servers.go).
+		m.servers.list, m.width = nil, m.width-lipgloss.Width(chip+dot)+rightEdgeGap
+		return chip + dot + m.actionRow(help)
+	}
 	switch help {
 	case "":
 		return m.autoRow()

@@ -180,6 +180,8 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var next tea.Model
 	if am, isQuestion := msg.(toolApprovalMsg); isQuestion && m.autoCovers(am.req) {
 		next, cmd = m.autoAnswer(am) // answered before it is drawn (autoapprove.go)
+	} else if open, is := m.serverKeyPressed(msg); is {
+		next, cmd = m, open // ctrl+o, in every state: it answers nothing (servers.go)
 	} else {
 		next, cmd = m.update(msg)
 	}
@@ -200,6 +202,7 @@ func (m chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if cm.carryHasWork(msg) { // after the edits are applied: the next turn reads them (carryon.go)
 		changed = cm.carryAfterUpdate(msg, m.streamCh != nil, &cmd) || changed
 	}
+	changed = cm.watchServers(msg, &cmd) || changed // a command ended: is a server running? (servers.go)
 	if _, sized := msg.(tea.WindowSizeMsg); sized {
 		changed = cm.noteResize(&m, &cmd) || changed // the printed chat is laid out again (resize.go)
 	}

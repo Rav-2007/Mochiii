@@ -122,8 +122,10 @@ type bgProcess struct {
 	id, command, dir, shownDir string
 	port                       int // the port it was started for, 0 when unknown
 	clientPID                  int
-	started                    time.Time
-	tree                       *bgTree // bgprocess_unix.go, bgprocess_windows.go
+	agent                      bool      // a swarm worker's, serving its own copy
+	env                        []string  // beside runCommandEnv, for a restart
+	started, first             time.Time // this run's start, and the first run's
+	tree                       *bgTree   // bgprocess_unix.go, bgprocess_windows.go
 	out                        *bgOutput
 	done                       chan struct{}
 
@@ -132,6 +134,9 @@ type bgProcess struct {
 	exitCode int
 	ended    time.Time
 	stopped  bool // the background tool, the user quitting, or the daemon stopping ended it
+
+	page, pageKnown bool // a browser gets a page at url (devservers.go)
+	pageTries       int
 }
 
 func (p *bgProcess) running() bool {
@@ -174,6 +179,8 @@ type backgroundSet struct {
 	next     int
 	procs    []*bgProcess
 	watching map[int]bool // client processes being watched for
+
+	restarting sync.Mutex // one restart at a time (devservers.go)
 }
 
 func (b *backgroundSet) everyProc() []*bgProcess {
@@ -468,32 +475,63 @@ func (s *Server) startBackground(ctx context.Context, args runCommandArgs, propo
 		}
 	}
 
-	out := &bgOutput{}
-	if logs := bgLogDir(); logs != "" && os.MkdirAll(logs, 0o700) == nil {
-		if f, err := os.CreateTemp(logs, time.Now().Format("20060102-150405")+"-*.log"); err == nil {
-			out.log, out.logPath = f, f.Name()
-		}
-	}
-	env := runCommandEnv()
+	var env []string
 	if writer != nil {
 		env = append(env, writer.env.vars()...) // its PORT, if it has another, follows below
 	}
 	if port > 0 {
 		env = append(env, "PORT="+strconv.Itoa(port))
 	}
-	cmd := backgroundCommand(line, env) // bgprocess_unix.go, bgprocess_windows.go
-	cmd.Dir = dir
+	p := &bgProcess{command: line, dir: dir, shownDir: shown, port: port, env: env, agent: writer != nil}
+	if proposals != nil {
+		p.clientPID = proposals.clientPID
+	}
+	if err := p.launch(); err != nil {
+		return toolError("the command could not be started: %v%s", err, startFailureHint(err))
+	}
+	set.add(p)
+	if writer != nil {
+		writer.onBackground(p)
+	}
+	set.watchClient(p.clientPID, s.logger.Printf)
+	s.logger.Printf("agent: background %s started in %s: %s", p.id, dir, truncateForClient(line, 200))
+
+	ready := s.waitUntilServing(ctx, p, withinDeadline(ctx, p.startWait(args.WaitSeconds)))
+	return mcp.Result{Content: note + startedReport(p, ready)}, nil
+}
+
+// startWait is how long a start waits for p to serve; seconds is the caller's
+// own wish, 0 for none.
+func (p *bgProcess) startWait(seconds int) time.Duration {
+	switch {
+	case seconds > 0:
+		return min(time.Duration(seconds)*time.Second, bgMaxWait)
+	case p.port > 0:
+		return bgWaitForPort
+	}
+	return bgWaitNoPort
+}
+
+// launch starts p's command, detached, with its output kept and logged.
+func (p *bgProcess) launch() error {
+	out := &bgOutput{}
+	if logs := bgLogDir(); logs != "" && os.MkdirAll(logs, 0o700) == nil {
+		if f, err := os.CreateTemp(logs, time.Now().Format("20060102-150405")+"-*.log"); err == nil {
+			out.log, out.logPath = f, f.Name()
+		}
+	}
+	cmd := backgroundCommand(p.command, append(runCommandEnv(), p.env...)) // bgprocess_unix.go, bgprocess_windows.go
+	cmd.Dir = p.dir
 	cmd.Stdin = nil // nothing can be typed into it
 	cmd.Stdout, cmd.Stderr = out, out
 	tree, err := startBackgroundTree(cmd)
 	if err != nil {
 		out.close()
-		return toolError("the command could not be started: %v%s", err, startFailureHint(err))
+		return err
 	}
-	p := &bgProcess{command: line, dir: dir, shownDir: shown, port: port, started: time.Now(),
-		tree: tree, out: out, done: make(chan struct{})}
-	if proposals != nil {
-		p.clientPID = proposals.clientPID
+	p.started, p.tree, p.out, p.done = time.Now(), tree, out, make(chan struct{})
+	if p.first.IsZero() {
+		p.first = p.started
 	}
 	go func() {
 		err := cmd.Wait()
@@ -511,22 +549,7 @@ func (s *Server) startBackground(ctx context.Context, args runCommandArgs, propo
 		out.close()
 		close(p.done)
 	}()
-	set.add(p)
-	if writer != nil {
-		writer.onBackground(p)
-	}
-	set.watchClient(p.clientPID, s.logger.Printf)
-	s.logger.Printf("agent: background %s started in %s: %s", p.id, dir, truncateForClient(line, 200))
-
-	wait := bgWaitNoPort
-	if port > 0 {
-		wait = bgWaitForPort
-	}
-	if args.WaitSeconds > 0 {
-		wait = min(time.Duration(args.WaitSeconds)*time.Second, bgMaxWait)
-	}
-	ready := s.waitUntilServing(ctx, p, withinDeadline(ctx, wait))
-	return mcp.Result{Content: note + startedReport(p, ready)}, nil
+	return nil
 }
 
 // waitUntilServing waits until p answers on its port, prints an address that
@@ -698,14 +721,7 @@ func (s *Server) builtinBackgroundOutput(raw json.RawMessage) (mcp.Result, error
 		n = bgOutputLines
 	}
 	n = min(n, bgMaxOutputLines)
-	if p.running() && p.address() == "" && p.port > 0 && answers(p.port) {
-		p.setAddress(fmt.Sprintf("http://localhost:%d", p.port))
-	}
-	if p.running() && p.address() == "" {
-		if u, port := addressIn(p.out.text()); u != "" && answers(port) {
-			p.setAddress(u)
-		}
-	}
+	p.findAddress() // devservers.go
 	output := bgLastLines(p.out.text(), n)
 	if output == "" {
 		output = "(no output)"

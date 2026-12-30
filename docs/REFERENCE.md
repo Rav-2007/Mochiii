@@ -2241,6 +2241,29 @@ anything beyond the path, the old text and the new text is shown with its argume
 written out, as any other call is. The step that records your answer names the file:
 `✓ Approved new file trail/login.html`.
 
+## Local servers (terminal)
+
+When you ask Mochiii to run your app, it starts the server itself and leaves it
+running (`run_command` with `keep_running`): on a free port, in your real project,
+until you stop it or quit Mochiii.
+
+- **The browser opens by itself** the first time a server has a page to show. An
+  API or a database has none, so nothing opens. A restart does not open a second
+  tab. Over SSH, or on a Linux machine with no desktop, nothing opens.
+- **The row under the prompt names it** while it runs: `● localhost:8000 · ctrl+o
+  open`. `ctrl+o` opens it again at any moment, also while a question is waiting.
+- **`/servers`** lists what is running and what has ended, with each one's exit code
+  and the file its output went to. `/servers open <id>`, `/servers restart <id>` and
+  `/servers stop <id>` (or `all`) act on one.
+- **Addresses in the chat are links**, `localhost:8000` included, in text, in
+  backticks and in code blocks. The terminal opens a link on `ctrl+click` (`cmd+click`
+  on a Mac); a plain click only selects, because the mouse is left to the terminal so
+  that a drag copies.
+
+Only an `http` or `https` address on this computer is ever opened by itself or by
+`ctrl+o`. It is opened with what the system has: `xdg-open` or `gio` on Linux, `open`
+on a Mac, the default browser on Windows.
+
 ## Swarms (terminal)
 
 `/swarm <goal>` splits a goal into units that agents work at the same time, each

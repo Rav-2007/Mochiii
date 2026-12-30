@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -186,6 +187,7 @@ func runChat(workspace string, launch launchOptions) {
 	// Who is running this, and on which machine: asked of the system once, here,
 	// and from then on only drawn, on the row under the prompt (whoami.go).
 	model.whoami = lookupWhoami()
+	model.servers = serversUI{open: openInBrowser, auto: browserOnThisScreen(runtime.GOOS, os.Getenv)} // servers.go
 	// NO KEY IN FORCE: open on the setup -- provider, key, model -- instead of
 	// the splash (setup.go, owner 2026-10-11). Esc there goes to the prompt,
 	// which still asks for a key when the first question needs one.
