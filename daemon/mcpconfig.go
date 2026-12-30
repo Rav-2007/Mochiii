@@ -1148,8 +1148,8 @@ func (c *Config) warnMCPPolicySurface() {
 		}
 		if launches := byClass[classLaunches]; len(launches) > 0 {
 			c.warnf("mcp.builtin: %d built-in tool(s) will run without a per-call prompt: %s. "+
-				"Each can start a language server from your PATH (%s) that reads this project's configuration "+
-				"— and starting one always asks you first, whatever this setting says",
+				"Each can start a language server from your PATH (%s) that reads this project's configuration, "+
+				"or another program — and starting one always asks you first, whatever this setting says",
 				len(launches), strings.Join(launches, ", "), strings.Join(languageServerNames(), ", "))
 		}
 		if executes := byClass[classExecutes]; len(executes) > 0 {
@@ -1255,8 +1255,9 @@ var builtinToolClasses = map[string]builtinClass{
 	"restore_deleted": classChangesFiles,
 	// A real terminal command: unconfined, and it always asks (runcommand.go).
 	"run_command": classExecutes,
-	// Read and stop what run_command keep_running started, in this process (bgprocess.go).
-	"background": classConfined,
+	// Read and stop what run_command keep_running started, in this process, and
+	// start it again (bgprocess.go).
+	"background": classLaunches,
 	// Reads a skill the user or the project wrote, inside its folder (skills.go).
 	"read_skill":       classConfined,
 	"run_skill_script": classExecutes,

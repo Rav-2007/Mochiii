@@ -263,6 +263,9 @@ func firstN(items []string, n int) []string {
 func (s *Server) runCommandPlacement(raw json.RawMessage, proposals *proposalSink) (inPlace bool, refusal string) {
 	var args runCommandArgs
 	_ = json.Unmarshal(raw, &args) // the handler reports a bad one
+	if why := serverLineRefusal(args); why != "" {
+		return true, why // a server started so that nobody could see or stop it (serverlines.go)
+	}
 	if proposals == nil || proposals.stageFrom == "" || args.KeepRunning {
 		return true, "" // no working copy; or it outlives the turn, so the copy (bgprocess.go)
 	}

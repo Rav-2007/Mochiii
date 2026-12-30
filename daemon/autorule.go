@@ -100,6 +100,9 @@ func (s *Server) autoAsks(req protocol.ToolApprovalRequest, copyDir string) stri
 	if req.Server != mcp.BuiltinServerName {
 		return s.autoAsksOfOtherTool(req, dirs)
 	}
+	if line, cwd := s.launchedLine(req); line != "" { // serverlines.go
+		return s.autoAsksOfCommand(line, cwd, dirs)
+	}
 	if webReads[req.Tool] && !req.ExecutesCode {
 		return "" // a key in an address or a question is refused or cut out on its way (webegress.go)
 	}

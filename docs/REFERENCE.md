@@ -2252,6 +2252,14 @@ until you stop it or quit Mochiii.
 - **`/servers`** lists what is running and what has ended, with each one's exit code
   and the file its output went to. `/servers open <id>`, `/servers restart <id>` and
   `/servers stop <id>` (or `all`) act on one.
+- **Every server is one you can see and stop.** A command that would start one some
+  other way (`npm run dev &`, `nohup ...`, or in the foreground, where it would hold
+  the turn) is not run, and you are not asked about it: Mochiii is told to start it
+  with `keep_running`. It can also restart its own servers, on the same port; it asks you first.
+- **Private unless you ask.** Python's `http.server` listens on every network by
+  default, so it is started for this computer only (`--bind 127.0.0.1`). Ask for a
+  server your phone can open and it is shared; `/servers` says of any server that
+  other devices can reach it.
 - **Addresses in the chat are links**, `localhost:8000` included, in text, in
   backticks and in code blocks. The terminal opens a link on `ctrl+click` (`cmd+click`
   on a Mac); a plain click only selects, because the mouse is left to the terminal so
