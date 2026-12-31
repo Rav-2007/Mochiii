@@ -108,16 +108,6 @@ var bgeModelAssets = []modelAsset{
 // progressLogEvery bounds how often a large download logs its progress.
 const progressLogEvery = 4 << 20 // 4MB
 
-// defaultModelCacheDir returns the per-user directory the real (non-test)
-// call site caches BGE model files under.
-func defaultModelCacheDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("resolving home directory: %w", err)
-	}
-	return filepath.Join(home, ".mochiii", "models", "bge-small-en-v1.5-int8"), nil
-}
-
 // EnsureModelFiles makes sure every asset in assets is present under
 // cacheDir with the expected size and checksum, downloading and verifying
 // any that are missing or invalid. If every asset already matches, it makes
@@ -268,7 +258,7 @@ func sha256File(path string) (string, error) {
 //
 // The VS Code extension is that caller: on first activation it must decide
 // whether to offer the download, and the alternative was for it to reimplement
-// defaultModelCacheDir and the asset list in TypeScript. Two copies of a path
+// searchModel.dir and the asset list in TypeScript. Two copies of a path
 // and a manifest, in two languages, is how they drift -- and the failure would
 // be silent, because a wrong answer here just means retrieval quietly stays off.
 var ErrModelNotCached = errors.New("model assets are not cached")
@@ -290,19 +280,32 @@ func modelAssetsCached(cacheDir string, assets []modelAsset) bool {
 func runDownloadModelCommand(args []string, logger *log.Logger) error {
 	fs := flag.NewFlagSet("download-model", flag.ExitOnError)
 	check := fs.Bool("check", false, "report whether the assets are already cached; download nothing")
+	search := fs.String("search", "", "which code-search model: better or standard (default: the one --folder uses)")
+	folder := fs.String("folder", "", "a project folder: fetch the model its index is built with")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-
-	if *check {
-		return checkModelCached(logger)
+	model := standardSearch
+	if *folder != "" {
+		model = searchModelOf(filepath.Join(*folder, indexDirName))
+	}
+	now := model.name
+	if *search != "" {
+		var err error
+		if model, err = searchModelNamed(*search); err != nil {
+			return err
+		}
 	}
 
-	cacheDir, err := defaultModelCacheDir()
+	if *check {
+		return checkModelCached(model, now, logger)
+	}
+
+	cacheDir, err := model.dir()
 	if err != nil {
 		return err
 	}
-	modelDir, err := EnsureModelFiles(context.Background(), cacheDir, bgeModelAssets, logger)
+	modelDir, err := EnsureModelFiles(context.Background(), cacheDir, model.assets, logger)
 	if err != nil {
 		return err
 	}
@@ -334,8 +337,11 @@ func runDownloadModelCommand(args []string, logger *log.Logger) error {
 // prose: nil when ready, ErrModelNotCached when not. Any OTHER error means the
 // question could not be answered (no home directory, unsupported platform) and
 // must not be reported to a user as "not downloaded".
-func checkModelCached(logger *log.Logger) error {
-	cacheDir, err := defaultModelCacheDir()
+//
+// now is the model the asked-about folder's index uses today, so the client can
+// tell a switch from a rebuild without reading the index's files itself.
+func checkModelCached(model searchModel, now string, logger *log.Logger) error {
+	cacheDir, err := model.dir()
 	if err != nil {
 		return err
 	}
@@ -344,7 +350,7 @@ func checkModelCached(logger *log.Logger) error {
 		return err
 	}
 
-	modelOK := modelAssetsCached(cacheDir, bgeModelAssets)
+	modelOK := modelAssetsCached(cacheDir, model.assets)
 	ortOK := onnxRuntimeLibCached(ortCacheDir)
 
 	// ONE machine-readable line on STDOUT, while every human-facing line goes to
@@ -357,7 +363,7 @@ func checkModelCached(logger *log.Logger) error {
 	// on darwin/arm64 and 75.7 MB on windows/amd64. A hardcoded table in the
 	// extension would be a second copy of the manifest, in another language,
 	// wrong on two platforms the day someone bumps a version.
-	fmt.Printf("{\"cached\":%t,\"download_bytes\":%d}\n", modelOK && ortOK, pendingDownloadBytes(modelOK, ortOK))
+	fmt.Printf("{\"cached\":%t,\"download_bytes\":%d,\"search\":%q}\n", modelOK && ortOK, pendingDownloadBytes(model, modelOK, ortOK), now)
 
 	if modelOK && ortOK {
 		logger.Printf("model cache: ready (%s)", cacheDir)
@@ -378,10 +384,10 @@ func checkModelCached(logger *log.Logger) error {
 // only the halves that are missing. Quoting the full 43-110 MB to someone who
 // already has the model and is only missing the runtime library would be a
 // number they never spend.
-func pendingDownloadBytes(modelOK, ortOK bool) int64 {
+func pendingDownloadBytes(model searchModel, modelOK, ortOK bool) int64 {
 	var total int64
 	if !modelOK {
-		for _, a := range bgeModelAssets {
+		for _, a := range model.assets {
 			total += a.size
 		}
 	}

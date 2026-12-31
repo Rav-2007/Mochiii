@@ -667,9 +667,9 @@ func TestEditShapedRetrievalEval(t *testing.T) {
 
 	logger := log.New(os.Stderr, "edit-eval: ", log.LstdFlags)
 
-	modelCacheDir, err := defaultModelCacheDir()
+	modelCacheDir, err := standardSearch.dir()
 	if err != nil {
-		t.Fatalf("defaultModelCacheDir: %v", err)
+		t.Fatalf("standardSearch.dir: %v", err)
 	}
 	modelDir, err := EnsureModelFiles(context.Background(), modelCacheDir, bgeModelAssets, logger)
 	if err != nil {

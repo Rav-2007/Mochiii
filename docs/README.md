@@ -1,6 +1,6 @@
 # Documentation index
 
-**110 documents: 101 in `docs/`, 2 in `docs/ARCHIVE/`, and 7 at the repository root.**
+**111 documents: 102 in `docs/`, 2 in `docs/ARCHIVE/`, and 7 at the repository root.**
 
 **This page says which four documents you need first, and then lists every
 other one.**
@@ -120,6 +120,7 @@ a refactor or fails loudly; a line number silently points at something else.
 | [`PROVIDER_MODEL_FLOW.md`](PROVIDER_MODEL_FLOW.md) | How a client connects Mochiii to a model: provider, then key, then model. The terminal's setup, VS Code's chat popup, and the daemon's connect handler, mapped to each other. |
 | [`OPEN_ITEMS.md`](OPEN_ITEMS.md) | The bug register, statuses resolved in place. |
 | [`REFERENCE.md`](REFERENCE.md) | **The user manual.** Every command, flag, setting and environment variable, and how each subsystem works. Moved out of the root README on 2026-10-16 so the front door stays short. |
+| [`BETTER_SEARCH.md`](BETTER_SEARCH.md) | `mochiii --better-search`: a larger code-search model for one project, what it costs, what it gained where it was measured, and how to go back |
 | [`DECISION_PACK.md`](DECISION_PACK.md) | D1–D8 founder rulings, one page each. |
 | [`../BACKLOG.md`](../BACKLOG.md) | Forward-looking capability work only. |
 | [`../SECURITY_MODEL.md`](../SECURITY_MODEL.md) | The threat model and what each gate actually promises. |

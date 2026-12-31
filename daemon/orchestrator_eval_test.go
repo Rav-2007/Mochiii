@@ -28,6 +28,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -207,7 +208,7 @@ func TestOrchestrationLive(t *testing.T) {
 	// and denying it (as the loop eval does, for its own good reasons) would
 	// measure a Researcher with its main instrument removed -- which is a
 	// measurement of something this pipeline never ships as.
-	rs := setupRetrieval(cfg, workspace, false, logger, newActiveEmbedder)
+	rs := setupRetrieval(cfg, workspace, false, logger, embedderForIndex(filepath.Join(workspace, indexDirName)))
 	defer rs.Stop()
 	if rs.DisabledReason != "" {
 		t.Fatalf("retrieval unavailable (%s) -- run `index .` first; a Researcher without search_code is not the thing under test", rs.DisabledReason)

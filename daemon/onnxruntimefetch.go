@@ -299,17 +299,17 @@ func writeExtractedFile(destPath string, r io.Reader) error {
 	return nil
 }
 
-// resolveModelPaths returns the cached BGE model directory and onnxruntime
+// resolveModelPaths returns model's cached directory and onnxruntime
 // shared library path for the current platform, without downloading
 // anything. It fails with a clear, actionable message if either is
 // missing — the fix is always the same: run `download-model`.
-func resolveModelPaths() (modelDir, onnxRuntimeLibPath string, err error) {
-	modelDir, err = defaultModelCacheDir()
+func resolveModelPaths(model searchModel) (modelDir, onnxRuntimeLibPath string, err error) {
+	modelDir, err = model.dir()
 	if err != nil {
 		return "", "", err
 	}
 	if _, statErr := os.Stat(filepath.Join(modelDir, "model_int8.onnx")); statErr != nil {
-		return "", "", fmt.Errorf("BGE model not found under %s; run `download-model` first", modelDir)
+		return "", "", fmt.Errorf("the code-search model was not found under %s; run `%s` first", modelDir, model.downloadCommand())
 	}
 
 	platform, err := lookupONNXRuntimePlatform(runtime.GOOS, runtime.GOARCH)

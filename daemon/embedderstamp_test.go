@@ -118,7 +118,7 @@ func TestEmbedderStamp_CorruptStampRefused(t *testing.T) {
 // when the cap moves. It did not: ID() was a fixed string that named the model
 // and the runtime and said nothing about how much of the input was read.
 func TestTheEmbedderIdentityCoversTheSequenceLength(t *testing.T) {
-	id := (&BgeEmbedder{}).ID()
+	id := NewBgeEmbedder(nil).ID()
 	if !strings.Contains(id, fmt.Sprintf("seq%d", helperproto.MaxSequenceLength)) {
 		t.Errorf("the embedder ID %q does not name the sequence cap (%d), so changing the cap "+
 			"leaves every existing index looking valid while its vectors describe different text",
@@ -154,14 +154,14 @@ func TestAnIndexBuiltAtADifferentSequenceCapIsRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, embedderStampFileName), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkEmbedderStamp(dir, &BgeEmbedder{}, false); err == nil {
+	if err := checkEmbedderStamp(dir, NewBgeEmbedder(nil), false); err == nil {
 		t.Error("an index whose vectors were built reading only the first 256 tokens of each chunk " +
 			"is accepted by an embedder that now reads 512")
 	}
 	// ANTI-VACUITY: the same stamp at the CURRENT cap has to be accepted, or
 	// the check above is just refusing everything.
 	fresh := stale
-	fresh.EmbedderID = (&BgeEmbedder{}).ID()
+	fresh.EmbedderID = NewBgeEmbedder(nil).ID()
 	data, err = json.Marshal(fresh)
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +169,7 @@ func TestAnIndexBuiltAtADifferentSequenceCapIsRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, embedderStampFileName), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkEmbedderStamp(dir, &BgeEmbedder{}, false); err != nil {
+	if err := checkEmbedderStamp(dir, NewBgeEmbedder(nil), false); err != nil {
 		t.Errorf("a matching stamp is refused too (%v), so the refusal above proves nothing", err)
 	}
 }

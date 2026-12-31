@@ -71,9 +71,9 @@ func TestShapeSignalEvidenceSpread(t *testing.T) {
 	logger := discardLogger()
 	ctx := context.Background()
 
-	modelCacheDir, err := defaultModelCacheDir()
+	modelCacheDir, err := standardSearch.dir()
 	if err != nil {
-		t.Fatalf("defaultModelCacheDir: %v", err)
+		t.Fatalf("standardSearch.dir: %v", err)
 	}
 	modelDir, err := EnsureModelFiles(ctx, modelCacheDir, bgeModelAssets, logger)
 	if err != nil {

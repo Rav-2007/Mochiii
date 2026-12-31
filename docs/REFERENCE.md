@@ -105,7 +105,7 @@ after the chat closes, so the next start is instant. The first run offers to
 download the code-search model and to index the folder; answer `never` to stop
 being asked for that folder. Other options:
 
-- `mochiii --index` (re)builds the folder's index;
+- `mochiii --index` (re)builds the folder's index; `--better-search` does it with a larger model made for code ([BETTER_SEARCH.md](BETTER_SEARCH.md));
 - `mochiii --no-index` (or `MOCHIII_NO_INDEX=1`) skips the offer;
 - `mochiii --stop` stops the folder's background service (a chat still open there starts it again at its next question, as it does after a crash);
 - `mochiii --version` prints the version.
@@ -315,13 +315,13 @@ name `mochiii-daemon`, take them too.
 | Command | Purpose |
 |---|---|
 | *(none)* | Run the daemon in the foreground |
-| `index <path>` | Build the vector + lexical index for a workspace |
+| `index [--search better\|standard] <path>` | Build the vector + lexical index for a workspace; without `--search` it keeps the model the index has |
 | `retrieve --workspace <p> --k N <query>` | Query the index and print top-k hits |
 | `edits apply [--workspace p] [file\|-]` | Apply SEARCH/REPLACE blocks, or a unified diff, from a response |
 | `edits undo [--workspace p] [--session ts] [--force]` | Restore a backup session |
 | `mcp list [--config p]` | Show what agent mode would advertise, and its policy |
 | `mcp add <name> [--env NAME] [--in-project] -- <command> [args…]` · `mcp remove <name>` | Add or remove an MCP server of your own ([agent mode](#agent-mode)) |
-| `download-model` | Fetch the pinned BGE model + onnxruntime library |
+| `download-model [--search better\|standard] [--folder <p>]` | Fetch the pinned model + onnxruntime library; `--folder` picks the model that folder's index uses |
 | `helper-smoketest <text>` | Spawn the helper, embed one string, shut down |
 
 **Headless runs.** `mochiii -p "<question>"` with `--allow`, `--output`,

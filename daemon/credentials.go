@@ -167,7 +167,7 @@ func sameAPIBase(a, b string) bool {
 }
 
 // credentialsPath is where the credential lives. It follows the same per-user
-// directory as the model cache (defaultModelCacheDir), so a user has one Mochiii
+// directory as the model cache (searchModel.dir), so a user has one Mochiii
 // directory rather than two.
 //
 // A var, like lookPath and the sandbox probes, so a test can point it at a temp

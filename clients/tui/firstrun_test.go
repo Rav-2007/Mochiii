@@ -106,6 +106,8 @@ type fakeSetup struct {
 	cached  bool
 	running bool
 	stopped bool
+	search  string // the model the folder's index uses now
+	offline bool   // the download fails
 }
 
 func (f *fakeSetup) setup(t *testing.T, root, answer string) folderSetup {
@@ -118,11 +120,13 @@ func (f *fakeSetup) setup(t *testing.T, root, answer string) folderSetup {
 		runner: func(args []string, stdout, _ io.Writer) error {
 			call := strings.Join(args, " ")
 			f.calls = append(f.calls, call)
-			if call == "download-model --check" {
-				fmt.Fprintf(stdout, "{\"cached\":%t,\"download_bytes\":43000000}\n", f.cached)
+			if strings.HasPrefix(call, "download-model --check") {
+				fmt.Fprintf(stdout, "{\"cached\":%t,\"download_bytes\":43000000,\"search\":%q}\n", f.cached, f.search)
 				if !f.cached {
 					return fmt.Errorf("exit status 1")
 				}
+			} else if f.offline && strings.HasPrefix(call, "download-model") {
+				return fmt.Errorf("no network")
 			}
 			return nil
 		},
@@ -141,11 +145,11 @@ func TestTheIndexOfferDoesWhatTheAnswerSays(t *testing.T) {
 		want    []string
 		stopped bool
 	}{
-		{"enter means yes", "\n", true, false, []string{"download-model --check", "index ROOT"}, false},
-		{"yes", "y\n", true, false, []string{"download-model --check", "index ROOT"}, false},
+		{"enter means yes", "\n", true, false, []string{"download-model --check --folder ROOT", "index ROOT"}, false},
+		{"yes", "y\n", true, false, []string{"download-model --check --folder ROOT", "index ROOT"}, false},
 		{"no asks nothing more", "n\n", true, false, nil, false},
-		{"a missing model is downloaded first", "\n", false, false, []string{"download-model --check", "download-model", "index ROOT"}, false},
-		{"a running daemon is stopped before indexing", "\n", true, true, []string{"download-model --check", "index ROOT"}, true},
+		{"a missing model is downloaded first", "\n", false, false, []string{"download-model --check --folder ROOT", "download-model --folder ROOT", "index ROOT"}, false},
+		{"a running daemon is stopped before indexing", "\n", true, true, []string{"download-model --check --folder ROOT", "index ROOT"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "project")
@@ -209,10 +213,77 @@ func TestIndexFlagRebuildsWithoutAsking(t *testing.T) {
 	writeFile(t, filepath.Join(root, ".mochiii", "index", indexStampFile), "{}")
 	f := &fakeSetup{cached: true, running: true}
 	f.setup(t, root, "").offer(true)
-	if got := strings.Join(f.calls, " | "); got != "download-model --check | index "+root {
+	if got := strings.Join(f.calls, " | "); got != "download-model --check --folder "+root+" | index "+root {
 		t.Errorf("ran %q", got)
 	}
 	if !f.stopped {
 		t.Error("the running daemon was not stopped before the rebuild")
+	}
+}
+
+func TestAFailedDownloadSaysWhatToRunAgain(t *testing.T) {
+	for to, want := range map[string]string{
+		"":           "to try again: mochiii --index",
+		searchBetter: "Nothing was switched; to try again: mochiii --better-search",
+	} {
+		root := filepath.Join(t.TempDir(), "project")
+		f := &fakeSetup{search: searchStandard, offline: true}
+		s := f.setup(t, root, "\n")
+		var said strings.Builder
+		s.out, s.search = &said, to
+		if to == "" {
+			s.offer(true)
+		} else {
+			s.switchSearch()
+		}
+		if !strings.Contains(said.String(), want) {
+			t.Errorf("%q said %q; want %q in it", to, said.String(), want)
+		}
+		if ran := strings.Join(f.calls, " | "); strings.Contains(ran, "index --search") || strings.Contains(ran, "| index") {
+			t.Errorf("indexed without a model: %s", ran)
+		}
+	}
+}
+
+// --better-search says what it costs before it does anything, and switches
+// only on a yes; --standard-search goes back without asking.
+//
+// Neuter check: call offer(true) without the question and "no" runs an index.
+func TestSwitchingSearchAsksFirstAndRunsTheRightModel(t *testing.T) {
+	const check, get, index = "download-model --check --search S --folder ROOT", "download-model --search S --folder ROOT", "index --search S ROOT"
+	for _, c := range []struct {
+		name, to, now, answer string
+		cached, indexed       bool
+		want                  []string
+		says                  string
+	}{
+		{"yes", searchBetter, searchStandard, "\n", true, true, []string{check, check, index}, "four times as long"},
+		{"the download is named first", searchBetter, searchStandard, "y\n", false, true, []string{check, check, get, index}, "It downloads 42 MB"},
+		{"no", searchBetter, searchStandard, "n\n", true, true, []string{check}, "Not switched"},
+		{"already on", searchBetter, searchBetter, "", true, true, []string{check}, "already uses better search"},
+		{"an interrupted switch is finished", searchBetter, searchBetter, "\n", true, false, []string{check, check, index}, "Indexed"},
+		{"back again, no question", searchStandard, searchBetter, "", true, true, []string{check, check, index}, "Indexed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "project")
+			if c.indexed {
+				writeFile(t, filepath.Join(root, ".mochiii", "index", indexStampFile), "{}")
+			}
+			f := &fakeSetup{cached: c.cached, running: true, search: c.now}
+			s := f.setup(t, root, c.answer)
+			var said strings.Builder
+			s.out, s.search = &said, c.to
+			s.switchSearch()
+			want := strings.NewReplacer(" S ", " "+c.to+" ", "ROOT", root).Replace(strings.Join(c.want, " | "))
+			if got := strings.Join(f.calls, " | "); got != want {
+				t.Errorf("ran  %q\nwant %q", got, want)
+			}
+			if !strings.Contains(said.String(), c.says) {
+				t.Errorf("said %q; want %q in it", said.String(), c.says)
+			}
+			if f.stopped != strings.Contains(want, "index --search") {
+				t.Errorf("daemon stopped: %v", f.stopped)
+			}
+		})
 	}
 }

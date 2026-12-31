@@ -356,7 +356,7 @@ func TestHelperProcess_StopAfterFailedStartDoesNotHang(t *testing.T) {
 // The timeout was not wrong for what it was written for. It was written for a
 // live query, which embeds ONE short string. An index build sends
 // indexEmbedBatchSize texts in a single request, which is not more urgent, it
-// is more work — and newActiveEmbedder hands that same default to the real
+// is more work — and newEmbedderFor hands that same default to the real
 // `index` command, so this was a product fault and not an eval-harness one.
 //
 // The assertion is a PAIR, in both directions, because "make the timeout

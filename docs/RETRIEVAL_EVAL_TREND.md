@@ -700,3 +700,34 @@ One run on `74fd48a`, one index build per corpus, 11,059 outside chunks, DELIVER
 - **A correction.** The diagnosis above says eight missed questions had such files in their top ten. Counted by script, it is seven, six of them not delivered. Five of the ten places in one list is right.
 - **The finished change,** measured with `TestRerankEvalRetrievalRanking` against `002f651` on this machine: retrieved 29 -> 30, delivered 34 -> 35, held-out 21 and 23 unchanged, no question lost.
 - **Question 14 was a coin toss.** On `main` it is retrieved on GitHub's runners and missed on this machine, from the same text, which is why unrelated pull requests turned the advisory check red.
+
+## Pre-registered 2026-12-31: a larger model made for code, as a choice
+
+Written after the finished change was built and before any score of it was seen. The owner asked for the questions still missed after the round above, and then for "better search" as a setting that is off by default.
+
+**The diagnosis.** Fourteen in-repo questions are missed by both tiers: no merge of today's two lists brings their answers up, and three ideas for merging them were tried in scratch and dropped. What is left is the embedding model itself.
+
+**What has already been seen,** so that it cannot pass for a prediction. A scratch trial of four models over a pool of candidate chunks, with a library tokenizer that later proved wrong for this model: `bge-base-en-v1.5` and `snowflake-arctic-embed-m` were worse than today's in-repo, `jina-embeddings-v2-base-code` int8 delivered 113 of the 120 outside questions against 103, and 55 of the 75 in-repo ones against 58.
+
+**The arms,** over every chunk of the seven corpora (27,000), with the tokenizer that ships (`helper/bytebpe.go`): today's model, and the code model in its place. Everything else, keyword tier, weights and packing, is unchanged.
+
+**The rule.**
+1. The setting is offered if, over the 120 outside questions together, it delivers at least 5 more and loses at most one for every three it gains.
+2. The default does not change in this round, whatever the numbers say: the in-repo sets already lost in the trial.
+3. The in-repo result is reported beside the outside one wherever the gain is claimed.
+4. If 1 fails, the setting is not shipped.
+
+### 2026-12-31 — result: the code model is offered, and stays off by default
+
+One scoring of 27,200 chunks and 195 questions, each text embedded once by the helper that ships, then ranked offline by today's rules and cut by the production delivery code. DELIVERED (in the top ten in brackets). The in-repo corpus is a snapshot from earlier the same day, scored with the corrected answer key, so its counts can differ by one from a run on `main`.
+
+| arm | outside 40 | outside 20 | fresh 60 | **outside, 120** | in-repo 47 | in-repo 28 | **in-repo, 75** |
+|---|---|---|---|---|---|---|---|
+| today's model | 34 (29) | 16 (13) | 53 (51) | **103** (93) | 37 (32) | 24 (21) | **61** (53) |
+| code model | 36 (32) | 18 (16) | 58 (53) | **112** (101) | 35 (32) | 24 (21) | **59** (53) |
+
+- **Rule 1 passes:** 9 more delivered outside, 11 gained and 2 lost (sign test p = 0.02). The gains are spread over all six projects; the two losses are a Flask and a ripgrep question.
+- **Rule 2:** the default stays. In-repo it gains 3 and loses 5, which is no better and may be worse.
+- **What it is for.** Every outside project is one that today's ranking was not chosen on, and this repository is the one that it was. That may be why the gain shows there and not here, but nothing in this round tests that.
+- **What it costs.** Indexing takes three to four times as long, the helper holds about 270 MB instead of 110, and the download is 157 MB.
+- **The standard model is untouched:** on the finished change `TestRerankEvalRetrievalRanking` answers every question as `main` does, 37/47 and 23/28.

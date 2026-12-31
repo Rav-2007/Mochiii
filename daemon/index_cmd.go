@@ -466,11 +466,11 @@ func indexWorkspace(ctx context.Context, indexDir, root string, embedder Embedde
 	// second opinion on that would be a second thing to keep in sync. Any error at
 	// all means full re-embed, which is exactly the pre-existing behaviour.
 	reuse := checkEmbedderStamp(indexDir, embedder, false) == nil
-	if !reuse {
-		logger.Print("index: no comparable previous index, embedding every chunk")
+	// The stamp goes first, then whatever cannot be reused: startBuild is in
+	// searchmodel.go, with the switch between models that needs it.
+	if err := startBuild(indexDir, store, reuse, logger); err != nil {
+		return nil, err
 	}
-
-	_ = os.Remove(filepath.Join(indexDir, embedderStampFileName))
 
 	scan, err := buildIndex(ctx, root, embedder, store, lexicalStore, logger, reuse)
 	if err != nil {
@@ -543,6 +543,7 @@ func retrieveTopK(ctx context.Context, query string, k int, embedder Embedder, s
 // on daemon start, never per-prompt.
 func runIndexCommand(args []string, logger *log.Logger) error {
 	fset := flag.NewFlagSet("index", flag.ExitOnError)
+	search := fset.String("search", "", "switch this folder's code search to the better or the standard model (default: keep the one it uses)")
 	fset.Parse(args)
 
 	root := "."
@@ -554,8 +555,20 @@ func runIndexCommand(args []string, logger *log.Logger) error {
 	if err != nil {
 		return fmt.Errorf("resolving %s: %w", root, err)
 	}
+	return indexFolder(absRoot, *search, newEmbedderFor, logger)
+}
 
+// indexFolder builds absRoot's index with the model search names, or the one
+// the index already uses when search is "". start starts a model's embedder.
+func indexFolder(absRoot, search string, start func(searchModel, *log.Logger) (Embedder, func(), error), logger *log.Logger) error {
 	indexDir := filepath.Join(absRoot, indexDirName)
+	model := searchModelOf(indexDir)
+	if search != "" {
+		var err error
+		if model, err = searchModelNamed(search); err != nil {
+			return err
+		}
+	}
 	store, err := NewChromemStore(indexDir)
 	if err != nil {
 		return fmt.Errorf("opening vector store: %w", err)
@@ -567,13 +580,19 @@ func runIndexCommand(args []string, logger *log.Logger) error {
 	}
 	defer lexicalStore.Close()
 
-	embedder, stopEmbedder, err := newActiveEmbedder(logger)
+	embedder, stopEmbedder, err := start(model, logger)
 	if err != nil {
 		return err
 	}
 	defer stopEmbedder()
 
-	start := time.Now()
+	// Once the model is known to run, and before the build: an interrupted
+	// switch is finished by the next plain `index`, not undone by it.
+	if err := keepSearchModel(indexDir, model); err != nil {
+		return fmt.Errorf("recording the search model: %w", err)
+	}
+
+	began := time.Now()
 	scan, err := indexWorkspace(context.Background(), indexDir, absRoot, embedder, store, lexicalStore, logger)
 	if err != nil {
 		return err
@@ -583,7 +602,7 @@ func runIndexCommand(args []string, logger *log.Logger) error {
 		var m runtime.MemStats
 		runtime.ReadMemStats(&m)
 		payload := fmt.Sprintf(`{"file_count": %d, "limit_exceeded": true, "time_ms": %d, "mem_mb": %d}`,
-			scan.FilesScanned, time.Since(start).Milliseconds(), m.Alloc/1024/1024)
+			scan.FilesScanned, time.Since(began).Milliseconds(), m.Alloc/1024/1024)
 		_ = os.WriteFile(filepath.Join(indexDir, "TOO_LARGE"), []byte(payload), 0644) // TOO_LARGE metadata
 		logger.Printf("index: workspace too large (> %d files), search disabled", maxFilesScanned)
 		return nil
@@ -598,13 +617,13 @@ func runIndexCommand(args []string, logger *log.Logger) error {
 
 	logger.Printf("index: root=%s scanned=%d chunks=%d", absRoot, scan.FilesScanned, len(scan.Chunks))
 	logger.Printf("index: skipped: %s", formatSkipCounts(scan.Skipped))
-	logger.Printf("index: written to %s", indexDir)
+	logger.Printf("index: written to %s (%s search)", indexDir, model.name)
 	return nil
 }
 
 // runRetrieveCommand implements
 // `mochiii-daemon retrieve [--workspace path] [--k n] <query...>`. It
-// embeds query with the active embedder (see newActiveEmbedder) and logs
+// embeds query with the active embedder (see newEmbedderFor) and logs
 // the top-k hits. It does not feed results into any model prompt — that
 // wire-in is a later step.
 func runRetrieveCommand(args []string, logger *log.Logger) error {
@@ -640,7 +659,7 @@ func runRetrieveCommand(args []string, logger *log.Logger) error {
 	}
 	defer lexicalStore.Close()
 
-	embedder, stopEmbedder, err := newActiveEmbedder(logger)
+	embedder, stopEmbedder, err := embedderForIndex(indexDir)(logger)
 	if err != nil {
 		return err
 	}

@@ -251,6 +251,21 @@ func (s *ChromemStore) AllIDs(ctx context.Context, probeDim int) ([]string, erro
 	return ids, nil
 }
 
+// Clear removes every chunk. indexWorkspace calls it when the index it is
+// replacing was made by another model, whose vectors cannot be mixed with the
+// new ones.
+func (s *ChromemStore) Clear() error {
+	if err := s.db.DeleteCollection(collectionName); err != nil {
+		return err
+	}
+	collection, err := s.db.GetOrCreateCollection(collectionName, nil, refuseEmbeddingFunc)
+	if err != nil {
+		return err
+	}
+	s.collection = collection
+	return nil
+}
+
 // Count returns the number of chunks currently stored.
 func (s *ChromemStore) Count() int {
 	return s.collection.Count()

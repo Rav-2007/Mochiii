@@ -24,7 +24,7 @@ func runHelperSmoketestCommand(args []string, logger *log.Logger) error {
 		text = strings.Join(fset.Args(), " ")
 	}
 
-	modelDir, onnxRuntimeLib, err := resolveModelPaths()
+	modelDir, onnxRuntimeLib, err := resolveModelPaths(standardSearch)
 	if err != nil {
 		return err
 	}

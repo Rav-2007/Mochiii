@@ -50,6 +50,15 @@ const (
 	MethodRerank = "rerank"
 )
 
+// ModelCode is the --model name of the code model "better search" uses
+// (daemon/searchmodel.go), and ModelCodeDim the width of its vectors. They are
+// here because the daemon names the model and records its width in the index,
+// and the helper runs it: two copies could disagree.
+const (
+	ModelCode    = "jina-code"
+	ModelCodeDim = 768
+)
+
 // MaxSequenceLength bounds tokenized input length for the embedding model.
 //
 // IT LIVES HERE, IN THE SHARED PACKAGE, because it is not an implementation
