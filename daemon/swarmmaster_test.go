@@ -287,3 +287,37 @@ func TestTheMasterMayOnlyReadAndDelegate(t *testing.T) {
 		t.Errorf("tool name %q", got)
 	}
 }
+
+// A START THAT IS REFUSED READS THE BOARD UNDER ITS LOCK. The refusal names
+// the unit being waited on and where it is, and used to look that up again
+// after letting go of the lock, while a writer that had just ended was writing
+// its own status: two uses of one map at once, which ends the daemon.
+//
+// Neuter check: word the refusal from r.status[d] after the unlock and this
+// fails under -race every time.
+func TestARefusedStartReadsTheStatusUnderTheLock(t *testing.T) {
+	sup := newSwarmSupervisor(context.Background())
+	defer sup.shutdown(nil)
+	r := newSwarmRun(sup, newSwarmBudget(swarmAmount{Calls: 600, USD: 2}), newFakeHooks())
+	r.mu.Lock()
+	r.units = twoUnits
+	r.status["c1"], r.status["w-a"] = unitRunning, unitPlanned
+	r.childUnit["w1"], r.unitChild["c1"] = "c1", "w1"
+	r.mu.Unlock()
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 200 {
+			r.observe(swarmEvent{Kind: string(stateFailed), Child: "w1"})
+		}
+	}()
+	for range 200 {
+		_, err := r.spawnWriter("w-a", "")
+		if err == nil || !(strings.HasSuffix(err.Error(), "waits on c1, which is running") || strings.HasSuffix(err.Error(), "waits on c1, which is failed")) {
+			t.Fatalf("got %v; want the refusal to name c1 and where it is", err)
+		}
+	}
+	wg.Wait()
+}
