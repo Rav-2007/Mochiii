@@ -178,3 +178,17 @@ func swarmPhaseEnded(phase string) bool {
 	}
 	return false
 }
+
+// heard is the supervisor's onEvent: observe, and then a status when a child has
+// joined the board or left it.
+//
+// FOUND 2026-12-31 on a Windows runner: a start is recorded, and its status sent,
+// BEFORE the supervisor has the child (spawnWriterLocked, spawnIntegratorWith). A
+// status taken in between left the child out, and nothing said so again until the
+// next tick. The supervisor says "spawned" once the child is there.
+func (r *swarmRun) heard(e swarmEvent) {
+	r.observe(e)
+	if st := swarmChildState(e.Kind); st == stateSpawned || st.terminal() {
+		r.changed()
+	}
+}
