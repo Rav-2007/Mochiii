@@ -136,11 +136,11 @@ func runChat(workspace string, launch launchOptions) {
 	}
 	setDaemonWorkspaceRoot(workspaceRoot)
 	// This window's own chat (window.go): set before the first connection.
-	setDaemonWindowID(newWindowID())
+	openWindow(workspaceRoot)
 	sayIfNotAProject(os.Stderr, workspaceRoot)
 	prepareDaemon(workspaceRoot, launch, true)
 
-	preflight, err := connectToDaemon("mochiii-tui", protocol.CapInstructions, protocol.CapTaskOffer) // its handshake: a MOCHIII.md to ask about, a task cut off
+	preflight, err := connectToDaemon("mochiii-tui", protocol.CapInstructions, protocol.CapTaskOffer, protocol.CapSessionOffer) // its handshake: a MOCHIII.md to ask about, a task or session cut off
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
@@ -157,7 +157,7 @@ func runChat(workspace string, launch launchOptions) {
 	// The revision of the shared chat persistedHistory is; empty from a daemon
 	// with no memory, or one older than revisions (see chatsync.go).
 	chatRev := preflight.handshake.ChatRevision
-	instructions, taskOffer := instructionsUIFrom(preflight.handshake), preflight.handshake.TaskOffer
+	instructions, offers := instructionsUIFrom(preflight.handshake), preflight.handshake.HandshakeExtras
 	loadUserCommands(workspaceRoot) // usercommands.go: before the first question, which may ask about them
 	// Ignored deliberately, and it is the same reasoning at all five close
 	// sites in this client -- see the note on daemonSession.Close.
@@ -181,8 +181,8 @@ func runChat(workspace string, launch launchOptions) {
 	// back until a key is in force (beginConnectForPrompt in connect.go), and
 	// decides which screen the client opens on, just below.
 	model.needsAPIKey = needsAPIKey
-	model.instr = instructions                // asked at the first question when the file has had no answer (instructions.go)
-	model.noteAtLaunch(taskOffer, time.Now()) // a long task cut off, and this project's new job runs (taskoffer.go, jobsview.go)
+	model.instr = instructions             // asked at the first question when the file has had no answer (instructions.go)
+	model.noteAtLaunch(offers, time.Now()) // a session or long task cut off, and new job runs (sessionresume.go, taskoffer.go, jobsview.go)
 	model.chatSync, model.chatRev = chatRev != "", chatRev
 	// Who is running this, and on which machine: asked of the system once, here,
 	// and from then on only drawn, on the row under the prompt (whoami.go).

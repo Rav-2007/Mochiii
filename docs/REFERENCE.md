@@ -627,7 +627,7 @@ commands send a mode the daemon enforces ([Long tasks](#long-tasks)).
 /budget more           # allow another allotment of a limit that is near or reached · /jobs [name]: this project's scheduled jobs, a run's answer
 /save [name]           # keep this chat; saving again later updates it
 /resume my-name        # continue a saved chat, by its name or its number (/resume 2)
-/resume                # which chats there are to continue
+/resume                # which chats there are to continue · /resume last: the session a crash or a closed window cut off
 /history               # the same list; ⚠ marks work left half done
 /history 2             # read saved chat 2
 /history delete 2      # delete it (its number, or its whole name)
@@ -670,13 +670,13 @@ discard the current one: it leaves the screen, it is no longer sent to the model
 later `/save` will not write it. On a chat that is not saved, either one asks first, in
 the prompt's box — **"This chat is not saved. Save or clear?"** — and one key answers:
 `s` saves the chat and then starts the new one, `c` clears without saving, Esc keeps the
-chat. If the save fails, nothing is cleared. **Every launch starts a new chat.** Before the
-screen opens, Mochiii erases the chat it was holding for the folder, so the prompt is
-empty; only a chat you saved is kept, and `/resume` brings it back. Leaving on purpose asks
-first when the chat is not saved — **"This chat is not saved and will be erased. Save or
-quit?"** — `s` saves and then quits, `q` quits and erases it, Esc stays, and ctrl+c again
-quits and erases. ctrl+c and `/exit` ask the same. Closing the terminal window cannot ask,
-so a chat left that way is erased by the next launch. The VS Code panel has its own chat
+chat. If the save fails, nothing is cleared. **Every launch starts a new chat**, with an empty
+prompt; `/resume` brings back a chat you saved. Leaving on purpose asks first when the chat is not
+saved — **"This chat is not saved and will be erased. Save or quit?"** — `s` saves and then quits,
+`q` quits and erases it, Esc stays, and ctrl+c again quits and erases. ctrl+c and `/exit` ask the
+same. **A session that was cut off** -- a crash, a reboot, a closed window, a dropped connection --
+is not erased: the next launch says so in one line, and `/resume last` goes on with it, for up to
+seven days ([`SESSION_RESUME.md`](SESSION_RESUME.md)). The VS Code panel has its own chat
 (since 1.6.0), so a new launch leaves the panel's chat as it was. If the daemon does
 not answer when the old chat is to be erased, the launch shows that chat as it was and says
 so in one line: when it began, how many turns it holds, how many of them are on screen, and
@@ -2233,7 +2233,10 @@ When Mochiii asks to write a file, the card says what it will do in words —
 themselves: what is taken out on a red ground, what is put in on a green one, each
 with `-` or `+` and, where it is known, its line number. The edit
 review (`Edit 1 of 2: main.go · lines 1-2`) draws its lines the same way, numbered
-from where they are in the file. Every character of the edit is shown. A call with
+from where they are in the file. Every character of the edit is shown, from its
+beginning. When it is longer than the screen, the key line says how many lines are
+below (`↓ 250 more lines`) and `↑` `↓` `PgUp` `PgDn` scroll it; `y` works at once,
+whether you scroll or not. A call with
 anything beyond the path, the old text and the new text is shown with its arguments
 written out, as any other call is. The step that records your answer names the file:
 `✓ Approved new file trail/login.html`.

@@ -204,7 +204,17 @@ func TestServersStopWhenTheWindowThatStartedThemQuits(t *testing.T) {
 	if answers(port) {
 		t.Error("the server outlived the window that started it")
 	}
-	if got := callTool(t, s.builtinBackgroundOutput, map[string]any{}); !strings.Contains(got, "stopped") {
+	// The port closes as the server dies; it is said to be stopped once the
+	// daemon has collected it (cmd.Wait), a moment later. macOS CI read the
+	// list in between: "running for 0s".
+	var got string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		got = callTool(t, s.builtinBackgroundOutput, map[string]any{})
+		if strings.Contains(got, "stopped") || time.Now().After(deadline) {
+			break
+		}
+	}
+	if !strings.Contains(got, "stopped") {
 		t.Errorf("not said to be stopped:\n%s", got)
 	}
 }

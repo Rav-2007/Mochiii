@@ -26,12 +26,13 @@ import (
 //
 // A SAVED CHAT, OR AN EMPTY ONE, LEAVES AT ONCE as before: there is nothing to
 // lose. Closing the terminal WINDOW cannot ask -- the process gets SIGHUP -- so
-// that exit leaves the chat on the daemon and the next launch erases it.
+// that exit leaves the chat on the daemon, and the next launch offers it back
+// (sessionresume.go; owner, 2026-12-30).
 //
 // ONLY WHILE THE PROMPT IS WAITING. The question is for an idle or failed turn.
 // A turn in flight or paused at an approval is stopped by ctrl+c, not left
 // (handleCtrlC), and the dialogs (key entry, setup, edit review) keep their own
-// two-press quit; the next launch still erases what they leave.
+// two-press quit; what they leave is swept by the daemon (chatwindow.go).
 const quitChatQuestion = "This chat is not saved and will be erased. Save or quit?"
 
 // quitChatHelpText is the footer under the question, naming the keys.
@@ -58,7 +59,7 @@ func (m chatModel) requestQuit() (tea.Model, tea.Cmd, bool) {
 
 // quitNow ends the program. erase also asks the daemon to drop the stored chat
 // first, bounded (freshChatTimeout) so leaving can never hang; a failed erase
-// is not an error worth stopping for, because the next launch erases it again.
+// is not an error worth stopping for, because the daemon sweeps it later.
 func (m chatModel) quitNow(erase bool) (tea.Model, tea.Cmd) {
 	if m.streamCancel != nil {
 		m.streamCancel()
@@ -67,6 +68,7 @@ func (m chatModel) quitNow(erase bool) (tea.Model, tea.Cmd) {
 	// the terminal is left with the chat and not a prompt box under it.
 	m.inline.quitting = m.inline.on
 	unpinRewind() // the backups this window kept for /rewind (rewind.go)
+	closeWindow() // left on purpose: not a session to bring back (window.go)
 	if erase {
 		return m, eraseThenQuit(m.clientName)
 	}

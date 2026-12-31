@@ -82,6 +82,24 @@ func mustRender(t *testing.T, browser, address string, allow func(string) bool) 
 	return page
 }
 
+// builtPage renders the test page again when its script ran (the title is
+// set) but its slow request had not answered when the text was read. A runner
+// busy with other suites can take longer than the renderer's quiet window to
+// deliver that answer: windows-latest failed so twice, in runs of 33 s and
+// 68 s that take 9 s on an idle machine. A renderer that stopped waiting for
+// requests in flight still fails all three tries.
+func builtPage(t *testing.T, browser, address string) fetchedPage {
+	t.Helper()
+	var got fetchedPage
+	for range 3 {
+		got = mustRender(t, browser, address, anyHost)
+		if got.Title != "Built" || strings.Contains(got.Text, "answer from the slow request") {
+			break
+		}
+	}
+	return got
+}
+
 func TestRealBrowserReadsAPageItsScriptsBuild(t *testing.T) {
 	browser := realBrowser(t)
 	oldPrefix := browserDirPrefix
@@ -115,7 +133,7 @@ func TestRealBrowserReadsAPageItsScriptsBuild(t *testing.T) {
 	useBrowserDial(t, dialPages(map[string]*httptest.Server{"page.example": page}))
 
 	for range 2 { // the second time would show a cookie the first one kept
-		got := mustRender(t, browser, "http://page.example/docs", anyHost)
+		got := builtPage(t, browser, "http://page.example/docs")
 		for _, want := range []string{"Heading", "answer from the slow request", "text inside a component"} {
 			if !strings.Contains(got.Text, want) {
 				t.Errorf("text is missing %q:\n%s", want, got.Text)

@@ -92,7 +92,7 @@ var slashCatalog = []slashDef{
 	{Name: "init", Kind: slashLocal, Summary: "quick start checklist for this workspace"},
 	{Name: "search", Kind: slashLocal, Summary: "search past conversation turns (/search <query>)", NeedsArgs: true},
 	{Name: "save", Kind: slashLocal, Summary: "save the current chat (/save [name])"},
-	{Name: "resume", Kind: slashLocal, Summary: "continue a saved chat (/resume <name or number>)"},
+	{Name: "resume", Kind: slashLocal, Summary: "continue a saved chat (/resume <name or number>), or the session a crash cut off (/resume last)"},
 	{Name: "history", Kind: slashLocal, Summary: "saved chats: list them, read one (/history <n>), /history delete <n>"},
 	{Name: "usage", Kind: slashLocal, Summary: "tokens and cost this session, and how full the context is"},
 	{Name: "budget", Kind: slashLocal, Summary: "spending limits for this session and today (/budget more raises one that is near)"}, {Name: "jobs", Kind: slashLocal, Summary: "this project's scheduled jobs and their last runs (/jobs <name> shows one's answer; mochiii jobs add makes one)"}, {Name: "servers", Kind: slashLocal, Summary: "the local servers Mochiii started: their addresses; /servers open, restart or stop <id> (ctrl+o opens the latest)"},

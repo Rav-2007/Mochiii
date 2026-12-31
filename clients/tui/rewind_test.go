@@ -313,7 +313,7 @@ func TestRewind_EscClosesAndKeysStayInTheList(t *testing.T) {
 // A review's backup session is recorded on the question it answered, and
 // pinned; leaving takes the pin off.
 func TestRewind_AReviewMarksItsQuestionAndPinsItsBackups(t *testing.T) {
-	old := daemonWindowID
+	old := daemonWindowID()
 	setDaemonWindowID("0123456789abcdef")
 	t.Cleanup(func() { setDaemonWindowID(old); pinnedRoot = "" })
 	root := realTempDir(t)
@@ -338,7 +338,7 @@ func TestRewind_AReviewMarksItsQuestionAndPinsItsBackups(t *testing.T) {
 	if _, err := os.Stat(pin); !os.IsNotExist(err) {
 		t.Errorf("quitting left the pin: %v", err)
 	}
-	_ = editapply.PinBackupSession(session, daemonWindowID)
+	_ = editapply.PinBackupSession(session, daemonWindowID())
 	startReset(context.Background(), m.clientName, make(chan tea.Msg, 1)) // ctrl+n and /clear; the command is not run
 	if _, err := os.Stat(pin); !os.IsNotExist(err) {
 		t.Errorf("clearing the chat left the pin: %v", err)

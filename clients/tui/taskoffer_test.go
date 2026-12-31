@@ -77,6 +77,11 @@ func TestNoTaskOfferNoLine(t *testing.T) {
 // too would use the offer up before anyone saw it, and would make every
 // question pay for a read of the task folder.
 func TestOnlyTheLaunchConnectionAsksForATaskOffer(t *testing.T) {
+	onlyTheLaunchDeclares(t, "protocol.CapTaskOffer")
+}
+
+func onlyTheLaunchDeclares(t *testing.T, capability string) {
+	t.Helper()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -91,15 +96,15 @@ func TestOnlyTheLaunchConnectionAsksForATaskOffer(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, line := range strings.Split(string(data), "\n") {
-			if strings.Contains(line, "protocol.CapTaskOffer") && !strings.HasPrefix(strings.TrimSpace(line), "//") {
+			if strings.Contains(line, capability) && !strings.HasPrefix(strings.TrimSpace(line), "//") {
 				sites = append(sites, f)
 				if f != "main.go" || !strings.Contains(line, `connectToDaemon("mochiii-tui"`) {
-					t.Errorf("%s:%d asks for a task offer outside the launch connection: %s", f, i+1, strings.TrimSpace(line))
+					t.Errorf("%s:%d asks for %s outside the launch connection: %s", f, i+1, capability, strings.TrimSpace(line))
 				}
 			}
 		}
 	}
 	if len(sites) != 1 {
-		t.Errorf("CapTaskOffer is declared at %d place(s), want exactly the launch connection: %v", len(sites), sites)
+		t.Errorf("%s is declared at %d place(s), want exactly the launch connection: %v", capability, len(sites), sites)
 	}
 }

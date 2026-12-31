@@ -24,11 +24,16 @@ import (
 // model, which is the party the question exists to check.
 //
 // THE RULE NOW. A question is shown from its BEGINNING. If it does not fit, the
-// arrow and page keys scroll it, the key line says how much is unread, and the
-// keys that agree do nothing until every line of it has been on screen, in
-// order. Declining is not held to that: n and esc need no reading. (n is a
-// letter, so it is held to promptguard.go's rule that typed text answers nothing;
-// esc is not text and answers from the first frame.)
+// arrow and page keys scroll it, and the key line says how many lines have not
+// been on screen. Every answer works from the first screen. (A letter is held
+// to promptguard.go's rule that typed text answers nothing; esc is not text and
+// answers from the first frame.)
+//
+// UNTIL 2026-12-30 THE KEYS THAT AGREE DID NOTHING while any line was unread.
+// The owner took that out: y on a 282-line new file read as a broken key. What
+// it cost is that a yes can now be given to lines nobody scrolled to, which is
+// why the count of them stays beside the y. The one question still held to it
+// is a swarm's plan card (swarmplanedit.go): its enter starts every unit.
 //
 // THE EDIT REVIEW IS THE SAME QUESTION AND GETS THE SAME RULE (2026-10-13). Its
 // diff was also the last thing in the transcript, so a long edit was put to
@@ -158,16 +163,27 @@ func (m *chatModel) approvalScrollKey(msg tea.KeyMsg) bool {
 const approvalTitle = "Approval needed"
 
 // approvalKeysLine is the key line under a pending question: the keys that
-// answer it, or -- while part of it is unread -- how to read the rest, and
-// wayOut, the keys that decline it. The keys that agree are not listed until
-// they work.
-func (m chatModel) approvalKeysLine(keys, wayOut string) string {
+// answer it and, while part of it is below the screen, how many lines are.
+//
+// THE COUNT COMES LAST, because a line wider than the prompt box is cut at the
+// edge and the answers must survive that. The spec grant's words are shortened
+// beside it, so that all of it fits 80 columns.
+func (m chatModel) approvalKeysLine(keys string) string {
 	unread := m.approvalUnread()
 	if unread == 0 {
 		return keys
 	}
-	// SHORT ENOUGH FOR 80 COLUMNS, with the way out at the end still on it: the
-	// first wording ran to 84 characters and the prompt box cut "n no · esc
-	// stop" off at the edge (seen in the real app, 2026-10-12).
-	return fmt.Sprintf("↓ PgDn to read on · %d more line(s) before yes · %s", unread, wayOut)
+	keys = strings.Replace(keys, "while this spec is active", "for this spec", 1)
+	return fmt.Sprintf("%s · ↓ %d more line%s", keys, unread, plural(unread))
+}
+
+// planKeysLine is the key line under a swarm's plan card, whose enter does
+// nothing until the whole plan has been on screen: until then it says how to
+// read on, and the keys that do not start the swarm.
+func (m chatModel) planKeysLine() string {
+	unread := m.approvalUnread()
+	if unread == 0 {
+		return swarmPlanKeys
+	}
+	return fmt.Sprintf("↓ PgDn to read on · %d more line(s) before enter · e change · esc drop", unread)
 }

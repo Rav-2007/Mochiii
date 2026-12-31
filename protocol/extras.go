@@ -21,6 +21,8 @@ type HistoryExtras struct {
 	FoldedSaved bool `json:"folded_saved,omitempty"`
 	// Rewind is HistoryRewind's answer (rewind.go). Additive.
 	Rewind *RewindResult `json:"rewind,omitempty"`
+	// Session is HistoryCutOff's answer (sessionoffer.go). Additive.
+	Session *SessionOffer `json:"session,omitempty"`
 }
 
 // TokenExtras is embedded in TokenResponse.
@@ -64,6 +66,10 @@ type HandshakeExtras struct {
 	// not been offered since (taskoffer.go), sent only to a client that
 	// declared CapTaskOffer. Additive.
 	TaskOffer *TaskOffer `json:"task_offer,omitempty"`
+	// SessionOffer is this project's newest terminal session when it was cut off
+	// and has not been told about since (sessionoffer.go), sent only to a client
+	// that declared CapSessionOffer. Additive.
+	SessionOffer *SessionOffer `json:"session_offer,omitempty"`
 }
 
 // PromptExtras is embedded in PromptRequest.
