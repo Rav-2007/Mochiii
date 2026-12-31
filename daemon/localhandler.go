@@ -18,7 +18,7 @@ const localDiscoverTimeout = 10 * time.Second
 
 // isLocalRequest recognises a LocalRequest by its discriminator.
 func isLocalRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "local")
 	if !ok {
 		return false
 	}

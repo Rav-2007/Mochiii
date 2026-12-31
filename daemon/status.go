@@ -50,7 +50,7 @@ var startedAt = time.Now()
 //
 // The key is matched EXACTLY (requestfields.go).
 func isStatusRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "status")
 	if !ok {
 		return false
 	}

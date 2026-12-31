@@ -86,7 +86,7 @@ var rulesMu sync.Mutex
 // isRulesRequest recognises the request by its discriminator, like every other
 // typed request on this socket.
 func isRulesRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "rules")
 	if !ok {
 		return false
 	}

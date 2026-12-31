@@ -29,7 +29,7 @@ import (
 // isConnectRequest recognises the request by its discriminator, the same way
 // every other typed request on this socket is told apart.
 func isConnectRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "connect")
 	if !ok {
 		return false
 	}

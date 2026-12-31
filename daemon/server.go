@@ -1136,7 +1136,7 @@ func (s *Server) serveConn(conn net.Conn) {
 // true here through Go's case-insensitive struct-tag matching, routing a body
 // OpenRouter-style exact parsers would read differently.
 func isApplyEditRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "edit")
 	if !ok {
 		return false
 	}
@@ -1267,7 +1267,7 @@ func isWorkspaceBackupSessionDir(realWorkspaceRoot, dir string) bool {
 // needed it: {"UNDO":true} used to route here, and undo restores files from
 // backup over the user's current work.
 func isUndoRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "undo")
 	if !ok {
 		return false
 	}
@@ -1379,7 +1379,7 @@ func (s *Server) handleUndo(enc *json.Encoder, req protocol.UndoRequest) (revert
 //
 // The key is matched EXACTLY (requestfields.go).
 func isSearchRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "search")
 	if !ok {
 		return false
 	}
