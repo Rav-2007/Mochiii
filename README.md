@@ -111,10 +111,7 @@ run `mochiii --stop` in each project folder you used, then
 
 Mochiii indexes your project on your machine and finds the code that matters for
 each question. The index updates as you save, so answers match the code you have
-now.
-
-If search misses things in a project, `mochiii --better-search` switches it to a
-[larger model made for code](docs/REFERENCE.md#better-search).
+now. Where search misses things, try [`mochiii --better-search`](docs/BETTER_SEARCH.md), a larger model made for code.
 
 ### You choose what waits for you
 
