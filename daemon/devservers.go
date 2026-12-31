@@ -73,10 +73,6 @@ func (s *Server) devServers(ctx context.Context, req protocol.DevServersRequest)
 			resp.Error = fmt.Sprintf("no server is called %q", req.ID)
 			break
 		}
-		if p.agent {
-			resp.Error = fmt.Sprintf("%s belongs to a swarm worker, which starts and stops it itself", p.id)
-			break
-		}
 		if again, ready, err := s.restartBackground(ctx, p); err != nil {
 			resp.Error = err.Error()
 		} else if !ready && !again.running() {
@@ -107,7 +103,7 @@ func (p *bgProcess) shown() protocol.DevServer {
 	d := protocol.DevServer{
 		ID: p.id, Command: truncateForClient(p.command, 200), Dir: p.shownDir, URL: p.url, Page: p.page,
 		Running: running, Stopped: p.stopped, StartedMS: p.first.UnixMilli(), ClientPID: p.clientPID,
-		Agent: p.agent, LogPath: p.out.logPath,
+		Agent: p.agent, Network: p.network, LogPath: p.out.logPath,
 	}
 	if !running {
 		d.ExitCode = p.exitCode
@@ -143,7 +139,9 @@ func (p *bgProcess) findPage(ctx context.Context) {
 		return
 	}
 	page, answered := servesPage(ctx, address)
+	network := p.openToNetwork() // serverlines.go
 	p.mu.Lock()
+	p.network = network
 	p.page, p.pageKnown = page, answered
 	p.mu.Unlock()
 }
@@ -191,6 +189,9 @@ func isLocalHostname(u *url.URL) bool {
 // again, in the same folder, on the same port, under the same id. ready is
 // whether it answers.
 func (s *Server) restartBackground(ctx context.Context, p *bgProcess) (again *bgProcess, ready bool, err error) {
+	if p.agent { // the worker holds the process it started, and would leave the new one running
+		return nil, false, fmt.Errorf("%s belongs to a swarm worker, which starts and stops it itself", p.id)
+	}
 	s.background.restarting.Lock()
 	defer s.background.restarting.Unlock()
 	if now := s.background.procNamed(p.id); now != nil {
@@ -208,7 +209,7 @@ func (s *Server) restartBackground(ctx context.Context, p *bgProcess) (again *bg
 			return nil, false, fmt.Errorf("another program is using port %d now, so %s was not started again", p.port, p.id)
 		}
 	}
-	again = &bgProcess{id: p.id, command: p.command, dir: p.dir, shownDir: p.shownDir, port: p.port,
+	again = &bgProcess{id: p.id, command: p.command, asked: p.asked, dir: p.dir, shownDir: p.shownDir, port: p.port,
 		clientPID: p.clientPID, agent: p.agent, env: p.env, first: p.first}
 	if err := again.launch(); err != nil {
 		return nil, false, fmt.Errorf("the command could not be started: %w%s", err, startFailureHint(err))

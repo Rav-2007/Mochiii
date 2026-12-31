@@ -75,6 +75,9 @@ type DevServer struct {
 	// Agent says a swarm worker started it, to test its own copy.
 	Agent bool `json:"agent,omitempty"`
 
+	// Network says other devices on this computer's network can open it.
+	Network bool `json:"network,omitempty"`
+
 	// LogPath is the file its output is written to.
 	LogPath string `json:"log_path,omitempty"`
 }

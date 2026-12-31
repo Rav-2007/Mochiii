@@ -120,7 +120,8 @@ func stripANSI(s string) string { return ansiCodes.ReplaceAllString(s, "") }
 // bgProcess is one command run with keep_running.
 type bgProcess struct {
 	id, command, dir, shownDir string
-	port                       int // the port it was started for, 0 when unknown
+	asked                      string // the command as the model gave it, before a port or --bind was changed
+	port                       int    // the port it was started for, 0 when unknown
 	clientPID                  int
 	agent                      bool      // a swarm worker's, serving its own copy
 	env                        []string  // beside runCommandEnv, for a restart
@@ -136,6 +137,7 @@ type bgProcess struct {
 	stopped  bool // the background tool, the user quitting, or the daemon stopping ended it
 
 	page, pageKnown bool // a browser gets a page at url (devservers.go)
+	network         bool // other devices can reach it (serverlines.go)
 	pageTries       int
 }
 
@@ -442,8 +444,10 @@ func (s *Server) startBackground(ctx context.Context, args runCommandArgs, propo
 		}
 	}
 	set := &s.background
+	asked := line
+	line, private := keptPrivate(line) // serverlines.go
 	for _, p := range set.runningOnes() {
-		if p.dir == dir && p.command == line {
+		if p.dir == dir && p.asked == asked {
 			return mcp.Result{Content: "Not started again: it is already running.\n" + p.status() +
 				"\nThe background tool shows what it printed, and stops it."}, nil
 		}
@@ -482,7 +486,10 @@ func (s *Server) startBackground(ctx context.Context, args runCommandArgs, propo
 	if port > 0 {
 		env = append(env, "PORT="+strconv.Itoa(port))
 	}
-	p := &bgProcess{command: line, dir: dir, shownDir: shown, port: port, env: env, agent: writer != nil}
+	if private {
+		note += keptPrivateNote
+	}
+	p := &bgProcess{command: line, asked: asked, dir: dir, shownDir: shown, port: port, env: env, agent: writer != nil}
 	if proposals != nil {
 		p.clientPID = proposals.clientPID
 	}
@@ -630,6 +637,9 @@ func startedReport(p *bgProcess, ready bool) string {
 	switch u := p.address(); {
 	case ready && u != "":
 		fmt.Fprintf(&b, "It is serving at %s (it accepted a connection). Give the user that address to open.\n", u)
+		if p.openToNetwork() {
+			b.WriteString(openToNetworkNote)
+		}
 	case u != "":
 		fmt.Fprintf(&b, "It printed the address %s, but nothing answered there yet: check it with run_command (curl -sS "+
 			u+") before telling the user it works.\n", u)
@@ -666,29 +676,40 @@ func (s *Server) backgroundTools() []mcp.Builtin {
 			Name: bgToolName,
 			Description: "What run_command keep_running started (dev servers, backends, watchers): without id, " +
 				"lists them; with id, whether it is still running, its address and its latest output; with id and " +
-				`stop, stops it and everything it started (id "all": every one).`,
+				`stop, stops it and everything it started (id "all": every one); with id and restart, stops it and starts ` +
+				`the same command again on the same port (after a change it does not pick up by itself).`,
 			Schema: schema(`{"type":"object","properties":{` +
 				`"id":{"type":"string","description":"The process, as its start named it (s1, s2...)."},` +
 				`"stop":{"type":"boolean","description":"Stop it."},` +
+				`"restart":{"type":"boolean","description":"Stop it and start it again."},` +
 				`"lines":{"type":"integer","minimum":1,"description":"How many of its last output lines (default ` +
 				strconv.Itoa(bgOutputLines) + `, at most ` + strconv.Itoa(bgMaxOutputLines) + `)."}},` +
 				`"additionalProperties":false}`),
+			LaunchesSubprocess: true, // a restart
 		},
-		Handler: func(_ context.Context, raw json.RawMessage) (mcp.Result, error) { return s.builtinBackground(raw) },
+		Launch: s.backgroundLaunch, // serverlines.go
+		Handler: func(ctx context.Context, raw json.RawMessage) (mcp.Result, error) {
+			return s.builtinBackground(ctx, raw)
+		},
 	}}
 }
 
 // builtinBackground is the background tool: a listing, one process's output,
 // or a stop.
-func (s *Server) builtinBackground(raw json.RawMessage) (mcp.Result, error) {
+func (s *Server) builtinBackground(ctx context.Context, raw json.RawMessage) (mcp.Result, error) {
 	var args struct {
-		Stop bool `json:"stop"`
+		ID      string `json:"id"`
+		Stop    bool   `json:"stop"`
+		Restart bool   `json:"restart"`
 	}
 	if len(raw) > 0 && json.Unmarshal(raw, &args) != nil {
 		return toolError("the arguments were not a valid JSON object")
 	}
 	if args.Stop {
 		return s.builtinStopBackground(raw)
+	}
+	if args.Restart {
+		return s.restartTool(ctx, strings.TrimSpace(args.ID)) // serverlines.go
 	}
 	return s.builtinBackgroundOutput(raw)
 }

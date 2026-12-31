@@ -335,6 +335,9 @@ func serversTable(list []protocol.DevServer, now time.Time) string {
 		case !s.Running:
 			state = fmt.Sprintf("ended by itself, exit code %d", s.ExitCode)
 		}
+		if s.Running && s.Network {
+			state += " · other devices on your network can open it"
+		}
 		if s.Agent {
 			state += " · a swarm worker's"
 		}
