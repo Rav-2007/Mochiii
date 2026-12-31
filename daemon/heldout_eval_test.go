@@ -44,6 +44,16 @@ package main
 // none of the 49 is shaped like that.
 const shapeAgent = "agent"
 
+// supersededHeldOutTruth is supersededGroundTruth (rerank_eval_test.go) for the
+// held-out set, under the same rule: a correction is reported beside the old
+// number on every run and is never a retrieval gain.
+var supersededHeldOutTruth = map[int]supersededTruth{
+	16: {
+		[]string{"daemon/mcp_exec.go", "daemon/toolresult.go"}, []string{"type tailBuffer struct", "func renderToolResult"},
+		"left out the digest a long command output is reduced to, which is the function that shortens it",
+	},
+}
+
 var heldOutEvalQueries = []rerankEvalQuery{
 	{"how does a long task save its progress so it can be resumed after a restart",
 		[]string{"daemon/taskledger.go"},
@@ -119,12 +129,16 @@ var heldOutEvalQueries = []rerankEvalQuery{
 		[]string{"daemon/reindex.go"},
 		[]string{"func (s *Server) catchUpIndex("}, shapeImpl},
 
-	// Two places shorten it, and both answer the question as asked: a
-	// command's output is capped at the source, and every tool result is
-	// capped again on its way into the conversation.
+	// Three places shorten it, and each answers the question as asked: a
+	// command's output is capped at the source, digested when it is long, and
+	// every tool result is capped again on its way into the conversation.
+	//
+	// GROUND TRUTH CORRECTED 2026-12-31 -- commandDigest was missing. The
+	// digest arrived two days before this question was written and is what
+	// decides which lines the model sees. See supersededHeldOutTruth.
 	{"where are long command outputs shortened before the model sees them",
-		[]string{"daemon/mcp_exec.go", "daemon/toolresult.go"},
-		[]string{"type tailBuffer struct", "func renderToolResult"}, shapeMulti},
+		[]string{"daemon/mcp_exec.go", "daemon/toolresult.go", "daemon/execdigest.go"},
+		[]string{"type tailBuffer struct", "func renderToolResult", "func commandDigest("}, shapeMulti},
 
 	{"when may the sandbox run programs beyond the default list",
 		[]string{"daemon/mcp_exec.go"},

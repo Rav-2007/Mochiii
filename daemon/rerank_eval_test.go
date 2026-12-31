@@ -534,9 +534,14 @@ var rerankEvalQueries = []rerankEvalQuery{
 		[]string{"editapply/atomicwrite.go"},
 		[]string{"func writeFileAtomicNoFollow"}, shapeCross},
 
+	// GROUND TRUTH CORRECTED 2026-12-31 -- was stageRestore alone. Undoing a
+	// created file means REMOVING it: CreatedInSession says so and finds which
+	// files those are, stageRestore prepares the removal, and restoreBatch hands
+	// each file its shape and commits it. The pre-correction number is still
+	// reported -- see supersededGroundTruth.
 	{"how does undo restore a file that the edit had created",
-		[]string{"daemon/apply_cmd.go"},
-		[]string{"func stageRestore"}, shapeImpl},
+		[]string{"daemon/apply_cmd.go", "editapply/backup.go"},
+		[]string{"func stageRestore", "func restoreBatch(", "func CreatedInSession("}, shapeImpl},
 
 	{"where is the git ignore file parsed for the indexer",
 		[]string{"daemon/chunker.go"},
@@ -546,9 +551,13 @@ var rerankEvalQueries = []rerankEvalQuery{
 		[]string{"daemon/lexicalstore.go"},
 		[]string{"bm25"}, shapeImpl},
 
+	// GROUND TRUTH CORRECTED 2026-12-31 -- was fuseRRF alone, the arithmetic.
+	// retrieveTopK is where the two searches are run and their lists combined,
+	// which is what the question asks. The pre-correction number is still
+	// reported -- see supersededGroundTruth.
 	{"where are the two retrieval tiers combined into one ranking",
-		[]string{"daemon/search.go", "daemon/rerank.go"},
-		[]string{"func fuseRRF"}, shapeMulti},
+		[]string{"daemon/search.go", "daemon/rerank.go", "daemon/index_cmd.go"},
+		[]string{"func fuseRRF", "func retrieveTopK("}, shapeMulti},
 
 	// Test-seeking, and deliberately about a client rather than the daemon:
 	// the paired guard for rerank.go's FileClassTest down-weight has to hold
@@ -656,12 +665,9 @@ var rerankEvalQueries = []rerankEvalQuery{
 // went stale. Ground truth is code that rots like any other, and pretending it
 // is immutable is how a harness quietly stops measuring the product.
 //
-// Keyed by 0-based index into rerankEvalQueries.
-var supersededGroundTruth = map[int]struct {
-	files   []string
-	anchors []string
-	why     string
-}{
+// Keyed by 0-based index into rerankEvalQueries. The held-out set has its own,
+// supersededHeldOutTruth (heldout_eval_test.go).
+var supersededGroundTruth = map[int]supersededTruth{
 	11: {
 		[]string{"daemon/scrub.go"}, []string{"func scrub(text string"},
 		"declared only the generic scrub() primitive; the query asks about retrieved code, " +
@@ -671,6 +677,16 @@ var supersededGroundTruth = map[int]struct {
 		[]string{"daemon/agentloop.go"}, []string{"maxTurnIterations"},
 		"named the budget field, which now appears in four chunks (its definition, its " +
 			"resolution, the build-mode budget, the stop); the stop is the answer",
+	},
+	31: {
+		[]string{"daemon/apply_cmd.go"}, []string{"func stageRestore"},
+		"named one of the three steps; the function that finds the created files and the one that " +
+			"commits their removal answer the question as directly",
+	},
+	34: {
+		[]string{"daemon/search.go", "daemon/rerank.go"}, []string{"func fuseRRF"},
+		"named only the arithmetic; the function that runs both searches and combines their lists " +
+			"is what the question asks for",
 	},
 	35: {
 		[]string{"clients/tui/interrupt_test.go"}, []string{"func TestEscStopsTheTurnAndKeepsTheSession"},
@@ -689,6 +705,18 @@ var supersededGroundTruth = map[int]struct {
 	},
 }
 
+// supersededTruth is one query's ground truth as it was before a correction.
+type supersededTruth struct {
+	files   []string
+	anchors []string
+	why     string
+}
+
+// supersededChunks is the same, resolved against an index.
+type supersededChunks struct {
+	files, ids []string
+}
+
 // resolveSupersededChunks resolves the PRE-correction ground truth using the
 // same anchor-inside-expected-files rule resolveExactChunks uses.
 //
@@ -697,9 +725,9 @@ var supersededGroundTruth = map[int]struct {
 // the historical number can no longer be computed. It is reported as absent
 // rather than silently counted as a miss, which would understate the old number
 // and flatter the new one.
-func resolveSupersededChunks(chunks []Chunk) map[int][]string {
-	out := make(map[int][]string, len(supersededGroundTruth))
-	for i, old := range supersededGroundTruth {
+func resolveSupersededChunks(truth map[int]supersededTruth, chunks []Chunk) map[int]supersededChunks {
+	out := make(map[int]supersededChunks, len(truth))
+	for i, old := range truth {
 		seen := make(map[string]bool)
 		var ids []string
 		for _, a := range old.anchors {
@@ -714,7 +742,7 @@ func resolveSupersededChunks(chunks []Chunk) map[int][]string {
 			}
 		}
 		sort.Strings(ids)
-		out[i] = ids
+		out[i] = supersededChunks{old.files, ids}
 	}
 	return out
 }
@@ -984,9 +1012,9 @@ func hitsExactChunk(hits []Chunk, n int, exactChunks []string) bool {
 // prompt).
 //
 // superseded is the pre-correction ground truth, keyed by index into queries.
-// Only the 49 have one (supersededGroundTruth); the held-out set passes nil,
-// and its legacy columns then simply repeat the live ones.
-func runEvalPass(ctx context.Context, t *testing.T, embedder Embedder, store VectorStore, lexicalStore LexicalStore, queries []rerankEvalQuery, exact [][]string, superseded map[int][]string, repoRoot, label string) (chunkHits, fileHits, deliveredHits, legacyDelivered, legacyFile []bool) {
+// A set with no corrections passes nil, and its legacy columns then simply
+// repeat the live ones.
+func runEvalPass(ctx context.Context, t *testing.T, embedder Embedder, store VectorStore, lexicalStore LexicalStore, queries []rerankEvalQuery, exact [][]string, superseded map[int]supersededChunks, repoRoot, label string) (chunkHits, fileHits, deliveredHits, legacyDelivered, legacyFile []bool) {
 	t.Helper()
 	// BOUND TO PRODUCTION, not written as 5. It was `const displayK = 5`, and on
 	// 2026-08-28 production moved to 10 -- at which point a hardcoded 5 would
@@ -1063,8 +1091,8 @@ func runEvalPass(ctx context.Context, t *testing.T, embedder Embedder, store Vec
 		// costs nothing, and it is what makes a ground-truth correction
 		// impossible to pass off as a retrieval improvement.
 		legacyDelivered[i], legacyFile[i] = deliveredHit, fileHit
-		if old, ok := supersededGroundTruth[i]; ok && superseded != nil {
-			legacyDelivered[i] = rankOfChunk(delivered, superseded[i]) != 0
+		if old, ok := superseded[i]; ok {
+			legacyDelivered[i] = rankOfChunk(delivered, old.ids) != 0
 			lf := false
 			for _, h := range hits[:min(displayK, len(hits))] {
 				if matchesAny(h.FilePath, old.files) {
@@ -1111,7 +1139,7 @@ func TestRerankEvalRetrievalRanking(t *testing.T) {
 	// resolveExactChunks.
 	exact := resolveExactChunks(t, rerankEvalQueries, scan.Chunks)
 
-	superseded := resolveSupersededChunks(scan.Chunks)
+	superseded := resolveSupersededChunks(supersededGroundTruth, scan.Chunks)
 	semanticOnlyHits, _, _, _, _ := runEvalPass(ctx, t, embedder, store, nil, rerankEvalQueries, exact, superseded, repoRoot, "SEMANTIC-ONLY (lexicalStore=nil, today's behavior)")
 	hybridHits, hybridFileHits, hybridDelivered, hybridLegacyDelivered, hybridLegacyFile := runEvalPass(ctx, t, embedder, store, lexicalStore, rerankEvalQueries, exact, superseded, repoRoot, "HYBRID (semantic + lexical, fused via RRF)")
 
@@ -1490,9 +1518,9 @@ func TestRerankEvalRetrievalRanking(t *testing.T) {
 	// on -- see heldout_eval_test.go for why it exists and the rule it is part
 	// of. Last in this test so no earlier gate can stop it printing.
 	heldExact := resolveExactChunks(t, heldOutEvalQueries, scan.Chunks)
-	heldHits, heldFile, heldDelivered, _, _ := runEvalPass(ctx, t, embedder, store, lexicalStore,
-		heldOutEvalQueries, heldExact, nil, repoRoot, "HELD-OUT (hybrid; never used to choose a policy)")
-	var heldRetrievedCount, heldDeliveredCount, heldFileCount int
+	heldHits, heldFile, heldDelivered, heldLegacyDelivered, _ := runEvalPass(ctx, t, embedder, store, lexicalStore,
+		heldOutEvalQueries, heldExact, resolveSupersededChunks(supersededHeldOutTruth, scan.Chunks), repoRoot, "HELD-OUT (hybrid; never used to choose a policy)")
+	var heldRetrievedCount, heldDeliveredCount, heldFileCount, heldLegacyCount int
 	heldShape := map[string][2]int{}
 	for i, q := range heldOutEvalQueries {
 		v := heldShape[q.shape]
@@ -1508,11 +1536,16 @@ func TestRerankEvalRetrievalRanking(t *testing.T) {
 		if heldFile[i] {
 			heldFileCount++
 		}
+		if heldLegacyDelivered[i] {
+			heldLegacyCount++
+		}
 	}
 	heldTotal := len(heldOutEvalQueries)
 	fmt.Printf("\nHELD-OUT, %d queries never used to choose a policy (reported, not gated):\n", heldTotal)
 	fmt.Printf("  retrieved %d/%d, DELIVERED %d/%d, file-level %d/%d\n",
 		heldRetrievedCount, heldTotal, heldDeliveredCount, heldTotal, heldFileCount, heldTotal)
+	fmt.Printf("  same run, PRE-CORRECTION ground truth (%d corrected): DELIVERED %d/%d -- the difference is the eval, not retrieval\n",
+		len(supersededHeldOutTruth), heldLegacyCount, heldTotal)
 	for _, s := range evalQueryShapeOrder {
 		if v, ok := heldShape[s]; ok {
 			fmt.Printf("  %-8s %d/%d\n", s, v[0], v[1])
