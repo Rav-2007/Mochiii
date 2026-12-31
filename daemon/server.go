@@ -963,14 +963,14 @@ func (s *Server) serveConn(conn net.Conn) {
 	// byte-identical to what it got before agent mode existed -- which is what
 	// makes shipping the loop safe before every client can render it.
 	//
-	// A GREETING IS ANSWERED AS ONE (smalltalk.go): a line of system message, no
+	// A GREETING IS ANSWERED AS ONE (smalltalk.go): a few lines of system message, no
 	// tools, no history -- in agent mode and out of it. Only an ordinary turn:
 	// a mode, a spec, a task or a pipeline is something the user set up to do
 	// work, and a file the message points at is something to read.
 	greeting := promptReq.Mode == "" && spec == nil && task == nil && len(promptReq.Pipeline) == 0 &&
 		len(outcome.Chunks) == 0 && isGreetingOnly(cleanPrompt)
 	if greeting {
-		messages = buildChatMessages(greetingSystemPrompt, nil, cleanPrompt)
+		messages = buildChatMessages(s.greetingPromptFor(cleanPrompt, len(historyOutcome.Messages) == 0), nil, cleanPrompt) // greeting.go
 		s.logger.Printf("a greeting (%d bytes): answered without tools, history or the full system prompt", len(cleanPrompt))
 	}
 	if s.agentModeEngaged(hsReq) && (!greeting && s.localModelTakesTools(decision.Slug) || isSwarmRequest(promptReq)) { // localprofile.go; a swarm always (swarmturn.go)

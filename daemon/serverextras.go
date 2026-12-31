@@ -82,6 +82,10 @@ type serverExtras struct {
 	// folds is, per chat, the summary being written ahead of the question that
 	// will need it (fold.go).
 	folds foldCache
+	// lastAngle is what the last greeting of each kind was answered from, so the
+	// next is answered from another (greeting.go). Guarded by greetingMu.
+	greetingMu sync.Mutex
+	lastAngle  map[greetingKind]string
 }
 
 // handleConnectOrMCP answers whichever of the two requests serveConn's connect

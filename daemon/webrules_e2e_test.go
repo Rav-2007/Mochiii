@@ -172,7 +172,7 @@ func TestTheChatPathSendsNoWebRules(t *testing.T) {
 	if err := json.Unmarshal([]byte(reqs[before].raw), &sent); err != nil || len(sent.Messages) == 0 {
 		t.Fatalf("the greeting's request has no messages (err %v)", err)
 	}
-	if got := sent.Messages[0].Content; got != greetingSystemPrompt {
-		t.Errorf("a greeting's system message is %q, want its own one line", got)
+	if got := sent.Messages[0].Content; !strings.HasPrefix(got, greetingPromptOpening+"The user is thanking you.") {
+		t.Errorf("a greeting's system message is %q, want its own few lines", got)
 	}
 }

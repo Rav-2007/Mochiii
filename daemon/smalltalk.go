@@ -177,7 +177,7 @@ func isAboutAssistant(prompt string) bool {
 //     a word that makes it one (hi, thanks, bye, ...), or be one of a few whole
 //     phrases, and nothing else but filler.
 //
-// What qualifies is answered by a one-line system message with no tools and no
+// What qualifies is answered by a short system message (greeting.go), no tools and no
 // history: nothing a greeting's reply depends on is in either.
 
 // greetingAnchors are the words that make a message a greeting, a thank-you or
@@ -231,12 +231,6 @@ func isGreetingOnly(prompt string) bool {
 	return anchored
 }
 
-// greetingSystemPrompt is the whole system message of a greeting's turn.
 // maxEmptyGreetingReplies is how many times a greeting is sent before an empty
 // reply is reported: the agent loop's own count for the same fault.
 const maxEmptyGreetingReplies = 3
-
-const greetingSystemPrompt = "You are Mochiii, an AI coding assistant working on the user's machine. " +
-	"The user has sent a greeting, a thank-you or a goodbye, not a task. Reply in one short, courteous " +
-	"sentence, in the professional tone of a colleague: no slang, no exclamation marks, no emoji. " +
-	"Do not list what you can do unless you are asked."
