@@ -39,7 +39,7 @@ import (
 // and a swarm keep their question and text here and their edits in their own
 // ledgers.
 //
-// IT HANGS ON THE EXCHANGE'S ONE WRITE PATH (turnwriter.go), so whatever the user was
+// IT HANGS ON THE EXCHANGE'S ONE WRITE PATH (exchangeWriter), so whatever the user was
 // shown is what is kept, on the agent path and the plain one alike.
 
 const (
@@ -116,7 +116,7 @@ func journalFrom(ctx context.Context) *exchangeJournal {
 }
 
 // withExchangeJournal starts keeping the exchange that answers req, when it is an
-// interactive terminal's. newTurnWriter takes it from the context, and its done
+// interactive terminal's. newExchangeWriter takes it from the context, and its done
 // ends it. What an earlier exchange of the window left is settled first, so the chat
 // stays in order.
 func (s *Server) withExchangeJournal(ctx context.Context, req protocol.PromptRequest) context.Context {
@@ -321,27 +321,41 @@ func (j *exchangeJournal) abandoned() bool {
 	return j.left
 }
 
-// keptWriter is a turnWriter's cancel with the exchange's journal, nil for an exchange that is
-// not kept.
-type keptWriter struct {
-	cancel  context.CancelFunc
+// exchangeWriter is a turnWriter whose exchange is kept: the journal sees what is
+// sent, and the two end together. Its journal is nil for an exchange that is not
+// kept. turnwriter.go knows nothing of it.
+type exchangeWriter struct {
+	*turnWriter
 	journal *exchangeJournal
 }
 
-// keepWriter pairs cancel with ctx's journal, and gives it to endForResume.
-func keepWriter(ctx context.Context, cancel context.CancelFunc) keptWriter {
+// newExchangeWriter is newTurnWriter with ctx's journal, which endForResume ends the
+// exchange through. The caller defers done().
+func newExchangeWriter(ctx context.Context, enc *json.Encoder) (context.Context, *exchangeWriter) {
+	ctx, tw := newTurnWriter(ctx, enc)
 	j := journalFrom(ctx)
 	if j != nil {
 		j.mu.Lock()
-		j.cancel = cancel
+		j.cancel = tw.cancel
 		j.mu.Unlock()
 	}
-	return keptWriter{cancel: cancel, journal: j}
+	return ctx, &exchangeWriter{turnWriter: tw, journal: j}
 }
 
-func (k keptWriter) end() {
-	k.cancel()
-	k.journal.done()
+// write keeps the message, then sends it: what could not be sent is kept too.
+func (w *exchangeWriter) write(resp protocol.TokenResponse) error {
+	return w.turnWriter.write(w.journal.saw(resp))
+}
+
+// clientGone is also true once the session was taken to another window.
+func (w *exchangeWriter) clientGone() bool {
+	return w.turnWriter.clientGone() || w.journal.abandoned()
+}
+
+// done releases the context first, so nothing is still being kept when the journal ends.
+func (w *exchangeWriter) done() {
+	w.turnWriter.done()
+	w.journal.done()
 }
 
 // done ends the journal with its exchange, whose file goes: the exchange is saved in the

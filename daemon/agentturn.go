@@ -41,7 +41,7 @@ func (s *Server) runAgentTurn(
 	// stopped BETWEEN calls -- during a tool that takes half a minute -- used to
 	// run the tool to completion and pay for another model call to narrate it to
 	// nobody.
-	ctx, tw := newTurnWriter(s.withExchangeJournal(ctx, promptReq), enc) // exchangejournal.go
+	ctx, tw := newExchangeWriter(s.withExchangeJournal(ctx, promptReq), enc) // exchangejournal.go
 	defer tw.done()
 	writeToClient := tw.write
 	// A SWARM'S TURN writes everything through one bus (swarmturn.go,

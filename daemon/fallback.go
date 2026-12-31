@@ -178,11 +178,11 @@ func (n *fallbackNotice) say(d protocol.Degradation) {
 	n.send(d)
 }
 
-// newFallbackTurnWriter is newTurnWriter for a turn whose model calls may fall
+// newFallbackTurnWriter is newExchangeWriter for a turn whose model calls may fall
 // back: the notice goes out on the turn's own stream, best-effort like every
 // other notice there.
-func newFallbackTurnWriter(ctx context.Context, enc *json.Encoder) (context.Context, *turnWriter) {
-	ctx, tw := newTurnWriter(ctx, enc)
+func newFallbackTurnWriter(ctx context.Context, enc *json.Encoder) (context.Context, *exchangeWriter) {
+	ctx, tw := newExchangeWriter(ctx, enc)
 	return withFallbackNotice(ctx, func(d protocol.Degradation) {
 		_ = tw.write(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Degraded: []protocol.Degradation{d}})
 	}), tw
