@@ -636,16 +636,18 @@ func startedReport(p *bgProcess, ready bool) string {
 		"they have accepted -- or that auto-approve wrote).\n", p.id, p.command, p.shownDir)
 	switch u := p.address(); {
 	case ready && u != "":
-		fmt.Fprintf(&b, "It is serving at %s (it accepted a connection). Give the user that address to open.\n", u)
+		fmt.Fprintf(&b, "It is serving at %s (it accepted a connection). Give the user that address to open.\n"+
+			"BEFORE YOU SAY IT WORKS, open it with web_fetch (or curl, with run_command): for a page it also reports what did not "+
+			"load, JavaScript errors and a screenshot, with this turn's edits in it. Fix what it finds and look again.\n", u)
 		if p.openToNetwork() {
 			b.WriteString(openToNetworkNote)
 		}
 	case u != "":
-		fmt.Fprintf(&b, "It printed the address %s, but nothing answered there yet: check it with run_command (curl -sS "+
-			u+") before telling the user it works.\n", u)
+		fmt.Fprintf(&b, "It printed the address %s, but nothing answered there yet: check it with web_fetch, or run_command (curl -sS "+
+			u+"), before telling the user it works.\n", u)
 	case p.port > 0:
-		fmt.Fprintf(&b, "It is still starting: nothing answers on port %d yet. Check it with run_command (curl -sS "+
-			"http://localhost:%d/) before telling the user it works.\n", p.port, p.port)
+		fmt.Fprintf(&b, "It is still starting: nothing answers on port %d yet. Check it with web_fetch, or run_command (curl -sS "+
+			"http://localhost:%d/), before telling the user it works.\n", p.port, p.port)
 	default:
 		b.WriteString("It is running; it has not printed an address yet. From the next question on, the background tool shows what it printed.\n")
 	}

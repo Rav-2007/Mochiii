@@ -508,7 +508,7 @@ func (s *Server) builtinTools(proposals *proposalSink, mode string) []mcp.Builti
 	// listed inline because they are the only built-ins whose PRESENCE is
 	// configurable -- every other tool in this function exists unconditionally
 	// and is governed only by policy.
-	tools = append(tools, s.webTools()...)
+	tools = append(tools, s.webToolsFor(proposals)...) // pagecheck.go
 	// GitHub's one read-only tool, present only while a token and this
 	// project's repository are set (githubtools.go).
 	tools = append(tools, s.githubTools()...)

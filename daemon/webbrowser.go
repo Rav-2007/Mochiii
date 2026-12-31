@@ -217,30 +217,42 @@ func browserFlags(profile, proxy string) []string {
 func renderPage(ctx context.Context, browser, address string, allow func(string) bool) (fetchedPage, error) {
 	ctx, cancel := context.WithTimeout(ctx, browserPageTime)
 	defer cancel()
+	var page fetchedPage
+	err := inBrowser(ctx, browser, browserDial(), allow, browserFlags, func(ctx context.Context, conn *browserConn) (err error) {
+		page, err = conn.read(ctx, address)
+		return err
+	})
+	return page, err
+}
+
+// inBrowser runs use with a browser of its own, whose every connection goes
+// through dial and allow.
+func inBrowser(ctx context.Context, browser string, dial guardproxy.DialFunc, allow func(string) bool,
+	flags func(profile, proxy string) []string, use func(context.Context, *browserConn) error) error {
 	select {
 	case oneBrowser <- struct{}{}:
 		defer func() { <-oneBrowser }()
 	case <-ctx.Done():
-		return fetchedPage{}, ctx.Err()
+		return ctx.Err()
 	}
 
-	proxy, err := guardproxy.Start(browserDial(), allow)
+	proxy, err := guardproxy.Start(dial, allow)
 	if err != nil {
-		return fetchedPage{}, err
+		return err
 	}
 	defer proxy.Close()
 	profile, err := newBrowserProfile(browser)
 	if err != nil {
-		return fetchedPage{}, err
+		return err
 	}
 	defer removeProfile(profile)
 
-	conn, stop, err := startBrowser(browser, browserFlags(profile, proxy.Addr()))
+	conn, stop, err := startBrowser(browser, flags(profile, proxy.Addr()))
 	if err != nil {
-		return fetchedPage{}, err
+		return err
 	}
 	defer stop()
-	return conn.read(ctx, address)
+	return use(ctx, conn)
 }
 
 // removeProfile tries a few times: a browser that was killed can still be
@@ -304,6 +316,7 @@ type browserConn struct {
 	waiting map[int]chan browserMessage
 	loading map[string]bool // requests the page is waiting for
 	gone    chan struct{}
+	watch   func(method string, params json.RawMessage) // also given every event (pagecheck.go)
 }
 
 type browserMessage struct {
@@ -354,7 +367,19 @@ func (c *browserConn) listen(r io.Reader) {
 	}
 }
 
+func (c *browserConn) watchWith(watch func(string, json.RawMessage)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.watch = watch
+}
+
 func (c *browserConn) event(m browserMessage) {
+	c.mu.Lock()
+	watch := c.watch
+	c.mu.Unlock()
+	if watch != nil {
+		watch(m.Method, m.Params)
+	}
 	var p struct {
 		RequestID string `json:"requestId"`
 		Type      string `json:"type"`
@@ -455,54 +480,60 @@ const (
 		text: document.body ? document.body.innerText.slice(0, max) : ''} })()`
 )
 
-// read opens address in a new tab and returns what the page says.
-func (c *browserConn) read(ctx context.Context, address string) (fetchedPage, error) {
+// openTab opens an empty tab, with each of enable also called on it.
+func (c *browserConn) openTab(ctx context.Context, enable ...string) (tab string, err error) {
 	var version struct {
 		UserAgent string `json:"userAgent"`
 	}
 	if err := c.call(ctx, "", "Browser.getVersion", struct{}{}, &version); err != nil {
-		return fetchedPage{}, err
+		return "", err
 	}
 	if err := c.call(ctx, "", "Browser.setDownloadBehavior", map[string]any{"behavior": "deny"}, nil); err != nil {
-		return fetchedPage{}, err
+		return "", err
 	}
 	var target struct {
 		TargetID string `json:"targetId"`
 	}
 	if err := c.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"}, &target); err != nil {
-		return fetchedPage{}, err
+		return "", err
 	}
 	var attached struct {
 		SessionID string `json:"sessionId"`
 	}
 	if err := c.call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": target.TargetID, "flatten": true}, &attached); err != nil {
-		return fetchedPage{}, err
+		return "", err
 	}
-	tab := attached.SessionID
-	for _, step := range []struct {
-		method string
-		params map[string]any
-	}{
-		{"Page.enable", nil},
-		{"Network.enable", nil},
-		// What it is (a headless browser) and who runs it.
-		{"Network.setUserAgentOverride", map[string]any{"userAgent": strings.TrimSpace(version.UserAgent + " " + webUserAgent)}},
-	} {
-		if step.params == nil {
-			step.params = map[string]any{}
-		}
-		if err := c.call(ctx, tab, step.method, step.params, nil); err != nil {
-			return fetchedPage{}, err
+	for _, method := range append([]string{"Page.enable", "Network.enable"}, enable...) {
+		if err := c.call(ctx, attached.SessionID, method, struct{}{}, nil); err != nil {
+			return "", err
 		}
 	}
+	// What it is (a headless browser) and who runs it.
+	return attached.SessionID, c.call(ctx, attached.SessionID, "Network.setUserAgentOverride",
+		map[string]any{"userAgent": strings.TrimSpace(version.UserAgent + " " + webUserAgent)}, nil)
+}
+
+func (c *browserConn) navigate(ctx context.Context, tab, address string) error {
 	var nav struct {
 		ErrorText string `json:"errorText"`
 	}
 	if err := c.call(ctx, tab, "Page.navigate", map[string]any{"url": address}, &nav); err != nil {
-		return fetchedPage{}, err
+		return err
 	}
 	if nav.ErrorText != "" {
-		return fetchedPage{}, fmt.Errorf("the page did not open: %s", nav.ErrorText)
+		return fmt.Errorf("the page did not open: %s", nav.ErrorText)
+	}
+	return nil
+}
+
+// read opens address in a new tab and returns what the page says.
+func (c *browserConn) read(ctx context.Context, address string) (fetchedPage, error) {
+	tab, err := c.openTab(ctx)
+	if err != nil {
+		return fetchedPage{}, err
+	}
+	if err := c.navigate(ctx, tab, address); err != nil {
+		return fetchedPage{}, err
 	}
 	if err := c.settle(ctx, tab); err != nil {
 		return fetchedPage{}, err

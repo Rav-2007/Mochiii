@@ -22,6 +22,10 @@ const leftRunningNote = "It left a process running in the background (a server, 
 // localFetchHint follows web_fetch's refusal of a local address. The agent
 // that started a server on this machine then asked web_fetch to check it, was
 // refused, and said the server worked without having seen it.
-const localFetchHint = ". To check a server on this machine, run a command such as " +
+//
+// Since 2026-12-30 web_fetch does open a server keep_running started
+// (pagecheck.go); this is for every other one.
+const localFetchHint = ". Only a server you started with run_command's keep_running can be opened here. To check " +
+	"another one on this machine, run a command such as " +
 	"`curl -sS -i http://localhost:PORT/` with run_command, if it is available; until then, do not " +
 	"say the server works"

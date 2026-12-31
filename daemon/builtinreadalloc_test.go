@@ -198,6 +198,7 @@ var builtinToolSurface = []string{
 	"mcp_exec.go",
 	"mcp_lsp.go",
 	"webtools.go",
+	"pagecheck.go", // a page of our own server: readCapped, readCopyFile and readBoundedFile bound every read
 	// background (2026-12-23): reads no file. What a process printed is kept in
 	// a ring of bgOutputTail bytes as it arrives, and its log is only written.
 	"bgprocess.go",
