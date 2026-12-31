@@ -92,7 +92,7 @@ func (s *Server) compactChat(ctx context.Context, archive *chatArchive, spec, ti
 			errNothingToCompact, len(turns), compactMinTurns-1)
 	}
 
-	id, h, _, err := s.saveChatLocked(ctx, archive, spec, "")
+	id, h, _, _, err := s.saveFoldedChatLocked(ctx, archive, spec, "", nil) // whole, if a fold shortened it (fold.go)
 	if err != nil {
 		return protocol.HistoryEntry{}, nil, 0, "", fmt.Errorf("saving the full chat before compacting: %w", err)
 	}

@@ -100,18 +100,20 @@ func (s *Server) keepInterrupted(sc chatScope, rec keptExchange, path string) er
 	if err != nil {
 		return err
 	}
-	if n := len(rows); n >= 2 && rows[n-2].Role == "user" && rows[n-2].Content == rec.Question {
-		if at, err := time.Parse(time.RFC3339Nano, rows[n-2].CreatedAt); err == nil && !at.Before(rec.Started) {
-			return os.Remove(path)
-		}
+	if n := len(rows); n >= 2 && isExchangeStart(rows[n-2], rec) {
+		return os.Remove(path)
 	}
 	if strings.TrimSpace(rec.Question) != "" {
 		answer := rec.Answer + summariseToolActivity(rec.Tools)
 		if strings.TrimSpace(answer) == "" {
 			answer = interruptedBeforeAnswering
 		}
-		if err := s.memory.appendTurnAt(ctx, sc, "user", rec.Question, rec.Updated); err != nil {
-			return err
+		// Killed between the two halves of its save, the question is there already.
+		half := len(rows) > 0 && isExchangeStart(rows[len(rows)-1], rec)
+		if !half {
+			if err := s.memory.appendTurnAt(ctx, sc, "user", rec.Question, rec.Updated); err != nil {
+				return err
+			}
 		}
 		if err := s.memory.appendTurnAt(ctx, sc, "assistant", answer+incompleteHistoryNote(protocol.IncompleteInterrupted), rec.Updated); err != nil {
 			return err
@@ -119,6 +121,13 @@ func (s *Server) keepInterrupted(sc chatScope, rec keptExchange, path string) er
 		s.logger.Printf("an exchange that was cut off is saved in its chat: %d byte(s) of answer, %d tool call(s)", len(rec.Answer), len(rec.Tools))
 	}
 	return os.Remove(path)
+}
+
+// isExchangeStart reports whether row is the question rec answers, stored since
+// rec began: the same words asked earlier are another exchange.
+func isExchangeStart(row storedRow, rec keptExchange) bool {
+	at, err := time.Parse(time.RFC3339Nano, row.CreatedAt)
+	return row.Role == "user" && row.Content == rec.Question && err == nil && !at.Before(rec.Started)
 }
 
 // editsWaiting is what a client is sent for review.

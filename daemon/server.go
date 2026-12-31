@@ -1713,9 +1713,9 @@ func (s *Server) saveChatLocked(ctx context.Context, archive *chatArchive, spec,
 			s.logger.Printf("history save: removing the previous copy: %v", err)
 		}
 	}
-	// len(stored), not len(toSave): listChats compares this with how many
-	// turns memory.db holds to say whether there is unsaved work (chatLink).
-	if err := archive.writeLink(id, len(stored)); err != nil {
+	// stored, not toSave: listChats compares this with the turns memory.db
+	// holds to say whether there is unsaved work (chatLink).
+	if err := archive.writeLink(id, stored); err != nil {
 		s.logger.Printf("history save: %v", err)
 	}
 	h, _ := headerFor(toSave, spec, now)

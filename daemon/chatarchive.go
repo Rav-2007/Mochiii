@@ -421,13 +421,13 @@ func (h archiveHeader) displayTitle() string {
 	return h.Title
 }
 
-// chatLink is the workspace's link file: the saved chat the current chat is,
-// and how many turns the CURRENT chat held when it was saved as that copy or
-// resumed from it -- more now means unsaved work. Not how many the copy holds:
-// a copy can hold older turns the current chat has since dropped (extendSaved).
+// chatLink is the workspace's link file: the saved chat the current chat is, and
+// what the CURRENT chat held when it was saved as it or resumed from it; anything
+// else now is unsaved work (chatlink.go). The copy can hold more (extendSaved).
 type chatLink struct {
 	ID    string `json:"id"`
 	Turns int    `json:"turns"`
+	Sum   string `json:"sum,omitempty"` // which turns (turnsSum); "" in a link from before it
 }
 
 // linkFile is the file that says which saved chat the LIVE chat is. The saved
@@ -460,11 +460,11 @@ func (a *chatArchive) readLink() chatLink {
 }
 
 // writeLink records that the current chat, holding turns, is saved chat id.
-func (a *chatArchive) writeLink(id string, turns int) error {
+func (a *chatArchive) writeLink(id string, turns []storedTurn) error {
 	if err := a.ensureDir(); err != nil {
 		return err
 	}
-	data, err := json.Marshal(chatLink{ID: id, Turns: turns})
+	data, err := json.Marshal(chatLink{ID: id, Turns: len(turns), Sum: turnsSum(turns)})
 	if err != nil {
 		return err
 	}
