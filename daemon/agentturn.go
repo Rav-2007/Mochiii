@@ -82,8 +82,8 @@ func (s *Server) runAgentTurn(
 	// join whatever the assistant text itself produced on the Done message.
 	proposals, messages := s.newTurnSink(promptReq.Mode, spec, messages)
 	proposals.clientPID = promptReq.ClientPID // bgprocess.go
-	tw.journal.watch(proposals, promptReq)    // exchangejournal.go
-	// A build's task list goes to the client the moment it changes, best effort: it must not fail the turn.
+	// A build's task list goes to the client the moment it changes. Best
+	// effort, like every other optional notice: it must not fail the turn.
 	proposals.onTasks = func(tasks []protocol.TaskItem) {
 		_ = writeToClient(protocol.TokenResponse{ProtocolVersion: protocol.ProtocolVersion, Tasks: tasks})
 	}
@@ -100,7 +100,7 @@ func (s *Server) runAgentTurn(
 			s.logger.Printf("agent: shutting down MCP servers: %v", err)
 		}
 	}()
-
+	tw.journal.watch(proposals, promptReq) // exchangejournal.go: before any tool can edit
 	// The model is told what these tools reach on the user's machine, once and
 	// before any phase runs, so every phase still opens with the same bytes
 	// (machinereach.go: asked what it could do, it said "only the project").
