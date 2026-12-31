@@ -182,10 +182,18 @@ func waitingEdits(proposals *proposalSink) []string {
 	return waiting
 }
 
+// realFolder is dir without symlinks, or as it is when it cannot be resolved.
+func realFolder(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
+
 // copyFolder is where p's folder is in the turn's working copy, "" when it is
 // not there.
 func copyFolder(p *bgProcess, proposals *proposalSink) string {
-	rel, err := filepath.Rel(proposals.stage.real, p.dir)
+	rel, err := filepath.Rel(realFolder(proposals.stage.real), realFolder(p.dir))
 	if err != nil {
 		return ""
 	}

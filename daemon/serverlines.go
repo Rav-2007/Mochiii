@@ -342,7 +342,7 @@ func (s *Server) folderOf(p *bgProcess) string {
 	if err != nil {
 		root = s.workspace
 	}
-	rel, err := filepath.Rel(root, p.dir)
+	rel, err := filepath.Rel(realFolder(root), realFolder(p.dir))
 	if err != nil {
 		return ""
 	}

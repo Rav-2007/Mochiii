@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -154,6 +155,32 @@ func TestACheckSeesTheTurnsEdits(t *testing.T) {
 	req := protocol.ToolApprovalRequest{Server: mcp.BuiltinServerName, Tool: "web_fetch", Arguments: string(raw), LaunchesSubprocess: true}
 	if why := s.autoAsks(req, sink.copyRoot()); !strings.Contains(why, autoAsksSecret) {
 		t.Errorf("auto-approve would start it without asking: %q", why)
+	}
+}
+
+// A project reached through a symlink, as every macOS temp folder is: the
+// server's folder is spelt one way and the working copy's origin the other.
+//
+// Neuter check: drop EvalSymlinks from realFolder.
+func TestACheckSeesTheEditsThroughASymlink(t *testing.T) {
+	withoutBrowser(t)
+	s, real, sink := posixRunPlace(t, map[string]string{"index.html": "<p>old words</p>\n"})
+	t.Cleanup(s.background.stopAll)
+	link := filepath.Join(t.TempDir(), "project")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	s.workspace = link
+	port := fileServer(t, s, sink)
+	if out, failed := propose(t, s, sink, "index.html", "old words", "new words"); failed {
+		t.Fatal(out)
+	}
+	raw, _ := json.Marshal(map[string]string{"url": fmt.Sprintf("http://localhost:%d/", port)})
+	if plan := webFetchOf(t, s, sink).Launch(raw); !plan.Needed {
+		t.Error("the server's folder was not found in the working copy")
+	}
+	if got := s.folderOf(s.background.procNamed("s1")); got != "." {
+		t.Errorf("auto-approve would judge the command in %q", got)
 	}
 }
 
