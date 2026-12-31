@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -426,5 +427,20 @@ func TestAFileTooLargeToReviewIsNotRead(t *testing.T) {
 	want := "data.txt: larger than 32 MB, not offered|new.txt: larger than 32 MB, not offered"
 	if got := strings.Join(notOffered, "|"); got != want {
 		t.Errorf("not offered: %q, want %q", got, want)
+	}
+}
+
+// The end of an exchange releases its context, kept or not: what still waits on it
+// must not outlive the answer.
+//
+// Neuter check: drop w.turnWriter.done() from exchangeWriter.done.
+func TestAnExchangesEndReleasesItsContext(t *testing.T) {
+	ctx, w := newExchangeWriter(context.Background(), json.NewEncoder(io.Discard))
+	if err := w.write(protocol.TokenResponse{Token: "hi"}); err != nil || ctx.Err() != nil {
+		t.Fatalf("before the end: write %v, context %v", err, ctx.Err())
+	}
+	w.done()
+	if ctx.Err() == nil {
+		t.Error("the context is still live after done")
 	}
 }
