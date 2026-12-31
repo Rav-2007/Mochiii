@@ -206,9 +206,8 @@ func TestAFinishedTurnLeavesOnlyItsEditsUntilReviewed(t *testing.T) {
 	if _, done := readUntil(t, dec, ""); done.Error != "" || len(done.EditProposals) != 1 {
 		t.Fatalf("the exchange ended with %+v", done)
 	}
-	if left := leftOnDisk(srv, winA); len(left) != 1 || left[0] != exchangeEditsFile {
-		t.Fatalf("left on disk with the review open: %v", left)
-	}
+	// Its own file goes just after the last message, which is what readUntil saw.
+	waitFor(t, func() bool { left := leftOnDisk(srv, winA); return len(left) == 1 && left[0] == exchangeEditsFile })
 	if got := askKept(t, restarted(srv), winA); len(got.Turns) != 2 || len(got.Unreviewed) != 1 {
 		t.Errorf("a terminal that died with the review open gets %d turns and %d edits", len(got.Turns), len(got.Unreviewed))
 	}
