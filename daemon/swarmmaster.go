@@ -156,7 +156,7 @@ func newSwarmRun(sup *swarmSupervisor, budget *swarmBudget, hooks swarmHooks) *s
 	r := &swarmRun{sup: sup, budget: budget, hooks: hooks, maxWriters: swarmMaxWriters,
 		status: map[string]unitStatus{}, attempts: map[string]int{}, childUnit: map[string]string{},
 		unitChild: map[string]string{}, readers: map[string]swarmReader{}, calls: map[string]int{}, guard: newSwarmGuard()}
-	sup.onEvent = r.observe
+	sup.onEvent = r.heard // swarmstatus.go
 	return r
 }
 
