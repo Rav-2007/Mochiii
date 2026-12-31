@@ -6,6 +6,7 @@ require mochiii/protocol v0.0.0
 
 require (
 	github.com/fsnotify/fsnotify v1.10.1
+	github.com/ledongthuc/pdf v0.0.0-20261209143936-5d80f2d4399e
 	github.com/modelcontextprotocol/go-sdk v1.7.0
 	github.com/philippgille/chromem-go v0.7.0
 	golang.org/x/image v0.45.0

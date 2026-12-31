@@ -248,6 +248,16 @@ func readAttachedLines(full, rel string, from, to, capBytes int, scrubDisabled b
 	if from > 0 && size > maxRangedReadBytes {
 		return refused(fmt.Sprintf("it is %d MB; lines are read from files up to %d MB", size>>20, maxRangedReadBytes>>20))
 	}
+	if notText(data) == "pdf" { // a PDF's text is extracted, as read_file's is (pdftext.go)
+		if from > 0 {
+			return refused("it is a PDF, which has no lines to range over; attach it without a range")
+		}
+		extracted := pdfText(full)
+		if extracted == "" {
+			return refused("it is a PDF with no text to read -- most likely scanned pages or encrypted")
+		}
+		data, size = []byte(extracted), int64(len(extracted))
+	}
 	if bytesLookBinary(data) {
 		return refused("it is not a text file")
 	}
