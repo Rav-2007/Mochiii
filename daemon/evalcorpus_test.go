@@ -177,9 +177,9 @@ func startEvalEmbedder() (Embedder, error) {
 	}
 	registerProcessCleanup(func() { _ = os.RemoveAll(tmpDir) })
 
-	modelCacheDir, err := defaultModelCacheDir()
+	modelCacheDir, err := standardSearch.dir()
 	if err != nil {
-		return nil, fmt.Errorf("defaultModelCacheDir: %w", err)
+		return nil, fmt.Errorf("standardSearch.dir: %w", err)
 	}
 	modelDir, err := EnsureModelFiles(ctx, modelCacheDir, bgeModelAssets, logger)
 	if err != nil {

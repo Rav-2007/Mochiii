@@ -40,18 +40,19 @@ const bgeQueryPrefix = "Represent this sentence for searching relevant passages:
 // just embeds whatever text it's given (see helper/onnxembedder.go).
 type BgeEmbedder struct {
 	helper *HelperProcess
+	model  searchModel // which of the two models it is (searchmodel.go)
 }
 
 // NewBgeEmbedder wraps an already-started HelperProcess as an Embedder.
 func NewBgeEmbedder(helper *HelperProcess) *BgeEmbedder {
-	return &BgeEmbedder{helper: helper}
+	return &BgeEmbedder{helper: helper, model: standardSearch}
 }
 
 // Dim returns the real model's output width.
-func (e *BgeEmbedder) Dim() int { return embedDim }
+func (e *BgeEmbedder) Dim() int { return e.model.dim }
 
 // ID identifies this embedder for the stale-index guard.
-func (e *BgeEmbedder) ID() string { return bgeEmbedderID }
+func (e *BgeEmbedder) ID() string { return e.model.id }
 
 // Embed sends texts to the helper unmodified — this is the DOCUMENT path
 // (used when indexing), which BGE expects with no instruction prefix.
@@ -63,12 +64,12 @@ func (e *BgeEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, e
 	return vecs, nil
 }
 
-// EmbedQuery prepends bgeQueryPrefix to each text before sending it to the
+// EmbedQuery prepends the model's query prefix (bgeQueryPrefix) to each text before sending it to the
 // helper — this is the QUERY path (used when retrieving).
 func (e *BgeEmbedder) EmbedQuery(ctx context.Context, texts []string) ([][]float32, error) {
 	prefixed := make([]string, len(texts))
 	for i, t := range texts {
-		prefixed[i] = bgeQueryPrefix + t
+		prefixed[i] = e.model.prefix + t
 	}
 	vecs, err := e.helper.Embed(ctx, prefixed)
 	if err != nil {
@@ -77,13 +78,13 @@ func (e *BgeEmbedder) EmbedQuery(ctx context.Context, texts []string) ([][]float
 	return vecs, nil
 }
 
-// newActiveEmbedder resolves the cached model files and onnxruntime shared
+// newEmbedderFor resolves model's cached files and the onnxruntime shared
 // library, starts the embedder helper, and returns a ready-to-use
 // BgeEmbedder plus a stop function the caller must defer. It fails with a
 // clear, actionable message (via resolveModelPaths) if `download-model`
 // hasn't been run yet for this platform.
-func newActiveEmbedder(logger *log.Logger) (Embedder, func(), error) {
-	modelDir, onnxRuntimeLib, err := resolveModelPaths()
+func newEmbedderFor(model searchModel, logger *log.Logger) (Embedder, func(), error) {
+	modelDir, onnxRuntimeLib, err := resolveModelPaths(model)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -98,6 +99,7 @@ func newActiveEmbedder(logger *log.Logger) (Embedder, func(), error) {
 
 	helper := NewHelperProcess(helperBin, modelDir, onnxRuntimeLib, logger)
 	helper.roleArgs = roleArgs
+	helper.use(model)
 	if err := helper.Start(); err != nil {
 		return nil, nil, fmt.Errorf("starting embedder helper: %w", err)
 	}
@@ -107,5 +109,5 @@ func newActiveEmbedder(logger *log.Logger) (Embedder, func(), error) {
 			logger.Printf("stopping embedder helper: %v", err)
 		}
 	}
-	return NewBgeEmbedder(helper), stop, nil
+	return &BgeEmbedder{helper: helper, model: model}, stop, nil
 }

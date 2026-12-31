@@ -548,7 +548,7 @@ func TestOrchestrationEarnsItsCost(t *testing.T) {
 	workspace = strings.TrimSuffix(workspace, "/daemon")
 
 	logger := log.New(io.Discard, "", 0) // the arms are noisy; the table is the output
-	rs := setupRetrieval(cfg, workspace, false, log.New(os.Stderr, "abeval: ", 0), newActiveEmbedder)
+	rs := setupRetrieval(cfg, workspace, false, log.New(os.Stderr, "abeval: ", 0), embedderForIndex(filepath.Join(workspace, indexDirName)))
 	defer rs.Stop()
 	if rs.DisabledReason != "" {
 		t.Fatalf("retrieval unavailable (%s) -- run `index .` first", rs.DisabledReason)

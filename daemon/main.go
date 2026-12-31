@@ -394,7 +394,7 @@ func main() {
 	// earlier in this same file -- validateWorkspace is filepath.Abs only. The
 	// single answer to "which directory is this daemon grounded against" is now
 	// actually single, and actually resolved.
-	retrieval := setupRetrieval(cfg, groundedRoot, *noContext, logger, newActiveEmbedder)
+	retrieval := setupRetrieval(cfg, groundedRoot, *noContext, logger, embedderForIndex(filepath.Join(groundedRoot, indexDirName)))
 	defer retrieval.Stop()
 
 	memoryStore := setupMemoryStore(logger)

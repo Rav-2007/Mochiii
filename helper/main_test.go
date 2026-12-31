@@ -37,14 +37,14 @@ func (s *safeBuffer) String() string {
 
 func TestLoadEmbedderValidation(t *testing.T) {
 	// Missing args
-	_, err := loadEmbedder("", "", 0)
+	_, err := loadEmbedder("", "", "", 0)
 	if err == nil || !strings.Contains(err.Error(), "--model-dir and --onnxruntime-lib are required") {
 		t.Errorf("expected missing args error, got: %v", err)
 	}
 
 	// Missing library file
 	nonExistentLib := filepath.Join(t.TempDir(), "nonexistent.so")
-	_, err = loadEmbedder(t.TempDir(), nonExistentLib, 0)
+	_, err = loadEmbedder("", t.TempDir(), nonExistentLib, 0)
 	if err == nil || !strings.Contains(err.Error(), "onnxruntime shared library not found") {
 		t.Errorf("expected missing lib file error, got: %v", err)
 	}
@@ -134,7 +134,7 @@ func TestServerHandleConnDecodeError(t *testing.T) {
 
 func TestLoadEmbedderPlatformCheck(t *testing.T) {
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
-		_, err := loadEmbedder("dir", "lib", 0)
+		_, err := loadEmbedder("", "dir", "lib", 0)
 		if err == nil || !strings.Contains(err.Error(), "Intel Mac") {
 			t.Errorf("expected Intel Mac error on darwin/amd64, got %v", err)
 		}
@@ -151,7 +151,7 @@ func TestLoadEmbedderPlatformCheck(t *testing.T) {
 // without the model downloaded, the operator would see "run download-model
 // first" for what is actually a typo in a flag.
 func TestLoadEmbedderRejectsNegativeThreadCount(t *testing.T) {
-	_, err := loadEmbedder("dir", "lib", -1)
+	_, err := loadEmbedder("", "dir", "lib", -1)
 	if err == nil {
 		t.Fatal("expected a negative --intra-op-threads to be refused")
 	}

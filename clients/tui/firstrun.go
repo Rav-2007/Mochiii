@@ -114,6 +114,42 @@ type folderSetup struct {
 	declined *declinedFolders
 	running  func() bool  // a daemon serves this folder now
 	stop     func() error // stop it
+	search   string       // --better-search or --standard-search: the model to switch to, "" to keep the folder's
+}
+
+// The names the daemon gives the two code-search models (daemon/searchmodel.go).
+const (
+	searchBetter   = "better"
+	searchStandard = "standard"
+)
+
+// switchSearch rebuilds the folder's index with the model s.search names,
+// after saying what that costs. An index already built with it is left alone:
+// --index is what rebuilds one.
+func (s folderSetup) switchSearch() {
+	state, ok := s.modelState()
+	if !ok {
+		return
+	}
+	if state.Search == s.search && folderIndexed(s.root) {
+		note(s.out, "This folder already uses %s search. To rebuild its index: mochiii --index\n", s.search)
+		return
+	}
+	if s.search == searchBetter {
+		download := ""
+		if !state.Cached {
+			download = fmt.Sprintf("It downloads %d MB, once for this computer. ", megabytes(state.DownloadBytes))
+		}
+		say(s.out, "\nBetter search finds code with a larger model, made for code. It runs on this computer too.\n"+
+			"%sIndexing takes about four times as long as usual, and code\n"+
+			"search is off in this folder until it finishes. To go back: mochiii --standard-search\n"+
+			"Switch %s to better search now? [Y/n] ", download, s.root)
+		if a := strings.ToLower(strings.TrimSpace(readLine(s.in))); a != "" && a != "y" && a != "yes" {
+			note(s.out, "Not switched.\n")
+			return
+		}
+	}
+	s.offer(true)
 }
 
 // offer runs the first-run offer. force skips the question (--index), and
@@ -157,7 +193,11 @@ func (s folderSetup) offer(force bool) {
 	say(s.out, "Indexing %s… (Ctrl-C to skip)\n", s.root)
 	interrupted := make(chan os.Signal, 1)
 	signal.Notify(interrupted, os.Interrupt)
-	err := s.runner([]string{"index", s.root}, s.out, s.out)
+	index := []string{"index", s.root}
+	if s.search != "" {
+		index = []string{"index", "--search", s.search, s.root}
+	}
+	err := s.runner(index, s.out, s.out)
 	signal.Stop(interrupted)
 	select {
 	case <-interrupted:
@@ -172,29 +212,57 @@ func (s folderSetup) offer(force bool) {
 	note(s.out, "Indexed. Code search is on for this folder.\n")
 }
 
-// ensureModel downloads the embedding model when it is missing. It reports
-// whether the model is in place afterwards.
-func (s folderSetup) ensureModel() bool {
+// modelState is what the daemon says about the model this folder needs.
+type modelState struct {
+	Cached        bool   `json:"cached"`
+	DownloadBytes int64  `json:"download_bytes"`
+	Search        string `json:"search"` // the model the folder's index uses now
+}
+
+func megabytes(n int64) int64 { return (n + (1 << 20) - 1) >> 20 }
+
+// downloadModel is the daemon command for the model this folder needs.
+func (s folderSetup) downloadModel(more ...string) []string {
+	args := append([]string{"download-model"}, more...)
+	if s.search != "" {
+		args = append(args, "--search", s.search)
+	}
+	return append(args, "--folder", s.root)
+}
+
+// modelState asks the daemon about the model this folder needs, and says so
+// when it gets no answer.
+func (s folderSetup) modelState() (state modelState, ok bool) {
 	var check strings.Builder
-	if err := s.runner([]string{"download-model", "--check"}, &check, io.Discard); err != nil && check.Len() == 0 {
+	if err := s.runner(s.downloadModel("--check"), &check, io.Discard); err != nil && check.Len() == 0 {
 		// --check exits 1 both when the model is missing and on a real error,
 		// so only an empty answer is an error (see modelSetup.ts).
 		note(s.out, "Could not check for the code-search model: %v\n", err)
-		return false
-	}
-	var state struct {
-		Cached        bool  `json:"cached"`
-		DownloadBytes int64 `json:"download_bytes"`
+		return state, false
 	}
 	if err := json.Unmarshal([]byte(lastLine(check.String())), &state); err != nil {
 		note(s.out, "Could not read the code-search model's status (%q).\n", strings.TrimSpace(check.String()))
+		return state, false
+	}
+	return state, true
+}
+
+// ensureModel downloads the embedding model when it is missing. It reports
+// whether the model is in place afterwards.
+func (s folderSetup) ensureModel() bool {
+	state, ok := s.modelState()
+	if !ok {
 		return false
 	}
 	if state.Cached {
 		return true
 	}
-	say(s.out, "Downloading Mochiii's code-search model (%d MB, once for this computer)…\n", (state.DownloadBytes+(1<<20)-1)>>20)
-	if err := s.runner([]string{"download-model"}, s.out, s.out); err != nil {
+	say(s.out, "Downloading Mochiii's code-search model (%d MB, once for this computer)…\n", megabytes(state.DownloadBytes))
+	if err := s.runner(s.downloadModel(), s.out, s.out); err != nil {
+		if s.search != "" {
+			note(s.out, "The download did not finish (%v). Nothing was switched; to try again: mochiii --%s-search\n", err, s.search)
+			return false
+		}
 		note(s.out, "The download did not finish (%v). Mochiii works without code search; to try again: mochiii --index\n", err)
 		return false
 	}

@@ -52,6 +52,7 @@ func Main(args []string) int {
 	// never started. Both sides now derive this from helperproto.Address.
 	transport := fs.String("transport", "", "transport for --socket (unix|npipe; empty means this platform's default)")
 	modelDir := fs.String("model-dir", "", "directory containing model_int8.onnx + tokenizer files (required; the daemon supplies this after `download-model`)")
+	model := fs.String("model", "", "which embedding model --model-dir holds (empty: the standard one)")
 	onnxRuntimeLib := fs.String("onnxruntime-lib", "", "path to the onnxruntime shared library (required; the daemon supplies this after `download-model`)")
 	// A FLAG rather than an environment variable, deliberately: helperEnv() in
 	// the daemon passes this process only PATH and HOME, on the stated grounds
@@ -72,7 +73,7 @@ func Main(args []string) int {
 		logger.Fatal("--socket is required")
 	}
 
-	embedder, err := loadEmbedder(*modelDir, *onnxRuntimeLib, *intraOpThreads)
+	embedder, err := loadEmbedder(*model, *modelDir, *onnxRuntimeLib, *intraOpThreads)
 	if err != nil {
 		logger.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func Main(args []string) int {
 // on-disk paths they name, then initializes ONNX Runtime and loads the
 // model. Every failure path here is written to be actionable: what's
 // missing and how to fix it, not a raw library error.
-func loadEmbedder(modelDir, onnxRuntimeLib string, intraOpThreads int) (*OnnxEmbedder, error) {
+func loadEmbedder(model, modelDir, onnxRuntimeLib string, intraOpThreads int) (*OnnxEmbedder, error) {
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "amd64" {
 		return nil, fmt.Errorf("Intel Mac (darwin/amd64) is not supported: no prebuilt onnxruntime shared library exists for this platform (upstream onnxruntime v1.26.0 ships no darwin/amd64 release); this is a known, open platform-coverage gap, not a bug — see \"Known platform gaps\" in the project README")
 	}
@@ -151,10 +152,10 @@ func loadEmbedder(modelDir, onnxRuntimeLib string, intraOpThreads int) (*OnnxEmb
 		return nil, fmt.Errorf("initializing ONNX Runtime using shared library %s: %w", onnxRuntimeLib, err)
 	}
 
-	embedder, err := NewOnnxEmbedder(modelDir, intraOpThreads)
+	embedder, err := newModelEmbedder(model, modelDir, intraOpThreads)
 	if err != nil {
 		ort.Destroy()
-		return nil, fmt.Errorf("loading BGE model from %s (run `mochiii-daemon download-model` first): %w", modelDir, err)
+		return nil, fmt.Errorf("loading the embedding model from %s (run `mochiii-daemon download-model` first): %w", modelDir, err)
 	}
 	return embedder, nil
 }

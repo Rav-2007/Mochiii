@@ -65,7 +65,7 @@ func disabledRetrieval(reason string) retrievalSetup {
 // embedder unavailable, stale-index mismatch) is logged as a clear one-line
 // reason and reported back via a nil embedder/store — the daemon must still
 // start and serve prompts without local context in every one of these
-// cases. newEmbedder is a parameter (normally newActiveEmbedder) so tests
+// cases. newEmbedder is a parameter (normally embedderForIndex) so tests
 // can inject a fake without needing the real model or a helper subprocess.
 //
 // Each of those cases also sets a SPECIFIC DisabledReason (Fix 8) rather than

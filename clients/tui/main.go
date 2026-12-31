@@ -40,6 +40,8 @@ func Main(args []string) {
 	workspaceFlag := fs.String("workspace", ".", "workspace to ground chat against; sent to the daemon so it can confirm this matches its own configured grounding workspace (one-shot mode ignores this — it predates grounding and stays unchanged)")
 	versionFlag := fs.Bool("version", false, "print this client's version and exit")
 	indexFlag := fs.Bool("index", false, "index (or re-index) this folder for code search, then open the chat")
+	betterFlag := fs.Bool("better-search", false, "switch this folder's code search to a larger model made for code: a 157 MB download, and slower indexing")
+	standardFlag := fs.Bool("standard-search", false, "switch this folder's code search back to the standard model")
 	noIndexFlag := fs.Bool("no-index", false, "do not offer to index this folder (also MOCHIII_NO_INDEX=1)")
 	stopFlag := fs.Bool("stop", false, "stop Mochiii's background service for this folder, then exit")
 	fullscreenFlag := fs.Bool("fullscreen", false, "draw the chat on the terminal's full screen, with no scrollback (also MOCHIII_FULLSCREEN=1)")
@@ -71,6 +73,15 @@ func Main(args []string) {
 	}
 	launch := launchOptions{forceIndex: *indexFlag, noIndex: *noIndexFlag || os.Getenv("MOCHIII_NO_INDEX") == "1",
 		fullscreen: fullscreenRequested(*fullscreenFlag)}
+	switch {
+	case *betterFlag && *standardFlag:
+		fmt.Fprintln(os.Stderr, "error: --better-search and --standard-search are opposites; choose one")
+		os.Exit(2)
+	case *betterFlag:
+		launch.search = searchBetter
+	case *standardFlag:
+		launch.search = searchStandard
+	}
 	if *stopFlag {
 		os.Exit(runStop(*workspaceFlag))
 	}

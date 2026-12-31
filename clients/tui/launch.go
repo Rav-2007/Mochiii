@@ -12,8 +12,9 @@ import (
 
 // launchOptions are the command-line choices about setting a folder up.
 type launchOptions struct {
-	forceIndex bool // --index: (re)build the folder's index without asking
-	noIndex    bool // --no-index or MOCHIII_NO_INDEX=1: never offer to
+	forceIndex bool   // --index: (re)build the folder's index without asking
+	search     string // --better-search or --standard-search: switch the folder's code search to it
+	noIndex    bool   // --no-index or MOCHIII_NO_INDEX=1: never offer to
 	// fullscreen: --fullscreen or MOCHIII_FULLSCREEN=1 draws the chat on the
 	// alternate screen, as before 2026-11-21 (inline.go).
 	fullscreen bool
@@ -38,12 +39,12 @@ func prepareDaemon(workspaceRoot string, launch launchOptions, interactive bool)
 		armDaemonRestart(daemon, config, workspaceRoot)
 	}
 	if !CodeSearch {
-		if launch.forceIndex {
+		if launch.forceIndex || launch.search != "" {
 			note(os.Stderr, "Code search isn't in this build of Mochiii (the static one for musl Linux), so there is nothing to index.\n")
 		}
-	} else if interactive && (launch.forceIndex || !launch.noIndex) {
+	} else if interactive && (launch.forceIndex || launch.search != "" || !launch.noIndex) {
 		home := homeDir()
-		folderSetup{
+		setup := folderSetup{
 			root:     workspaceRoot,
 			home:     home,
 			in:       bufio.NewReader(os.Stdin),
@@ -52,7 +53,13 @@ func prepareDaemon(workspaceRoot string, launch launchOptions, interactive bool)
 			declined: newDeclinedFolders(),
 			running:  daemonAnswers,
 			stop:     func() error { return stopDaemon(os.Stderr) },
-		}.offer(launch.forceIndex)
+			search:   launch.search,
+		}
+		if launch.search != "" {
+			setup.switchSearch()
+		} else {
+			setup.offer(launch.forceIndex)
+		}
 	}
 	started, err := ensureDaemon(daemon, config, workspaceRoot, os.Stderr)
 	if err != nil {

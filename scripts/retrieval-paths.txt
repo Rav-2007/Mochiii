@@ -21,6 +21,7 @@ daemon/repomap.go
 daemon/rerank.go
 daemon/embedder.go
 daemon/bge_embedder.go
+daemon/searchmodel.go
 daemon/embedderstamp.go
 daemon/context.go
 daemon/retrieval_setup.go

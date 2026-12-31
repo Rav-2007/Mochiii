@@ -152,9 +152,9 @@ func TestEmbeddingIsDeterministic(t *testing.T) {
 	logger := log.New(os.Stderr, "embed-determinism: ", log.LstdFlags)
 	ctx := context.Background()
 
-	modelCacheDir, err := defaultModelCacheDir()
+	modelCacheDir, err := standardSearch.dir()
 	if err != nil {
-		t.Fatalf("defaultModelCacheDir: %v", err)
+		t.Fatalf("standardSearch.dir: %v", err)
 	}
 	modelDir, err := EnsureModelFiles(ctx, modelCacheDir, bgeModelAssets, logger)
 	if err != nil {
@@ -264,9 +264,9 @@ func TestAChunksVectorDoesNotDependOnItsBatch(t *testing.T) {
 	logger := log.New(os.Stderr, "embed-batch: ", log.LstdFlags)
 	ctx := context.Background()
 
-	modelCacheDir, err := defaultModelCacheDir()
+	modelCacheDir, err := standardSearch.dir()
 	if err != nil {
-		t.Fatalf("defaultModelCacheDir: %v", err)
+		t.Fatalf("standardSearch.dir: %v", err)
 	}
 	modelDir, err := EnsureModelFiles(ctx, modelCacheDir, bgeModelAssets, logger)
 	if err != nil {
@@ -371,9 +371,9 @@ func TestEmbeddingVariesWithThreadCount(t *testing.T) {
 	logger := log.New(os.Stderr, "thread-count: ", log.LstdFlags)
 	ctx := context.Background()
 
-	modelCacheDir, err := defaultModelCacheDir()
+	modelCacheDir, err := standardSearch.dir()
 	if err != nil {
-		t.Fatalf("defaultModelCacheDir: %v", err)
+		t.Fatalf("standardSearch.dir: %v", err)
 	}
 	modelDir, err := EnsureModelFiles(ctx, modelCacheDir, bgeModelAssets, logger)
 	if err != nil {

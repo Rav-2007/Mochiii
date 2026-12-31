@@ -106,6 +106,7 @@ download the code-search model and to index the folder; answer `never` to stop
 being asked for that folder. Other options:
 
 - `mochiii --index` (re)builds the folder's index;
+- `mochiii --better-search` indexes the folder with a larger model made for code, `--standard-search` goes back ([Better search](#better-search));
 - `mochiii --no-index` (or `MOCHIII_NO_INDEX=1`) skips the offer;
 - `mochiii --stop` stops the folder's background service (a chat still open there starts it again at its next question, as it does after a crash);
 - `mochiii --version` prints the version.
@@ -315,13 +316,13 @@ name `mochiii-daemon`, take them too.
 | Command | Purpose |
 |---|---|
 | *(none)* | Run the daemon in the foreground |
-| `index <path>` | Build the vector + lexical index for a workspace |
+| `index [--search better\|standard] <path>` | Build the vector + lexical index for a workspace; without `--search` it keeps the model the index has |
 | `retrieve --workspace <p> --k N <query>` | Query the index and print top-k hits |
 | `edits apply [--workspace p] [file\|-]` | Apply SEARCH/REPLACE blocks, or a unified diff, from a response |
 | `edits undo [--workspace p] [--session ts] [--force]` | Restore a backup session |
 | `mcp list [--config p]` | Show what agent mode would advertise, and its policy |
 | `mcp add <name> [--env NAME] [--in-project] -- <command> [args…]` · `mcp remove <name>` | Add or remove an MCP server of your own ([agent mode](#agent-mode)) |
-| `download-model` | Fetch the pinned BGE model + onnxruntime library |
+| `download-model [--search better\|standard] [--folder <p>]` | Fetch the pinned model + onnxruntime library; `--folder` picks the model that folder's index uses |
 | `helper-smoketest <text>` | Spawn the helper, embed one string, shut down |
 
 **Headless runs.** `mochiii -p "<question>"` with `--allow`, `--output`,
@@ -1850,6 +1851,32 @@ The daemon blocks on a real health RPC rather than a log line, respawns a dead
 helper a bounded number of times, and on shutdown escalates `SIGTERM` → `SIGKILL`
 and does not return until the process is reaped. Smoke-test the whole path with
 `helper-smoketest`.
+
+### Better search
+
+`mochiii --better-search`, in a project folder, rebuilds that folder's index with
+`jina-embeddings-v2-base-code` (Apache-2.0, int8, 768 dimensions), a larger model
+trained on code. It is off until you ask for it, and it is a choice per folder,
+kept in the folder's index: an index can only be searched with the model that
+built it. `mochiii --index` keeps the choice, and `mochiii --standard-search`
+goes back.
+
+| | Standard | Better |
+|---|---|---|
+| Download, once per computer | 33 MB | 157 MB |
+| Indexing | -- | three to four times as long |
+| Helper's memory | about 110 MB | about 270 MB |
+
+**Is it worth it?** On 120 questions about six open-source projects (Go is not
+among them: Python, TypeScript, Rust and Java) it put the right code in front of
+the model for 112, against 103. On 75 questions about Mochiii's own Go code it was
+no better: 59 against 61. The measurements are in
+[RETRIEVAL_EVAL_TREND.md](RETRIEVAL_EVAL_TREND.md). Try it on your project, and go
+back if it does not help.
+
+Code search is off in the folder while the new index is built. Stopping halfway
+leaves it off until the next `mochiii --index`; nothing else is lost. Both models
+run on your computer, and no code leaves it.
 
 ---
 

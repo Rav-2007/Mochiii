@@ -113,6 +113,9 @@ Mochiii indexes your project on your machine and finds the code that matters for
 each question. The index updates as you save, so answers match the code you have
 now.
 
+If search misses things in a project, `mochiii --better-search` switches it to a
+[larger model made for code](docs/REFERENCE.md#better-search).
+
 ### You choose what waits for you
 
 In VS Code, a chat's mode decides. **Auto**, where a new chat starts, reads,

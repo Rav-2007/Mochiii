@@ -13,8 +13,28 @@ import (
 	"mochiii/helper/internal/ort"
 )
 
-// embedDim is the real model's output width: BGE-small's hidden size.
+// embedDim is the standard model's output width: BGE-small's hidden size.
 const embedDim = 384
+
+// embedModel is what one embedding model needs that another does not.
+type embedModel struct {
+	dim int
+	// mean pools a text's vector from the average of its tokens; false takes
+	// the first one, [CLS]. Each model is trained for one of the two.
+	mean bool
+	// tokenTypes says the model has a token_type_ids input.
+	tokenTypes bool
+	// byteBPE reads tokenizer.json with bytebpe.go, not the library.
+	byteBPE bool
+}
+
+// embedModels are the models this helper can run, by the name the daemon
+// passes in --model. The empty name is the standard one, so a daemon that
+// sends no name gets what it always got.
+var embedModels = map[string]embedModel{
+	"":                    {dim: embedDim, tokenTypes: true},
+	helperproto.ModelCode: {dim: helperproto.ModelCodeDim, mean: true, byteBPE: true},
+}
 
 // maxSequenceLength bounds tokenized input length.
 //
@@ -24,13 +44,15 @@ const embedDim = 384
 // drift that stamp exists to catch.
 const maxSequenceLength = helperproto.MaxSequenceLength
 
-// OnnxEmbedder runs the real BGE model via ONNX Runtime, through
+// OnnxEmbedder runs an embedding model via ONNX Runtime, through
 // internal/ort's function-table calls -- no CGO, here or in the daemon.
 //
 // ort.Init is process-global state, not per-instance; main() calls it
 // exactly once before constructing an OnnxEmbedder.
 type OnnxEmbedder struct {
-	tokenizer *tokenizer.Tokenizer
+	model     embedModel
+	tokenizer *tokenizer.Tokenizer // nil when the model uses bpe
+	bpe       *byteBPE
 	session   *ort.Session
 }
 
@@ -56,21 +78,39 @@ type OnnxEmbedder struct {
 // and NOT a fix. Pinning the default would be a performance change to every
 // user's first index and has to be measured on its own terms.
 func NewOnnxEmbedder(modelDir string, intraOpThreads int) (*OnnxEmbedder, error) {
-	tk, err := pretrained.FromFile(filepath.Join(modelDir, "tokenizer.json"))
+	return newModelEmbedder("", modelDir, intraOpThreads)
+}
+
+// newModelEmbedder is NewOnnxEmbedder for one of embedModels by name.
+func newModelEmbedder(name, modelDir string, intraOpThreads int) (*OnnxEmbedder, error) {
+	model, ok := embedModels[name]
+	if !ok {
+		return nil, fmt.Errorf("this helper has no embedding model called %q", name)
+	}
+	e := &OnnxEmbedder{model: model}
+	var err error
+	if model.byteBPE {
+		e.bpe, err = loadByteBPE(filepath.Join(modelDir, "tokenizer.json"))
+	} else {
+		e.tokenizer, err = pretrained.FromFile(filepath.Join(modelDir, "tokenizer.json"))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("loading tokenizer.json: %w", err)
 	}
 
 	// Zero threads means default session options -- the path this code took
 	// for its whole life, and the one production must keep taking.
-	inputNames := []string{"input_ids", "attention_mask", "token_type_ids"}
+	inputNames := []string{"input_ids", "attention_mask"}
+	if model.tokenTypes {
+		inputNames = append(inputNames, "token_type_ids")
+	}
 	outputNames := []string{"last_hidden_state"}
-	session, err := ort.NewSession(filepath.Join(modelDir, "model_int8.onnx"), inputNames, outputNames, intraOpThreads)
+	e.session, err = ort.NewSession(filepath.Join(modelDir, "model_int8.onnx"), inputNames, outputNames, intraOpThreads)
 	if err != nil {
 		return nil, fmt.Errorf("opening ONNX session for model_int8.onnx: %w", err)
 	}
 
-	return &OnnxEmbedder{tokenizer: tk, session: session}, nil
+	return e, nil
 }
 
 // Close releases the ONNX session. It does not call ort.Destroy — that's
@@ -82,10 +122,18 @@ func (e *OnnxEmbedder) Close() error {
 // tokenized holds one text's token ids/type-ids/attention-mask, already
 // truncated to maxSequenceLength if needed.
 type tokenized struct {
-	ids, typeIDs, mask []int
+	ids, typeIDs, mask []int // typeIDs is nil for a model that takes none
 }
 
 func (e *OnnxEmbedder) tokenize(text string) (tokenized, error) {
+	if e.bpe != nil {
+		ids := e.bpe.encode(text, maxSequenceLength)
+		mask := make([]int, len(ids))
+		for i := range mask {
+			mask[i] = 1
+		}
+		return tokenized{ids: ids, mask: mask}, nil
+	}
 	// addSpecialTokens=true is NOT optional here: sugarme/tokenizer's
 	// EncodeSingle defaults it to false, which silently omits [CLS]/[SEP]
 	// rather than erroring — and without a real [CLS] token, "CLS pooling"
@@ -145,17 +193,23 @@ func runOne(session *ort.Session, t tokenized) (ort.Tensor, error) {
 	n := len(t.ids)
 	inputIDs := make([]int64, n)
 	attnMask := make([]int64, n)
-	tokenTypeIDs := make([]int64, n)
+	inputs := [][]int64{inputIDs, attnMask}
 	for j := range t.ids {
 		inputIDs[j] = int64(t.ids[j])
 		attnMask[j] = int64(t.mask[j])
-		tokenTypeIDs[j] = int64(t.typeIDs[j])
+	}
+	if t.typeIDs != nil {
+		tokenTypeIDs := make([]int64, n)
+		for j := range t.typeIDs {
+			tokenTypeIDs[j] = int64(t.typeIDs[j])
+		}
+		inputs = append(inputs, tokenTypeIDs)
 	}
 
-	// The input tensors wrap these three slices for the length of the call
+	// The input tensors wrap these slices for the length of the call
 	// and are released inside it; the output comes back copied into Go memory.
 	inferenceGate.Lock()
-	out, err := session.Run([]int64{1, int64(n)}, inputIDs, attnMask, tokenTypeIDs)
+	out, err := session.Run([]int64{1, int64(n)}, inputs...)
 	inferenceGate.Unlock()
 	if err != nil {
 		return ort.Tensor{}, fmt.Errorf("running inference: %w", err)
@@ -164,7 +218,7 @@ func runOne(session *ort.Session, t tokenized) (ort.Tensor, error) {
 }
 
 // Embed tokenizes and runs inference for texts, returning one L2-normalized
-// 384-dim CLS-pooled vector per input. It has no notion of "query" vs
+// vector per input, pooled as its model was trained (embedModels). It has no notion of "query" vs
 // "document" — that asymmetry is applied by the daemon's BgeEmbedder,
 // before text ever reaches here.
 //
@@ -244,7 +298,7 @@ func (e *OnnxEmbedder) Embed(texts []string) ([][]float32, error) {
 }
 
 // embedOne runs the model over one tokenized text and returns its normalized
-// [CLS] vector.
+// vector: [CLS]'s, or the average of the tokens', as the model has it.
 func (e *OnnxEmbedder) embedOne(t tokenized) ([]float32, error) {
 	out, err := runOne(e.session, t)
 	if err != nil {
@@ -256,8 +310,8 @@ func (e *OnnxEmbedder) embedOne(t tokenized) ([]float32, error) {
 		return nil, fmt.Errorf("unexpected output shape %v, want [1, seq, hidden]", outShape)
 	}
 	hidden := int(outShape[2])
-	if hidden != embedDim {
-		return nil, fmt.Errorf("model produced %d-dim hidden state, want %d", hidden, embedDim)
+	if hidden != e.model.dim {
+		return nil, fmt.Errorf("model produced %d-dim hidden state, want %d", hidden, e.model.dim)
 	}
 	// [CLS] is position 0, so its hidden state is the first `hidden` floats.
 	data := out.Data
@@ -266,6 +320,13 @@ func (e *OnnxEmbedder) embedOne(t tokenized) ([]float32, error) {
 	}
 	cls := make([]float32, hidden)
 	copy(cls, data[:hidden])
+	if e.model.mean {
+		// One text per inference, so there is no padding to leave out, and the
+		// normalizing below makes the sum and the average the same vector.
+		for i, v := range data[hidden:] {
+			cls[i%hidden] += v
+		}
+	}
 	return l2Normalize(cls), nil
 }
 

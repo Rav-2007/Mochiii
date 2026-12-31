@@ -40,7 +40,7 @@ const (
 	// per chunk, so a 40-chunk batch is ~4s there and several times that on a
 	// small CI runner. It went over 10s on a github-hosted ubuntu-latest and
 	// failed a run outright (`i/o timeout` on run 33321602030) -- and that is NOT
-	// an eval-only fault: newActiveEmbedder gives the real `index` command and
+	// an eval-only fault: newEmbedderFor gives the real `index` command and
 	// the daemon's live retrieval this same default, so `index` on a slow or
 	// loaded machine could fail the same way.
 	//
@@ -64,6 +64,7 @@ const (
 type HelperProcess struct {
 	binPath        string
 	roleArgs       []string // before its flags: __embedder-helper when binPath is this binary
+	model          string   // passed to the helper as --model; empty (the standard model) omits it
 	modelDir       string   // passed to the helper as --model-dir; empty means omit the flag
 	onnxRuntimeLib string   // passed to the helper as --onnxruntime-lib; empty means omit the flag
 	logger         *log.Logger
@@ -130,6 +131,18 @@ func NewHelperProcess(binPath, modelDir, onnxRuntimeLib string, logger *log.Logg
 		callTimeout:    defaultHelperCallTimeout,
 		perTextTimeout: defaultHelperPerTextTimeout,
 		stopSignal:     make(chan struct{}),
+	}
+}
+
+// use makes the helper run model, with as long to load it and to embed a text
+// as that model needs. Call it before Start.
+func (h *HelperProcess) use(model searchModel) {
+	h.model = model.helper
+	if model.ready > 0 {
+		h.readyTimeout = model.ready
+	}
+	if model.perText > 0 {
+		h.perTextTimeout = model.perText
 	}
 }
 
@@ -203,6 +216,9 @@ func (h *HelperProcess) spawnLocked() error {
 	// to pair this flag with a hardcoded protocol.TransportUnix on its side,
 	// which made the pair unrepresentable on Windows -- see helperproto.Address.
 	args := append(append([]string(nil), h.roleArgs...), "--socket", h.addr.Address, "--transport", h.addr.Transport)
+	if h.model != "" {
+		args = append(args, "--model", h.model)
+	}
 	if h.modelDir != "" {
 		args = append(args, "--model-dir", h.modelDir)
 	}
