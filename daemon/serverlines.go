@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -140,10 +141,10 @@ func serverInLine(line string) (command, dir string) {
 			continue
 		}
 		if len(words) == 2 && words[0] == "cd" {
-			if filepath.IsAbs(words[1]) {
+			if lineDirIsAbs(words[1]) {
 				dir = ""
 			}
-			dir = filepath.Join(dir, words[1])
+			dir = path.Join(dir, words[1])
 			continue
 		}
 		plain := withoutRedirections(words)
@@ -207,6 +208,12 @@ func quotedLine(words []string) string {
 	return strings.Join(out, " ")
 }
 
+// lineDirIsAbs reports whether a folder a line cds into is absolute. The line is
+// shell, whose folders are slashed: "/srv/site" is absolute on Windows too, where
+// filepath.IsAbs wants a drive letter, and joining them with filepath would turn
+// "web/app" into "web\app".
+func lineDirIsAbs(dir string) bool { return path.IsAbs(dir) || filepath.IsAbs(dir) }
+
 // serverLineRefusal is why a call that starts a server some other way than
 // keep_running is not run, and the call to make instead; "" for every other.
 func serverLineRefusal(args runCommandArgs) string {
@@ -222,7 +229,7 @@ func serverLineRefusal(args runCommandArgs) string {
 		instead["port"] = port
 	}
 	switch {
-	case filepath.IsAbs(dir): // a cwd is inside the project; elsewhere the line says where
+	case lineDirIsAbs(dir): // a cwd is inside the project; elsewhere the line says where
 		instead["command"] = "cd " + quotedLine([]string{dir}) + " && " + command
 	case dir != "" || args.Cwd != "":
 		instead["cwd"] = filepath.ToSlash(filepath.Join(args.Cwd, dir))
