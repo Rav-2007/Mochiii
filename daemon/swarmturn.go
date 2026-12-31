@@ -163,8 +163,12 @@ func (s *Server) serveSwarmAction(ctx context.Context, enc *json.Encoder, req pr
 		if err := l.resumable(); err != nil {
 			return fail(err.Error())
 		}
+		if err := swarmFree(ctx, realRoot, l.ID); err != nil { // swarmresume.go: one run of it at a time
+			return fail(err.Error())
+		}
 		return false
 	}
+	l.State = swarmStandsAs(realRoot, l) // swarmresume.go: "running" only while it is
 	text := swarmRecordText(l, req)
 	if req.SwarmAction == protocol.SwarmActionDiff {
 		text = swarmDiffText(realRoot, l, text) // swarmjoin.go: the integration copy as it stands
@@ -351,6 +355,9 @@ func (s *Server) runSwarmTurn(ctx context.Context, bus *swarmConn, appr approver
 			if root, err := s.realWorkspaceRoot(); err == nil { // swarmsteer.go: a second connection steers it
 				workers, _ := hooks.(*swarmWorkers)
 				unregister = registerRunningSwarm(root, r, workers)
+			}
+			if req.SwarmAction == protocol.SwarmActionResume { // swarmresume.go: the command is the yes
+				t.resumeGranted(ctx, r)
 			}
 			t.status.onRun(r)
 		},

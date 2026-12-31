@@ -60,7 +60,7 @@ A file that no running exchange (a question with its answer) owns is what a cut-
 
 **Who stopped it.** A closed connection looks the same whether you pressed esc or your terminal was killed. The window's lock tells them apart: with it free, the turn was interrupted, and its edits are kept.
 
-**Not kept:** unattended runs and runs told to store nothing, the edits of a plan or a check, and more than 16 MB of edits in one turn (the text is kept, and you are told). A long task and a swarm keep their edits in their own ledgers.
+**Not kept:** unattended runs and runs told to store nothing, the edits of a plan or a check, and more than 16 MB of edits in one turn (the text is kept, and you are told). A long task and a swarm keep their edits in their own ledgers, and come back by their own commands: `/task resume` ([`RESUME_OFFER.md`](RESUME_OFFER.md)) and `/swarm resume` ([`SWARM_DESIGN.md`](SWARM_DESIGN.md#resuming)).
 
 At worst a crash loses the last two seconds of text. In a very large project it can also lose the last edit, because looking for changed files is limited to about a tenth of a turn's time.
 

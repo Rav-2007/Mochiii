@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"mochiii/protocol"
@@ -74,6 +73,7 @@ func (s *Server) taskInterrupted(l *taskLedger) bool {
 func (s *Server) handshakeExtras(hs protocol.HandshakeRequest) protocol.HandshakeExtras {
 	x := s.instructionsHandshake(hs) // projectinstructions.go
 	x.TaskOffer = s.taskOffer(hs, time.Now())
+	x.SwarmOffer = s.swarmOffer(hs, time.Now())                           // swarmresume.go
 	x.SessionOffer = s.sessionOffer(context.Background(), hs, time.Now()) // sessionoffer.go
 	return x
 }
@@ -131,11 +131,7 @@ func taskOfferedAt(realRoot, id string) string {
 	if err != nil {
 		return ""
 	}
-	data, size, err := readBoundedFile(filepath.Join(dir, taskOfferedFile), 128)
-	if err != nil || size > 128 {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
+	return offeredAt(dir) // swarmresume.go: a swarm's folder keeps the same file
 }
 
 // markTaskOffered records that a task was offered at the save stamp names.

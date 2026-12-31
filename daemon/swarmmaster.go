@@ -834,7 +834,7 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	if r.checkRefusal != nil {
 		msgs[1].Content += "\n\n" + swarmUnattendedChecks
 	}
-	defer func() { r.recordEnd(r.outcome(ctx, err)) }()
+	defer func() { s.recordOutcome(ctx, r, err) }()
 	if r.deadline.IsZero() {
 		r.deadline = time.Now().Add(resolveTaskBudget(s.cfg.MCP.Budget.Task, nil).duration())
 	}

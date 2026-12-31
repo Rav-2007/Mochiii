@@ -232,7 +232,8 @@ func heldBackNotice(n int) protocol.TokenResponse {
 // swarmGrant is the swarm grant (the owner's decision of 2026-12-22): starting
 // a swarm lets the daemon answer its workers' calls by auto-approve's rule, for
 // that swarm only. It lives in memory with the swarm and is never saved, so a
-// resumed swarm is granted again or not at all.
+// resumed swarm is granted again, by the /swarm resume that resumes it
+// (swarmresume.go, the owner's decision of 2026-12-30).
 type swarmGrant struct {
 	swarm      string // the swarm it was given for
 	unattended bool   // given by `mochiii --swarm`: what its --allow decides is not covered (swarmheadless.go)
@@ -253,7 +254,8 @@ func (g *swarmGrant) covers(req protocol.ToolApprovalRequest) bool {
 type swarmQuestions struct {
 	conn  *swarmConn
 	inner approver // the connection's approver, writing through conn.questionEncoder
-	// grant is nil until the person starts the plan (swarmturn.go): until
+	// grant is nil until the person starts the plan (swarmturn.go), or resumes
+	// a swarm whose plan they had approved (swarmresume.go): until
 	// then every question goes to them. Set once, while readers may already
 	// be asking, so it is read and set atomically.
 	grant atomic.Pointer[swarmGrant]

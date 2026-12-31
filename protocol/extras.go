@@ -75,6 +75,10 @@ type HandshakeExtras struct {
 	// not been offered since (taskoffer.go), sent only to a client that
 	// declared CapTaskOffer. Additive.
 	TaskOffer *TaskOffer `json:"task_offer,omitempty"`
+	// SwarmOffer is the workspace's latest swarm when it was cut off and has not
+	// been offered since (swarmoffer.go), sent only to a client that declared
+	// CapSwarmOffer. Additive.
+	SwarmOffer *SwarmOffer `json:"swarm_offer,omitempty"`
 	// SessionOffer is this project's newest terminal session when it was cut off
 	// and has not been told about since (sessionoffer.go), sent only to a client
 	// that declared CapSessionOffer. Additive.

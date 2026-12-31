@@ -67,7 +67,10 @@ func newSwarmModel(t *testing.T, units []swarmUnit) *swarmModel {
 // serve starts the model; a reply may block on its request's context.
 func (m *swarmModel) serve(t *testing.T) string {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return // cancelled while it was being sent: a swarm that was stopped
+		}
 		lines := m.reply(r.Context(), body)
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, line := range lines {
@@ -248,6 +251,7 @@ type swarmTurnResult struct {
 	done     protocol.TokenResponse
 	statuses []protocol.SwarmStatus
 	acts     []protocol.ToolActivity
+	asked    []protocol.ToolApprovalRequest // every question, each answered yes
 	text     string
 }
 
@@ -269,6 +273,7 @@ func runSwarmClient(t *testing.T, addr protocol.Address, req protocol.PromptRequ
 			t.Fatalf("reading the turn: %v (statuses %d, text %q)", err, len(out.statuses), text.String())
 		}
 		if q := msg.ToolApproval; q != nil {
+			out.asked = append(out.asked, *q)
 			_ = enc.Encode(protocol.ToolApprovalResponse{ProtocolVersion: protocol.ProtocolVersion, Approval: true,
 				CallID: q.CallID, ArgumentsSHA256: q.ArgumentsSHA256, Decision: protocol.ApprovalApprove})
 		}
@@ -763,6 +768,15 @@ func resumeMergedWork(t *testing.T, finishAtOnce bool) {
 	if len(res.statuses) == 0 {
 		t.Fatal("the resumed turn showed no status")
 	}
+	// ONE YES (swarmresume.go): /swarm resume was it, so no edit, check or finish
+	// of a worker is asked about again.
+	for _, q := range res.asked {
+		t.Errorf("the resumed swarm asked about %s's %s__%s %s", q.Agent, q.Server, q.Tool, q.Arguments)
+	}
+	if line := stepSaid(res.acts, "resuming: "); !strings.HasPrefix(line, "resuming: 1 done (kept) · 1 to do: handler · $") ||
+		!strings.Contains(line, "of $0.50 left. "+protocol.SwarmGrantLine) {
+		t.Errorf("what the resume covers was said as %q", line)
+	}
 	for _, st := range res.statuses {
 		if st.Budget.USD != 0.5 || st.Budget.Calls != 300 {
 			t.Errorf("the resumed swarm's board shows the budget %+v, want the saved $0.50 and 300 calls", st.Budget)
@@ -863,7 +877,10 @@ func TestTheWritersShareOneProviderLane(t *testing.T) {
 		most = max(most, inFlight)
 		mu.Unlock()
 		defer func() { mu.Lock(); inFlight--; mu.Unlock() }()
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			return // cancelled while it was being sent: a swarm that was stopped
+		}
 		lines := m.reply(r.Context(), body)
 		time.Sleep(20 * time.Millisecond) // long enough for a second call to arrive if it is not held back
 		w.Header().Set("Content-Type", "text/event-stream")

@@ -2300,7 +2300,7 @@ a card sums it up, with a timeline of when each writer worked.
 
 ```
 /swarm                      # where the latest swarm stands
-/swarm resume [id]          # carry on a swarm that was stopped
+/swarm resume [id]          # carry on a swarm that was cut off; typing it is the only yes it needs
 /swarm review [id] · diff   # what it changed
 /swarm log <master|r1|w2>   # one agent's lines of the swarm's record
 /swarm budget $3 900 calls  # the next swarm's budget (default $2.00, 600 calls)
