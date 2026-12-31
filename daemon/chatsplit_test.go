@@ -868,7 +868,7 @@ func TestMigrateLegacyArchives_CopiesToBothAndLinksTheEditor(t *testing.T) {
 	legacy := legacyArchiveAt(t, root, ws)
 	pa := writeRawArchive(t, legacy, idA, archiveHeader{V: archiveVersion, Title: "first", Bookmarked: true}, nil)
 	pb := writeRawArchive(t, legacy, idB, archiveHeader{V: archiveVersion, Title: "second"}, nil)
-	if err := legacy.writeLink(idB, 2); err != nil {
+	if err := legacy.writeLink(idB, turnsOf("q", "a")); err != nil {
 		t.Fatal(err)
 	}
 	wantA, wantB := readFileOrFail(t, pa), readFileOrFail(t, pb)

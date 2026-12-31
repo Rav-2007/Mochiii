@@ -61,7 +61,7 @@ import (
 // the summary pair later (summaryLead), so the saved chat stays whole and the
 // summary is never written into it. A fold never creates a saved chat; a chat
 // first saved AFTER it folded is saved from what the client still shows
-// (saveFoldedChatLocked; the owner's decision, 2026-11-28).
+// or, when it cannot say, what foldkeep.go kept (saveFoldedChatLocked).
 //
 // WHAT THE SUMMARY IS WRITTEN FROM is text anyone can have written -- an answer
 // quoting a file or a page -- so the request is built to hold against it
@@ -508,7 +508,7 @@ func (s *Server) foldChat(ctx context.Context, enc *json.Encoder, req *protocol.
 	if !sameStoredTurns(now, stored) {
 		return nil, nil, usage, errFoldMoved
 	}
-	linked := archiveErr == nil && archive.readLink().ID != ""
+	linked := archiveErr == nil && archive.linkedCopy()
 	if linked {
 		if _, _, _, err := s.saveChatLocked(ctx, archive, req.Spec, ""); err != nil {
 			return nil, nil, usage, fmt.Errorf("bringing the saved copy up to date before folding: %w", err)
@@ -525,9 +525,9 @@ func (s *Server) foldChat(ctx context.Context, enc *json.Encoder, req *protocol.
 	}
 	s.keepFoldedRows(sc, p.folded, stored[p.cut]) // for /rewind (foldkeep.go)
 	if linked {
-		// The copy is the chat as it was; memory.db now holds fewer turns, and
-		// listChats compares the two counts to say whether work is unsaved.
-		if err := archive.writeLink(archive.readLink().ID, len(next)); err != nil {
+		// The copy is the chat as it was; memory.db now holds other turns, and
+		// listChats compares them with the link's to say whether work is unsaved.
+		if err := archive.writeLink(archive.readLink().ID, next); err != nil {
 			s.logger.Printf("fold: %v", err)
 		}
 	}
@@ -1062,17 +1062,15 @@ func (s *Server) prefetchFoldAfter(ctx context.Context, session string, d RouteD
 
 // saveFoldedChatLocked is saveChatLocked for a save that brought the
 // conversation's earlier part along (protocol.HistoryRequestExtras.Folded): the
-// messages a fold summarised, as the client still shows them. A chat that was
-// never saved and begins with a summary is saved as those messages and all
-// that follows the summary -- what the person can still read, not the summary
-// standing in for it. Anything else is saved exactly as before.
+// messages a fold summarised, as the client still shows them. A never saved
+// chat that begins with a summary is saved as those and all that follows it.
 func (s *Server) saveFoldedChatLocked(ctx context.Context, archive *chatArchive, spec, name string,
 	folded []protocol.Turn) (id string, h archiveHeader, pruned int, fromClient bool, err error) {
 	asBefore := func() (string, archiveHeader, int, bool, error) {
 		id, h, pruned, err := s.saveChatLocked(ctx, archive, spec, name)
 		return id, h, pruned, false, err
 	}
-	if len(folded) == 0 || archive.readLink().ID != "" {
+	if archive.linkedCopy() {
 		return asBefore()
 	}
 	stored, err := s.memory.LoadAllTurns(ctx, archive.scope)
@@ -1083,37 +1081,39 @@ func (s *Server) saveFoldedChatLocked(ctx context.Context, archive *chatArchive,
 		return asBefore()
 	}
 	early, ok := foldedForSave(folded, stored[0].CreatedAt, s.noScrub())
-	if !ok {
-		s.logger.Print("history save: the earlier messages sent with this save are not a conversation; " +
-			"the chat is saved from its summary")
-		return asBefore()
+	if fromClient = ok; !ok { // sent none, or not a conversation: the daemon's own (chatlink.go)
+		if early = s.keptForSave(ctx, archive.scope); len(early) == 0 {
+			return asBefore()
+		}
 	}
 	toSave := append(early, readableTurns(stored[2:])...)
 	now := time.Now()
 	id, err = archive.saveWith(toSave, spec, name, false, now)
-	if err != nil {
+	if errors.Is(err, errChatTooLarge) && !fromClient {
+		return asBefore() // the summary, rather than no save and no /compact
+	} else if err != nil {
 		return "", archiveHeader{}, 0, false, err
 	}
 	if id == "" {
 		return "", archiveHeader{}, 0, false, errNothingToSave
 	}
-	// len(stored): what memory.db holds, the count listChats compares (chatLink).
-	if err := archive.writeLink(id, len(stored)); err != nil {
+	// stored: what memory.db holds, which listChats compares (chatLink).
+	if err := archive.writeLink(id, stored); err != nil {
 		s.logger.Printf("history save: %v", err)
 	}
 	h, _ = headerFor(toSave, spec, now)
 	h.Name = clipRunes(oneLine(name), archiveTitleRunes)
 	pruned = pruneHistory(archive.root, maxArchivesPerWorkspace, maxSavedChatBytes, now)
-	return id, h, pruned, true, nil
+	return id, h, pruned, fromClient, nil
 }
 
 // foldedForSave is a client's copy of folded messages as they may be saved:
-// user and assistant turns only, each one a real message, no more of them than
-// memory.db would hold or a saved chat can, and every user turn scrubbed as
-// persistTurn scrubs it. at stands in for the times the copy does not carry.
-// ok is false when the copy is not a conversation.
+// user and assistant turns only, each one a real message, no more text than a
+// saved chat can hold, and every user turn scrubbed as persistTurn scrubs it. at
+// stands in for the times the copy does not carry. ok is false when there is no
+// copy, or it is not a conversation. (No count: wholesession.go took it away.)
 func foldedForSave(folded []protocol.Turn, at string, scrubDisabled bool) ([]storedTurn, bool) {
-	if len(folded) > maxTurnsPerWorkspace {
+	if len(folded) == 0 {
 		return nil, false
 	}
 	out := make([]storedTurn, 0, len(folded))

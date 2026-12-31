@@ -698,7 +698,7 @@ whether it is saved. Everything stays on this machine:
   if the chat on screen is not saved.
 - **How much is kept:** at most 50 chats per project and 20 MiB for the whole folder.
   If a save pushes out the oldest, it tells you. One saved chat holds at most 8 MiB of
-  text. The chat in progress keeps its newest 1000 turns and is never trimmed by age.
+  text. The terminal's chat in progress keeps every turn, and none is trimmed by age.
 - **Half-done work:** `/history` flags it with ⚠: a last answer that did not finish, or a
   spec that still has open criteria.
 - **Deleting:** `/history delete <n>` removes one chat. To remove all of them, delete the
@@ -1560,8 +1560,8 @@ anything is folded away, and saving again extends the same copy — the summary 
 never written into it. A chat you save only **after** it folded is saved from what
 the terminal still shows: `/save`, and the saves `/clear` and quitting offer, send
 the folded messages along (the daemon scrubs them, as it scrubs what it stores),
-so the saved copy holds them and not the summary — all but any turns the screen
-had already let go to bound its memory, which the save says. A client that does
+so the saved copy holds them and not the summary — all but any turns the screen had
+let go, which the save says. After `/resume last`, REWIND.md's copy is used. A client that does
 not declare the `fold` capability (the VS Code panel, an older terminal) is not
 folded for and keeps the old behaviour. `MOCHIII_FOLD=0` turns folding off.
 

@@ -69,7 +69,7 @@ func (s *Server) handleHistory(ctx context.Context, enc *json.Encoder, req proto
 			// The current chat: saved first (or its saved copy updated), so the
 			// bookmark has a file to live on.
 			var err error
-			id, _, pruned, err = s.saveChatLocked(ctx, archive, req.Spec, "")
+			id, _, pruned, _, err = s.saveFoldedChatLocked(ctx, archive, req.Spec, "", nil) // fold.go
 			if err != nil {
 				s.chatOf(archive.scope).mu.Unlock()
 				fail("saving this chat", err)
@@ -207,7 +207,7 @@ func historyClientError(what string, err error) string {
 
 // listChats returns the current chat, when it has any turns, then every saved
 // chat, newest first. The current chat says whether it is saved: it is when the
-// link names a saved copy that still exists and holds as many turns as it has.
+// link names a saved copy that still exists and was made of the turns it has.
 func (s *Server) listChats(ctx context.Context, archive *chatArchive, spec string) ([]protocol.HistoryEntry, error) {
 	var entries []protocol.HistoryEntry
 	current, err := s.memory.LoadAllTurns(ctx, archive.scope)
@@ -221,20 +221,20 @@ func (s *Server) listChats(ctx context.Context, archive *chatArchive, spec strin
 	if len(current) > 0 {
 		h, _ := headerFor(current, spec, time.Now())
 		link := archive.readLink()
-		savedTurns := -1
+		savedAs, unsaved := "", true
 		for _, c := range saved {
 			if c.ID == link.ID {
 				h.Name = c.Header.Name
 				h.Bookmarked = c.Header.Bookmarked
-				savedTurns = link.Turns
+				savedAs, unsaved = link.ID, !link.holds(current)
 			}
 		}
 		entry := s.entryFor("", h, true)
 		entry.Ended = "" // still going
-		if savedTurns >= 0 {
-			entry.SavedAs = link.ID
-		}
-		entry.Unsaved = savedTurns != len(current)
+		// Not by the count alone. After a /rewind and another question the chat has
+		// as many turns as when it was saved, and they are not the same ones
+		// (chatlink.go).
+		entry.SavedAs, entry.Unsaved = savedAs, unsaved
 		entries = append(entries, entry)
 	}
 	for _, c := range saved {
@@ -299,7 +299,7 @@ func (s *Server) resumeChat(ctx context.Context, archive *chatArchive, id string
 	for i, t := range stored {
 		turns[i] = protocol.Turn{Role: t.Role, Content: t.Content}
 	}
-	if err := archive.writeLink(id, len(turns)); err != nil {
+	if err := archive.writeLink(id, stored); err != nil {
 		// Resumed, but a later save will add a copy instead of updating this
 		// one. Not a reason to report the resume as failed -- it did happen.
 		s.logger.Printf("history resume: %v", err)
