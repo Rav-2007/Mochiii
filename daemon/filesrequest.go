@@ -37,7 +37,7 @@ var filesCache struct {
 
 // isFilesRequest recognises the request by its discriminator.
 func isFilesRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "files")
 	if !ok {
 		return false
 	}

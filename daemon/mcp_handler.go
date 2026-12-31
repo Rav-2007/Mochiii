@@ -34,7 +34,7 @@ import (
 // isMCPRequest recognises the request by its discriminator, like every other
 // typed request on this socket.
 func isMCPRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "mcp")
 	if !ok {
 		return false
 	}

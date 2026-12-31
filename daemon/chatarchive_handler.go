@@ -14,7 +14,7 @@ import (
 // way isSearchRequest sniffs "search". The key is matched exactly
 // (requestfields.go).
 func isHistoryRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "chats")
 	if !ok {
 		return false
 	}

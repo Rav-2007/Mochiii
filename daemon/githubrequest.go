@@ -16,7 +16,7 @@ import (
 // isGitHubRequest recognises the request by its discriminator, like every
 // other typed request on this socket.
 func isGitHubRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "github")
 	if !ok {
 		return false
 	}

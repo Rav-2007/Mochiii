@@ -30,7 +30,7 @@ const (
 
 // isDevServersRequest recognises the request by its discriminator.
 func isDevServersRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "dev_servers")
 	return ok && hasBoolKey(fields, "dev_servers")
 }
 

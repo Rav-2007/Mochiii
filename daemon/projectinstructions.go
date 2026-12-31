@@ -113,7 +113,7 @@ func (t instructionsTrust) trusted() bool { return t.Decision == trustYes }
 
 // isInstructionsRequest recognises the request by its discriminator.
 func isInstructionsRequest(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "instructions")
 	if !ok {
 		return false
 	}

@@ -38,7 +38,7 @@ import (
 // Named here rather than at the sniffers because the rule below is about the
 // SET, which no individual sniffer can see. A sniffer knows whether its own key
 // is present; only this list knows whether another one is too.
-var discriminatorKeys = [...]string{"edit", "undo", "status", "search", "approval", "connect", "chats", "mcp", "rules", "github", "local", "instructions", "files"}
+var discriminatorKeys = [...]string{"edit", "undo", "status", "search", "approval", "connect", "chats", "mcp", "rules", "github", "local", "instructions", "files", "dev_servers"}
 
 // requestFields decodes raw's top-level object for exact-key inspection,
 // reporting false when it is not a JSON object, when any object in it repeats a
@@ -234,7 +234,7 @@ func isJSONNull(raw json.RawMessage) bool {
 // loop asked a yes/no question, and a body that is not recognisably an answer
 // is not a yes.
 func isToolApprovalResponse(raw json.RawMessage) bool {
-	fields, ok := requestFields(raw)
+	fields, ok := fieldsNaming(raw, "approval")
 	if !ok {
 		return false
 	}
@@ -253,4 +253,35 @@ func hasObjectKey(fields map[string]json.RawMessage, key string, target any) boo
 		return false
 	}
 	return json.Unmarshal(raw, target) == nil
+}
+
+// fieldsNaming is requestFields for a caller that wants one key, without
+// reading a body that cannot have it.
+//
+// serveConn asks fourteen of these about a request, and requestFields
+// reads the whole body twice. A question carries its chat, so a long one was
+// read twenty-eight times before it was answered: 6 MiB took over 13 s under
+// -race (measured 2026-12-31), against that test's limit of 20.
+//
+// THE ANSWER IS THE SAME, not nearly the same. A decoded key equals key only if
+// the body holds it between quotes as it is, or holds an escape for one of its
+// letters. Inside a string value the quotes are escaped, so a question ABOUT
+// "undo" does not match either.
+func fieldsNaming(raw json.RawMessage, key string) (map[string]json.RawMessage, bool) {
+	if !bytes.Contains(raw, []byte(`"`+key+`"`)) && !escapesALetter(raw) {
+		return nil, false
+	}
+	return requestFields(raw)
+}
+
+// escapesALetter reports a \u escape for a character from U+0050 to U+007F, which
+// covers the letters a-z and _ that every discriminator is made of. What Go's
+// encoder escapes in ordinary text (< > &) is below that.
+func escapesALetter(raw []byte) bool {
+	for _, escape := range []string{`\u005`, `\u006`, `\u007`} {
+		if bytes.Contains(raw, []byte(escape)) {
+			return true
+		}
+	}
+	return false
 }
