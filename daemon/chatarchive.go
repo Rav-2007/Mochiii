@@ -503,7 +503,7 @@ func (a *chatArchive) clearLink() {
 func incompleteReasonOf(content string) string {
 	for _, reason := range []string{
 		protocol.IncompleteLength, protocol.IncompleteContentFilter, protocol.IncompleteBudgetExceeded,
-		protocol.IncompleteAgentBudget, protocol.IncompleteUserCancelled, protocol.IncompleteProviderError,
+		protocol.IncompleteAgentBudget, protocol.IncompleteUserCancelled, protocol.IncompleteProviderError, protocol.IncompleteInterrupted,
 	} {
 		if note := incompleteHistoryNote(reason); note != "" && strings.HasSuffix(content, note) {
 			return reason

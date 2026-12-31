@@ -23,6 +23,11 @@ type HistoryExtras struct {
 	Rewind *RewindResult `json:"rewind,omitempty"`
 	// Session is HistoryCutOff's answer (sessionoffer.go). Additive.
 	Session *SessionOffer `json:"session,omitempty"`
+	// Unreviewed, on HistoryCurrent's answer to a request that asked for them, is
+	// the edits of cut-off turns that nobody has reviewed yet, for the ordinary
+	// review; UnreviewedLost says there were more, too large to keep. Additive.
+	Unreviewed     []EditBlockWire `json:"unreviewed,omitempty"`
+	UnreviewedLost bool            `json:"unreviewed_lost,omitempty"`
 }
 
 // TokenExtras is embedded in TokenResponse.
@@ -54,6 +59,10 @@ type HistoryRequestExtras struct {
 	Folded []Turn `json:"folded,omitempty"`
 	// Rewind is HistoryRewind's request (rewind.go). Additive.
 	Rewind *RewindRequest `json:"rewind,omitempty"`
+	// Unreviewed, on HistoryCurrent, asks for the edits of cut-off turns too, and
+	// says the client has the window's session to itself: a turn still running for
+	// a terminal that is gone is stopped. Additive.
+	Unreviewed bool `json:"unreviewed,omitempty"`
 }
 
 // HandshakeExtras is embedded in HandshakeResponse.

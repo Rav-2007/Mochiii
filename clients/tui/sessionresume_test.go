@@ -42,8 +42,9 @@ func TestTheSessionOfferLine(t *testing.T) {
 }
 
 // cutOffHere sets the scene: this window open, and a session cut off in the same
-// project with one exchange in it, over a daemon that answers for both.
-func cutOffHere(t *testing.T, unsaved bool) (chatModel, string, *fakeHistoryDaemon) {
+// project with one exchange in it, over a daemon that answers for both. Each of
+// more may change an answer.
+func cutOffHere(t *testing.T, unsaved bool, more ...func(protocol.HistoryRequest, *protocol.HistoryResponse)) (chatModel, string, *fakeHistoryDaemon) {
 	t.Helper()
 	jobsTestHome(t)
 	root := realTempDir(t)
@@ -62,7 +63,7 @@ func cutOffHere(t *testing.T, unsaved bool) (chatModel, string, *fakeHistoryDaem
 	if windowHeld, err = protocol.OpenWindow(dir, thisWindow); err != nil {
 		t.Fatal(err)
 	}
-	f := serveHistory(t, func(req protocol.HistoryRequest) protocol.HistoryResponse {
+	answer := func(req protocol.HistoryRequest) protocol.HistoryResponse {
 		switch req.Action {
 		case protocol.HistoryCutOff:
 			return protocol.HistoryResponse{HistoryExtras: protocol.HistoryExtras{Session: &protocol.SessionOffer{
@@ -79,6 +80,13 @@ func cutOffHere(t *testing.T, unsaved bool) (chatModel, string, *fakeHistoryDaem
 				Questions: []protocol.RewindQuestion{{Text: "fix the login test", At: time.Now().Add(-time.Hour).Format(time.RFC3339Nano)}}}}}
 		}
 		return protocol.HistoryResponse{}
+	}
+	f := serveHistory(t, func(req protocol.HistoryRequest) protocol.HistoryResponse {
+		resp := answer(req)
+		for _, change := range more {
+			change(req, &resp)
+		}
+		return resp
 	})
 	return newTestModelWithRoot(root), dir, f
 }

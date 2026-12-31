@@ -29,4 +29,20 @@ type SessionOffer struct {
 	// user's own text read back from disk: sanitise it before a terminal sees it.
 	Questions int    `json:"questions"`
 	Last      string `json:"last,omitempty"`
+	// Unfinished says the newest question was still being answered. Additive.
+	Unfinished bool `json:"unfinished,omitempty"`
+	// Unreviewed is how many edits were waiting for the user's review. Additive.
+	Unreviewed int `json:"unreviewed,omitempty"`
 }
+
+// IncompleteInterrupted (IncompleteInfo.Reason): Mochiii or its terminal stopped
+// while the question was being answered -- a crash, a kill, lost power -- so nobody
+// chose to stop it, and edits it proposed may not have been applied. In the
+// daemon's stored chat only: no Done is ever sent for such a turn.
+const IncompleteInterrupted = "interrupted"
+
+// HistoryReviewed is the HistoryRequest action a terminal sends when the review of
+// a turn's edits ends, however it ended: the daemon kept them until then, in case
+// the terminal did not live to finish it. A daemon older than it says "unknown
+// history action".
+const HistoryReviewed = "reviewed"

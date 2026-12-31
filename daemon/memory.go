@@ -368,12 +368,16 @@ CREATE INDEX IF NOT EXISTS idx_turns_scope_id ON turns(workspace, surface, windo
 // store for free with no per-call-site change -- the same discipline debt item
 // (i) used for backup-session pruning.
 func (s *MemoryStore) AppendTurn(ctx context.Context, sc chatScope, role, content string) error {
+	return s.appendTurnAt(ctx, sc, role, content, time.Now())
+}
+
+func (s *MemoryStore) appendTurnAt(ctx context.Context, sc chatScope, role, content string, at time.Time) error {
 	if err := sc.check(); err != nil {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO turns (workspace, surface, window_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		sc.Workspace, string(sc.Surface), sc.Window, role, content, time.Now().UTC().Format(time.RFC3339Nano),
+		sc.Workspace, string(sc.Surface), sc.Window, role, content, at.UTC().Format(time.RFC3339Nano),
 	)
 	if err != nil {
 		return fmt.Errorf("appending turn: %w", err)

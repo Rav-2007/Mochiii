@@ -223,9 +223,10 @@ func TestNothingButAQuestionStartsADaemon(t *testing.T) {
 }
 
 // The connection that restarts is a question's, and a question streams off the
-// UI goroutine: connectForQuestion is called from connectWithPolicy alone, and
-// connectWithPolicy from the stream goroutine (streamPromptWith) and the
-// one-shot path (connectOneShot), which never arms the restart. A new caller
+// UI goroutine: connectForQuestion is called from connectWithPolicy, and from
+// wakeDaemon for a question whose daemon died under it. connectWithPolicy is called
+// from the stream goroutine (streamPromptWith) and the one-shot path
+// (connectOneShot), which never arms the restart; wakeDaemon from a tea.Cmd. A new caller
 // must be off the UI goroutine; this makes it a decision, not an accident.
 func TestOnlyAQuestionsConnectionRestarts(t *testing.T) {
 	callers := func(call string) []string {
@@ -260,8 +261,13 @@ func TestOnlyAQuestionsConnectionRestarts(t *testing.T) {
 		}
 		return sites
 	}
-	if got := callers("connectForQuestion("); strings.Join(got, ",") != "localmodels.go:connectWithPolicy" {
-		t.Errorf("connectForQuestion is called from %v, want localmodels.go:connectWithPolicy alone", got)
+	if got := callers("connectForQuestion("); strings.Join(got, ",") != "daemonrestart.go:wakeDaemon,localmodels.go:connectWithPolicy" {
+		t.Errorf("connectForQuestion is called from %v, want localmodels.go:connectWithPolicy and daemonrestart.go:wakeDaemon", got)
+	}
+	// The one other caller: a question whose daemon died under it, asked about off
+	// the UI goroutine (lostturn_test.go).
+	if got := callers("wakeDaemon("); strings.Join(got, ",") != "sessionresume.go:askWhatWasKept" {
+		t.Errorf("wakeDaemon is called from %v, want sessionresume.go:askWhatWasKept alone", got)
 	}
 	if got := callers("connectWithPolicy("); strings.Join(got, ",") != "localmodels.go:connectOneShot,stream.go:streamPromptWith" {
 		t.Errorf("connectWithPolicy is called from %v, want localmodels.go:connectOneShot and stream.go:streamPromptWith", got)

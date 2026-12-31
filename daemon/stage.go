@@ -523,6 +523,25 @@ func (st *stagedWorkspace) toReal(text string) string {
 // stageMaxNotes bounds how many not-offered paths are listed.
 const stageMaxNotes = 20
 
+// stageMaxOfferBytes is the largest file offered for review, the bound a saved
+// diff has. The copy is read during the turn too (exchangejournal.go), and the size of
+// what a command wrote there is the command's to choose.
+const stageMaxOfferBytes = maxTaskDiffBytes
+
+var errTooLargeToOffer = fmt.Errorf("larger than %d MB, not offered", stageMaxOfferBytes>>20)
+
+// readToOffer reads a file whole, or none of it past stageMaxOfferBytes.
+func readToOffer(path string) ([]byte, error) {
+	if info, err := os.Stat(path); err == nil && info.Size() > stageMaxOfferBytes {
+		return nil, errTooLargeToOffer
+	}
+	data, _, err := readBoundedFile(path, stageMaxOfferBytes+1)
+	if err == nil && len(data) > stageMaxOfferBytes {
+		return nil, errTooLargeToOffer
+	}
+	return data, err
+}
+
 // netChanges turns the copy's difference from the project back into edit
 // blocks for review, and says what it is not offering and why.
 //
@@ -530,7 +549,8 @@ const stageMaxNotes = 20
 // in the project and a command changed. NOT OFFERED, and said: a file a command
 // created (build output); a file that no longer exists in the copy (deleting
 // is not something an edit can do); a file that changed on disk while the
-// agent worked (its version would silently undo the user's).
+// agent worked (its version would silently undo the user's); a file too large to
+// review.
 func (st *stagedWorkspace) netChanges() (blocks []editapply.EditBlock, notOffered []string) {
 	st.offeredByCommand = nil
 	var paths []string
@@ -571,7 +591,10 @@ func (st *stagedWorkspace) netChanges() (blocks []editapply.EditBlock, notOffere
 				note(slash + ": created by a command, not offered")
 				continue
 			}
-			content, err := os.ReadFile(filepath.Join(st.root, rel))
+			content, err := readToOffer(filepath.Join(st.root, rel))
+			if errors.Is(err, errTooLargeToOffer) {
+				note(slash + ": " + err.Error())
+			}
 			if err != nil {
 				continue
 			}
@@ -590,18 +613,24 @@ func (st *stagedWorkspace) netChanges() (blocks []editapply.EditBlock, notOffere
 		if !st.touched[rel] && info.Size() == was.stageSize && info.ModTime().Equal(was.stageMod) {
 			continue
 		}
-		after, err := os.ReadFile(filepath.Join(st.root, rel))
+		after, err := readToOffer(filepath.Join(st.root, rel))
+		if errors.Is(err, errTooLargeToOffer) {
+			note(slash + ": " + err.Error())
+		}
 		if err != nil {
 			continue
 		}
 		realInfo, err := os.Stat(filepath.Join(st.real, rel))
 		if err != nil || realInfo.Size() != was.realSize || !realInfo.ModTime().Equal(was.realMod) {
-			if before, rerr := os.ReadFile(filepath.Join(st.real, rel)); rerr != nil || string(before) != string(after) {
+			if before, rerr := readToOffer(filepath.Join(st.real, rel)); rerr != nil || string(before) != string(after) {
 				note(slash + ": changed on disk while the agent worked, so its version is not offered (it would undo yours)")
 			}
 			continue
 		}
-		before, err := os.ReadFile(filepath.Join(st.real, rel))
+		before, err := readToOffer(filepath.Join(st.real, rel))
+		if errors.Is(err, errTooLargeToOffer) {
+			note(slash + ": " + err.Error())
+		}
 		if err != nil || string(before) == string(after) {
 			continue
 		}

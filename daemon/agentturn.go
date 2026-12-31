@@ -41,7 +41,7 @@ func (s *Server) runAgentTurn(
 	// stopped BETWEEN calls -- during a tool that takes half a minute -- used to
 	// run the tool to completion and pay for another model call to narrate it to
 	// nobody.
-	ctx, tw := newTurnWriter(ctx, enc)
+	ctx, tw := newExchangeWriter(s.withExchangeJournal(ctx, promptReq), enc) // exchangejournal.go
 	defer tw.done()
 	writeToClient := tw.write
 	// A SWARM'S TURN writes everything through one bus (swarmturn.go,
@@ -100,7 +100,7 @@ func (s *Server) runAgentTurn(
 			s.logger.Printf("agent: shutting down MCP servers: %v", err)
 		}
 	}()
-
+	tw.journal.watch(proposals, promptReq) // exchangejournal.go: before any tool can edit
 	// The model is told what these tools reach on the user's machine, once and
 	// before any phase runs, so every phase still opens with the same bytes
 	// (machinereach.go: asked what it could do, it said "only the project").
@@ -361,7 +361,7 @@ func (s *Server) runAgentTurn(
 	// Saved BEFORE the Done, as the chat path is (server.go), so the Done can
 	// say where the shared chat now stands.
 	persist := trace.From(ctx).Begin(trace.StagePersist, trace.Tool{}, 0) // TRACE D9
-	before, after := s.persistTurnIn(ctx, s.scope(ctx), promptReq.Prompt, remembered+sources+report+summariseToolActivity(result.ToolNames), result.Incomplete)
+	before, after := s.persistTurnIn(offering(ctx, blocks), s.scope(ctx), promptReq.Prompt, remembered+sources+report+summariseToolActivity(result.ToolNames), result.Incomplete)
 	persist.End(trace.StatusOK, trace.ClassNone) // TRACE D9
 	traceDone(ctx, "", result.Incomplete)        // TRACE D9
 

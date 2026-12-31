@@ -147,12 +147,18 @@ func (s *Server) handleHistory(ctx context.Context, enc *json.Encoder, req proto
 		}
 		reply(protocol.HistoryResponse{Entry: &entry, Turns: turns, ChatRevision: rev})
 
+	case protocol.HistoryReviewed:
+		s.reviewed(s.scope(ctx)) // exchangesettle.go
+		reply(protocol.HistoryResponse{})
+
 	case protocol.HistoryCurrent:
+		waiting := s.settleForClient(s.scope(ctx), req.Unreviewed) // exchangesettle.go
 		resp, err := s.currentChat(ctx, req.Since)
 		if err != nil {
 			fail("reading the current chat", err)
 			return
 		}
+		resp.Unreviewed, resp.UnreviewedLost = waiting.blocks, waiting.lost
 		reply(resp)
 
 	case protocol.HistoryCutOff:
@@ -285,7 +291,7 @@ func (s *Server) resumeChat(ctx context.Context, archive *chatArchive, id string
 	if err := s.memory.ReplaceWorkspace(ctx, archive.scope, stored); err != nil {
 		return protocol.HistoryEntry{}, nil, "", err
 	}
-	if note := dropFolded(archive.scope); note != "" { // another chat now (foldkeep.go)
+	if note := dropFolded(archive.scope) + s.forgetExchanges(archive.scope); note != "" { // another chat now (foldkeep.go, exchangesettle.go)
 		s.logger.Print("history resume" + note)
 	}
 	rev := s.chatReplacedLocked(ctx, archive.scope)

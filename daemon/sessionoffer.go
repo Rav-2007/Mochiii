@@ -68,13 +68,18 @@ func (s *Server) cutOffSession(ctx context.Context, now time.Time) *protocol.Ses
 	}
 	var newest *protocol.SessionOffer
 	for window, opened := range protocol.Windows(dir) {
+		if !protocol.WindowCutOff(dir, window) {
+			continue
+		}
+		sc := chatScope{Workspace: s.workspace, Surface: SurfaceTerminal, Window: window}
+		s.endForResume(window) // exchangejournal.go
+		s.settleExchanges(sc)  // the question it was answering joins its chat (exchangesettle.go)
 		o := s.sessionOf(ctx, window, opened)
 		if o == nil || now.Sub(o.Updated) > idleWindowTTL || (newest != nil && !o.Updated.After(newest.Updated)) {
 			continue
 		}
-		if protocol.WindowCutOff(dir, window) {
-			newest = o
-		}
+		o.Unreviewed = len(s.waitingEdits(sc).blocks)
+		newest = o
 	}
 	return newest
 }
@@ -95,6 +100,7 @@ func (s *Server) sessionOf(ctx context.Context, window string, opened time.Time)
 	if at, err := time.Parse(time.RFC3339Nano, rows[len(rows)-1].CreatedAt); err == nil && at.After(opened) {
 		o.Updated = at
 	}
+	o.Unfinished = incompleteReasonOf(rows[len(rows)-1].Content) == protocol.IncompleteInterrupted
 	questions := rewindQuestions(rows)
 	if o.Questions = len(questions); o.Questions > 0 {
 		o.Last = truncateRunes(oneLine(questions[0].Text), sessionLastRunes)
@@ -118,6 +124,7 @@ func (s *Server) sweepWindowRecords(live map[string]bool, cutoff time.Time) {
 	if dir == "" {
 		return
 	}
+	s.sweepExchanges(cutoff) // exchangesettle.go
 	for window, opened := range protocol.Windows(dir) {
 		if !live[window] && opened.Before(cutoff) {
 			protocol.ForgetWindow(dir, window) // refuses one that is open
