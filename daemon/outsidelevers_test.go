@@ -2,8 +2,8 @@ package main
 
 // The three levers the outside-repository eval was built to test
 // (externaleval_test.go): test files beyond Go, setup files beyond Go, and
-// widening to the method inside an oversized class. Each is off by default;
-// these pin what each one does when it is on.
+// widening to the method inside an oversized class. The first is on since
+// 2026-12-31, the others off; these pin what each one does when it is on.
 
 import (
 	"fmt"
@@ -61,6 +61,30 @@ func TestTheTestPolicyReachesAChunkIndexedAsCode(t *testing.T) {
 	seeking := rerankChunksWith(candidates, 2, "which test covers the app start", rankPolicy{TestPathsBeyondGo: true})
 	if seeking[0].Score != seeking[1].Score {
 		t.Errorf("a test-seeking question should not down-weight tests: scores %v and %v", seeking[0].Score, seeking[1].Score)
+	}
+}
+
+// PRODUCTION RANKS EVERY LANGUAGE'S TESTS AS TESTS: below the code they test for
+// a question about the code, level with it for a question about tests.
+//
+// Neuter check: make defaultRankPolicy the zero value.
+func TestProductionRanksOtherLanguagesTestsBelowTheirCode(t *testing.T) {
+	for test, code := range map[string]string{
+		"clients/vscode/src/test/suite/supervisor.test.ts": "clients/vscode/src/supervisor.ts",
+		"tests/test_app.py":                         "src/app.py",
+		"src/test/java/com/example/ParserTest.java": "src/main/java/com/example/Parser.java",
+		"tests/walk.rs":                             "src/walk.rs",
+	} {
+		candidates := []Chunk{
+			{ID: test, FilePath: test, Class: classifyFile(test), Score: 1.0},
+			{ID: code, FilePath: code, Class: classifyFile(code), Score: 0.9},
+		}
+		if got := rerankChunks(candidates, 1, "how does it start"); got[0].FilePath != code {
+			t.Errorf("a question about the code got %s before %s", got[0].FilePath, code)
+		}
+		if got := rerankChunks(candidates, 1, "which test covers the start"); got[0].FilePath != test {
+			t.Errorf("a question about tests got %s before %s", got[0].FilePath, test)
+		}
 	}
 }
 

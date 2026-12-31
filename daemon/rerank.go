@@ -122,26 +122,26 @@ type rankPolicy struct {
 	SetupFilesBeyondGo bool
 }
 
-// defaultRankPolicy is what production uses: both levers OFF.
+// defaultRankPolicy is what production uses: TestPathsBeyondGo on since
+// 2026-12-31, SetupFilesBeyondGo off.
 //
-// MEASURED 2026-10-04 by TestExternalLeverSweep -- one build per corpus, four
-// question sets, DELIVERED against the shipped row (in-repo 42/49 and 24/28,
-// outside 32/40 tuning and 14/20 held-out):
+// MEASURED 2026-12-31, one build per corpus, five question sets, by a rule
+// written first (docs/RETRIEVAL_EVAL_TREND.md), DELIVERED against leaving it off:
 //
-//	TestPathsBeyondGo    outside 34/40 (+2), 16/20 (+2); in-repo 42, 24; nothing lost
-//	SetupFilesBeyondGo   no change on any set
+//	in-repo          57 -> 58 of 75    outside   47 -> 50 of 60
+//	outside, fresh   53 -> 53 of 60    nothing lost on any of the 195 questions
+//	retrieved       136 -> 144 of 195, nothing lost
 //
-// The pre-registered rule (docs/RETRIEVAL_EVAL_TREND.md) asked for +3 on the
-// outside tuning set, so neither ships. TestPathsBeyondGo is the near miss: its
-// four gains are a Python test and three Java tests no longer outranking the
-// code they test, and it loses nothing on any of the 137 questions.
+// It had failed two higher bars in 2026-10, always without losing an answer.
+// What changed is this repository: the editor extension's *.test.ts files were
+// ranked as code and held up to five of a missed question's ten places.
 //
-// CONFIRMATION ROUND, same day: on 60 fresh questions TestPathsBeyondGo moved
-// nothing (53/60 either way) where +2 was asked, so it failed a second
-// pre-registered bar. It still loses nothing anywhere -- 197 questions -- and
-// helps exactly when test files crowd the top ten, which the fresh questions
-// happened not to provoke.
-var defaultRankPolicy = rankPolicy{}
+// SetupFilesBeyondGo changed nothing on any set when it was measured
+// (2026-10-04), so it stays off.
+//
+// Not shipped beside it: a bonus for a chunk that both tiers found. At a tenth
+// of the lower score it delivered nothing more; at a quarter it lost two.
+var defaultRankPolicy = rankPolicy{TestPathsBeyondGo: true}
 
 // isSetupFile reports whether path gets the setup-file down-weight under p.
 func isSetupFile(path string, p rankPolicy) bool {

@@ -178,10 +178,10 @@ func TestExternalLeverSweep(t *testing.T) {
 	ce30b := &crossEncoderPolicy{TopN: 30, Blend: true}
 	arms := []leverArm{
 		{"SHIPPED", defaultRankPolicy, defaultExpandPolicy, nil, "-"},
-		{"L1 tests", l1, defaultExpandPolicy, nil, "lever"},
+		{"L1 off", rankPolicy{}, defaultExpandPolicy, nil, "reference"}, // SHIPPED has it on since 2026-12-31
 		{"L2 nested", defaultRankPolicy, nested, nil, "reference"},
 		{"L2c nested-no-Go", defaultRankPolicy, nestedNoGo, nil, "lever"},
-		{"L1+L2c", l1, nestedNoGo, nil, "lever"},
+		{"L1+L2c", l1, nestedNoGo, nil, "reference"},
 		{"CE top20", defaultRankPolicy, defaultExpandPolicy, ce20, "reranker"},
 		{"CE top30", defaultRankPolicy, defaultExpandPolicy, ce30, "reranker"},
 		{"CE top30 blend", defaultRankPolicy, defaultExpandPolicy, ce30b, "reranker"},
