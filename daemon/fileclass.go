@@ -77,10 +77,10 @@ func classifyFile(relPath string) FileClass {
 }
 
 // isTestFile reports whether base (already lowercased) is a Go test file.
-// Scoped to the one convention actually present in this repo (verified: no
-// other test/spec naming pattern — e.g. *.spec.ts, *_test.py — appears
-// anywhere in the tree); broaden this only once a measured query against a
-// repo using another convention shows the same ranking failure.
+// The class it gives is stored in the index. Other languages' tests are told
+// by isTestPathBeyondGo when results are ranked (defaultRankPolicy), so an
+// index built before that was on needs no rebuild: a TypeScript or Python test
+// is stored as code and ranked as a test.
 func isTestFile(base string) bool {
 	return strings.HasSuffix(base, "_test.go")
 }

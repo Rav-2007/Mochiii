@@ -680,3 +680,23 @@ Written before any run of what it describes. The owner asked for better retrieva
 3. Otherwise nothing ships.
 
 **What this is not.** T is not a fresh idea: it failed two bars that asked for +2 and +3 (above), while losing nothing on 197 questions. This bar is lower because the reason is new, a corpus that now holds such files, and because the diagnosis came from reading the lists of the questions it will be scored on. The in-repo gain is therefore partly fitted. The outside and fresh sets were not looked at and can only veto.
+
+### 2026-12-31 — result: test files in every language ship, tier agreement does not
+
+One run on `74fd48a`, one index build per corpus, 11,059 outside chunks, DELIVERED (retrieved in brackets). It ran as a scratch test over the production functions, with embeddings kept on disk between runs.
+
+| arm | in-repo 47 | in-repo 28 | outside 40 | outside 20 | fresh 60 | lost |
+|---|---|---|---|---|---|---|
+| SHIPPED before | 34 (29) | 23 (21) | 33 (26) | 14 (12) | 53 (48) | -- |
+| **T** | **35** (30) | 23 (21) | **34** (29) | **16** (13) | 53 (51) | none |
+| T+A10 | 35 (30) | 23 (21) | 34 (30) | 16 (13) | 53 (51) | none |
+| T+A25 | 35 (31) | 23 (21) | 35 (31) | 16 (13) | 53 (50) | gson 3, httpx 13 fresh |
+| *A10* | 34 (29) | 23 (21) | 33 (25) | 14 (12) | 52 (47) | gson 3, httpx 13 fresh |
+| *A25* | 34 (30) | 23 (21) | 34 (28) | 14 (12) | 53 (48) | gson 3, httpx 13 fresh |
+
+- **T passes rule 1 and ships:** +1 in-repo (question 14), nothing lost on 195 questions. Over all five sets 157 -> 161 delivered and 136 -> 144 retrieved. The gains outside are a Flask question and two Gson ones, the same kind as in October.
+- **The A arms fail rule 2:** T+A10 delivers nothing more than T, and T+A25 delivers one more and loses a fresh question. Neither was built into the product.
+- **What it does not fix.** Seventeen in-repo questions are still not delivered, 12 of the 47 and 5 of the 28. No other language's test file is left in any of their lists, so this lever has nothing more to give there.
+- **A correction.** The diagnosis above says eight missed questions had such files in their top ten. Counted by script, it is seven, six of them not delivered. Five of the ten places in one list is right.
+- **The finished change,** measured with `TestRerankEvalRetrievalRanking` against `002f651` on this machine: retrieved 29 -> 30, delivered 34 -> 35, held-out 21 and 23 unchanged, no question lost.
+- **Question 14 was a coin toss.** On `main` it is retrieved on GitHub's runners and missed on this machine, from the same text, which is why unrelated pull requests turned the advisory check red.
