@@ -15,12 +15,12 @@ func (f *fakeChatDaemon) windowsSeen() []string {
 	return append([]string(nil), f.windows...)
 }
 
-// Neuter check: drop `WindowID: daemonWindowID` from the handshake in
+// Neuter check: drop `WindowID: daemonWindowID()` from the handshake in
 // connectToDaemon -- every connection arrives with no window, and two terminals
 // share a chat again.
 func TestWindowID_RidesOnEveryConnection(t *testing.T) {
 	f := serveChatDaemon(t, nil)
-	old := daemonWindowID
+	old := daemonWindowID()
 	t.Cleanup(func() { setDaemonWindowID(old) })
 	setDaemonWindowID("00ff00ff00ff00ff")
 
@@ -46,7 +46,7 @@ func TestWindowID_RidesOnEveryConnection(t *testing.T) {
 // so it shares the terminal's default chat exactly as before.
 func TestWindowID_IsEmptyUntilRunChatSetsIt(t *testing.T) {
 	f := serveChatDaemon(t, nil)
-	old := daemonWindowID
+	old := daemonWindowID()
 	t.Cleanup(func() { setDaemonWindowID(old) })
 	setDaemonWindowID("")
 	sess, err := connectToDaemon("test-client")

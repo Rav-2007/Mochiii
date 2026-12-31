@@ -50,7 +50,7 @@ var (
 const (
 	// outsideRecordName is the file in a backup session that says a command
 	// made it, and for which chat.
-	outsideRecordName = "command.json"
+	outsideRecordName = editapply.CommandRecordName
 	// outsideSnapDirName is where the copies wait, under the project's .mochiii.
 	outsideSnapDirName = "snapshots"
 	// outsideSnapStale is how old a copy must be before a later one removes it

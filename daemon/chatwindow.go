@@ -12,8 +12,9 @@ import (
 // Each terminal window has a chat of its own (chatscope.go), keyed by an id the
 // terminal makes when it starts and never writes down. The daemon is never told a
 // window has closed -- a connection lasts one request -- so the chat of a window
-// that was closed, killed, or just quit with its chat saved stays in memory.db,
-// reachable by nobody: a relaunch is a new window with a new id.
+// that was closed, killed, or just quit with its chat saved stays in memory.db. A
+// relaunch is a new window with a new id; one that was cut off, not quit, can be
+// brought back until the sweep takes it (sessionoffer.go).
 //
 // WHAT STOPS THAT FROM GROWING WITHOUT BOUND is a sweep, once an hour (and on the
 // first connection a daemon sees): a window whose newest turn is older than
@@ -76,7 +77,7 @@ func (s *Server) sweepIdleWindows(now time.Time, ttl time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	removed, err := s.memory.PruneIdleWindows(ctx, s.workspace, cutoff, func(w string) bool { return s.seenSince(w, cutoff) })
+	removed, err := s.memory.PruneIdleWindows(ctx, s.workspace, cutoff, func(w string) bool { return s.seenSince(w, cutoff) || s.windowRecent(w, cutoff) })
 	if err != nil {
 		s.logger.Printf("sweeping idle terminal windows: %v", err)
 		return
@@ -89,11 +90,12 @@ func (s *Server) sweepIdleWindows(now time.Time, ttl time.Duration) {
 		s.logger.Printf("listing terminal windows: %v", err)
 		return
 	}
+	s.sweepWindowRecords(live, cutoff) // sessionoffer.go
 	archive, err := s.archiveForScope(chatScope{Workspace: s.workspace, Surface: SurfaceTerminal})
 	if err != nil {
 		return
 	}
-	archive.sweepLinks(live, func(w string) bool { return s.seenSince(w, cutoff) })
+	archive.sweepLinks(live, func(w string) bool { return s.seenSince(w, cutoff) || s.windowRecent(w, cutoff) })
 	s.windowSeen.Range(func(k, v any) bool {
 		if at, _ := v.(int64); at <= cutoff.UnixNano() {
 			s.windowSeen.Delete(k)

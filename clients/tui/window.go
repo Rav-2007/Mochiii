@@ -4,7 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"sync/atomic"
 	"time"
+
+	"mochiii/protocol"
 )
 
 // EACH TERMINAL WINDOW HAS ITS OWN CHAT (docs/CHAT_STORAGE_SPLIT_DESIGN_2026-11-14.md).
@@ -16,21 +19,60 @@ import (
 // A WINDOW IS A PROCESS. runChat makes one id when it starts and the handshake
 // carries it on every connection this process makes (connectToDaemon), so the
 // daemon can tell this window's connections from another's. It is random, 16 hex
-// digits, and never written to disk: a new launch is a new window with an empty
-// chat, which is the fresh start the terminal already promises -- and a window
-// that was closed leaves a chat nobody can reach, which the daemon sweeps once it
-// has sat idle (daemon/chatsession.go).
+// digits: a new launch is a new window with an empty chat, which is the fresh
+// start the terminal already promises.
+//
+// AN OPEN WINDOW HOLDS A RECORD OF ITSELF (openWindow; protocol/windowrecord.go),
+// let go of on purpose by quitNow and by nothing else, so a window that was cut
+// off can be told from one its user left and brought back with /resume last
+// (sessionresume.go). The daemon sweeps what nobody brings back.
 //
 // The one-shot path (`mochiii -prompt`) sets none, and so shares the terminal's
 // default chat, which has no history to speak of.
 
-// daemonWindowID is this process's window, "" until runChat sets it.
-var daemonWindowID string
+// windowIDNow is this process's window, "" until runChat sets it.
+var windowIDNow atomic.Value
 
-// setDaemonWindowID records the id for the rest of the process. Called from
-// runChat once, BEFORE the first connection, for the reason setDaemonWorkspaceRoot
-// is: a change mid-session would move this window to another chat.
-func setDaemonWindowID(id string) { daemonWindowID = id }
+// daemonWindowID is the window every connection of this process names.
+func daemonWindowID() string {
+	id, _ := windowIDNow.Load().(string)
+	return id
+}
+
+// setDaemonWindowID records the id. runChat sets it once BEFORE the first
+// connection; after that only /resume last changes it, which moves this window to
+// another chat, and that is the point of it.
+func setDaemonWindowID(id string) { windowIDNow.Store(id) }
+
+// windowHeld is this window's record, held while the process runs; nil when it
+// could not be made. Read and changed only on the UI goroutine and by runChat.
+var windowHeld *protocol.WindowRecord
+
+// windowsDir is where this project's window records are.
+func windowsDir(workspaceRoot string) (string, error) {
+	dir, err := stateDir()
+	if err != nil {
+		return "", err
+	}
+	return protocol.WindowsDir(dir, workspaceRoot), nil
+}
+
+// openWindow gives this process its window: a new id, and the record that says it
+// is open. No record is no reason not to start: the session then just cannot be
+// brought back.
+func openWindow(workspaceRoot string) {
+	id := newWindowID()
+	setDaemonWindowID(id)
+	if dir, err := windowsDir(workspaceRoot); err == nil {
+		windowHeld, _ = protocol.OpenWindow(dir, id)
+	}
+}
+
+// closeWindow ends this window on purpose: there is nothing to bring back.
+func closeWindow() {
+	windowHeld.Close()
+	windowHeld = nil
+}
 
 // newWindowID is 8 random bytes as 16 lowercase hex digits, the form the daemon
 // accepts (protocol.HandshakeRequest.WindowID). If the system's randomness fails
