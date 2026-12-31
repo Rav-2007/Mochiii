@@ -661,3 +661,22 @@ One run of `TestKeywordAndPackingSweep` at `dd6cb39`, one index build, shipped p
 - **Bar 3 (no gated shape down):** fails.
 
 By the rule, the change is not shipped. The code and its tests are at `dd6cb39`, and the next commit reverts them. Question 14 was not gained at all, so its remaining competitors on `main` (`daemon/mcpkeep.go`, `daemon/history.go`) do not owe their places to mid-word matches. Substring matching inside lowercase words also helps the shipped ranking more than it hurts: it is how lowercase compounds and plain-word queries meet identifiers.
+
+## Pre-registered 2026-12-31: test files in every language, and agreement between the tiers
+
+Written before any run of what it describes. The owner asked for better retrieval after gated question 14 went red on two pull requests that did not touch search.
+
+**The diagnosis.** On `main` at `002f651` (34/47 delivered, 23/28 held-out, measured locally), TypeScript test files hold places in the top ten of eight missed questions, five of the ten for one of them. `isTestFile` knows only `_test.go`, on a comment saying that no other naming appears in this tree. That stopped being true when the editor extension got its suite, so those files get the code boost (1.15) where a Go test gets 0.85.
+
+**The arms,** one index build per corpus, five sets (in-repo 47 and 28, outside 40 and 20, fresh 60):
+
+- **T**: `rankPolicy.TestPathsBeyondGo` on, unchanged since 2026-10-04.
+- **T+A10, T+A25**: T, and a chunk that both tiers found scores `max + a*min` of its two reciprocal ranks, `a` 0.10 or 0.25. Plain max is `a = 0`, the sum that was rejected on nine questions is `a = 1`.
+- **A10, A25** alone: reference rows.
+
+**The rule.**
+1. T ships if DELIVERED rises by at least 1 on the in-repo 47 and 28 together, and no question that is delivered today is lost on any of the five sets.
+2. An A arm ships in place of T only if it delivers at least 2 more than T over the in-repo 47 and 28 and the outside 40, and loses no question on the outside 20 or the fresh 60.
+3. Otherwise nothing ships.
+
+**What this is not.** T is not a fresh idea: it failed two bars that asked for +2 and +3 (above), while losing nothing on 197 questions. This bar is lower because the reason is new, a corpus that now holds such files, and because the diagnosis came from reading the lists of the questions it will be scored on. The in-repo gain is therefore partly fitted. The outside and fresh sets were not looked at and can only veto.
