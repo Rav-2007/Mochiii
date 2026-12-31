@@ -494,9 +494,9 @@ func (r *swarmRun) spawnWriterLocked(unitID, hint string) (string, error) {
 		return "", fmt.Errorf("unit %s is %s, not waiting to start", unitID, st)
 	}
 	for _, d := range u.Deps {
-		if r.status[d] != unitDone {
+		if st := r.status[d]; st != unitDone {
 			r.mu.Unlock()
-			return "", fmt.Errorf("unit %s waits on %s, which is %s", unitID, d, r.status[d])
+			return "", fmt.Errorf("unit %s waits on %s, which is %s", unitID, d, st)
 		}
 	}
 	if live := r.sup.live(childWriter); live >= r.maxWriters {
