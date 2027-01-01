@@ -43,13 +43,19 @@ import (
 // finish while its files hold conflict markers.
 
 // swarmWriterTools are what a writer may call: read, edit its own files, run
-// commands in its copy (and leave a server running there), keep its task's
-// record, and ask the master for a change to a file it does not own.
+// commands in its copy (and leave a server running there), finish or save its
+// task, and ask the master for a change to a file it does not own.
+//
+// NO TASK LIST AND NO FINDINGS (round18-lean Run 1): writers spent 2 to 6
+// calls each on update_tasks and record_finding, and nothing on a writer's
+// path reads either. Its finish gate is its unit's check (unitCheckRefusal),
+// and the guard samples its edits, calls, handoff and checks (driftSampleOf).
+// Its mechanics say so (swarmWriterLongTaskDirective).
 var swarmWriterTools = map[string]bool{
 	"read_file": true, "list_directory": true, "grep": true, "search_code": true, "repo_map": true, "find_files": true,
 	"propose_edit": true, "propose_ast_edit": true,
 	"sandbox_exec": true, runCommandToolName: true, bgToolName: true,
-	"update_tasks": true, "record_finding": true, "finish_task": true, "checkpoint": true,
+	"finish_task": true, "checkpoint": true,
 	swarmToolName: true,
 }
 
@@ -73,6 +79,12 @@ type swarmWorkers struct {
 	integErr error
 	inbox    map[string][]string // the master's notes, per writer, not yet given
 	rd       swarmReaders        // the readers while they run (swarmreaders.go)
+	// early is the goal check started when every unit was done
+	// (goalcheck.go checkGoalEarly), bg its call while it runs, and closed
+	// whether the swarm's workers were closed, after which none starts.
+	early  *earlyGoalCheck
+	bg     sync.WaitGroup
+	closed bool
 }
 
 func newSwarmWorkers(env swarmEnv) swarmHooks {
@@ -169,8 +181,13 @@ func (w *swarmWorkers) savedIntegration(r *swarmRun) bool {
 
 func (w *swarmWorkers) closeWorkers() {
 	w.mu.Lock()
-	g := w.integ
+	g, early := w.integ, w.early
+	w.closed = true
 	w.mu.Unlock()
+	if early != nil {
+		early.cancel() // a check the join did not use ends with the swarm
+	}
+	w.bg.Wait()
 	if g != nil {
 		g.closeCopy()
 	}
@@ -344,7 +361,7 @@ func (w *swarmWorkers) startAttempt(r *swarmRun, integ *swarmIntegration, child 
 			run.ledger.addSwarmNote(b)
 		}
 	}
-	system := strings.TrimSpace(w.env.system + "\n\n" + longTaskDirective(modeTask, run.budget.segmentCalls) +
+	system := strings.TrimSpace(w.env.system + "\n\n" + swarmWriterLongTaskDirective(run.budget.segmentCalls) +
 		"\n\n" + swarmWriterDirective(child, u))
 	a.start = func(ctx context.Context) error {
 		ctx = withSwarmWorkerEnv(ctx, env)
@@ -502,25 +519,38 @@ func swarmWriterGoal(u swarmUnit) string {
 
 // swarmWriterDirective is what a writer is told about working in a swarm.
 func swarmWriterDirective(child string, u swarmUnit) string {
-	check := "the build or the tests"
+	check, then := "the build or the tests", "run it, then call finish_task"
 	if c := strings.TrimSpace(u.Check); c != "" {
-		check = "`" + c + "`"
+		// unitCheckAtFinish: the finish runs the check when the writer's last run was not it
+		check, then = "`"+c+"`", "when your work is complete, call finish_task, which runs that check if your last run was not it"
 	}
 	if u.Integrator {
 		return "YOU ARE " + strings.ToUpper(child) + ", THE INTEGRATOR OF A SWARM'S JOIN. Its writers' work is merged into one " +
 			"copy of the project as each unit ends; the last merge left something to repair, and your task says what. " +
 			"Edit only the files of your task: an edit of any other file is refused. Other writers work at the same time. " +
-			"You are done when " + check + " passes after your last edit and no conflict marker is left: run it, then " +
-			"call finish_task. Notes from the swarm's master may appear in your task state; they come from another " +
+			"You are done when " + check + " passes after your last edit and no conflict marker is left: " + then + ". " +
+			"Notes from the swarm's master may appear in your task state; they come from another " +
 			"model, not from the person." + swarmGoalOnly
 	}
 	return "YOU ARE " + strings.ToUpper(child) + ", ONE WRITER OF A SWARM. Other writers work on other units, in their own " +
 		"copies, at the same time. Edit only the files of your unit: an edit of any other file is refused. When you " +
 		"need a change to a file you do not own, ask for it with the swarm tool's request_change and carry on. Your " +
-		"unit is done when " + check + " passes after your last edit: run it, then call finish_task. Notes from the " +
+		"unit is done when " + check + " passes after your last edit: " + then + ". Notes from the " +
 		"swarm's master may appear in your task state; they come from another model, not from the person." +
 		swarmWriterWholeGoal + swarmGoalOnly
 }
+
+// beginNoteOf is the first segment's closing line (runLongTask): a swarm's
+// writer keeps no plan (swarmWriterTools), so it is not asked for one.
+func beginNoteOf(run *taskRun) string {
+	if run != nil && run.swarm != nil {
+		return swarmWriterBeginNote
+	}
+	return taskBeginNote
+}
+
+// swarmWriterBeginNote is beginNoteOf's line for a swarm's writer.
+const swarmWriterBeginNote = "Begin the unit: read what you need, make the change, then finish."
 
 // changedOwned is the unit's files the writer changed, as the master is told.
 func changedOwned(copy *stagedWorkspace, u swarmUnit, ancestor map[string][]byte) ([]string, error) {
@@ -581,6 +611,96 @@ func unitCheckRefusal(p *proposalSink) string {
 			"blocked", want)
 	}
 	return ""
+}
+
+// THE FINISH RUNS THE UNIT'S CHECK (round18-lean Run 1, 2026-12-31). Each of
+// the swarm's 11 refused finishes said "run exactly that": the writer had run
+// `go test ./...`, the check with -count=1, or the package's tests without the
+// check's -run, seen them pass, and called finish_task. A refusal cost its
+// writer two or three calls, 18 to 36 seconds on the slowest writer of a swarm,
+// the one the whole swarm waits on. The gate's rule stands: the unit's own
+// check, passing after the last edit. What changes is who runs it. A writer's
+// finish that comes without that run runs the check itself, in the writer's
+// copy and nowhere else, as the writer's own run_command would (and recorded as
+// one: a check is any shell line, which sandbox_exec is not), and the gate
+// decides on that run. It asks nothing: the plan the person approved named the
+// check, and the join runs the same check in a copy without asking
+// (joinChecker), with the same time for a command.
+
+// unitCheckState is a swarm writer's finish step (armGoalCheck).
+type unitCheckState struct{ p *proposalSink }
+
+// unitCheckKey carries a writer's unitCheckState on its loop's ctx.
+type unitCheckKey struct{}
+
+// unitCheckTailBytes bounds the failed check's output a held finish shows.
+const unitCheckTailBytes = 2 << 10
+
+// unitCheckAtFinish runs the unit's check before a writer's finish that the
+// gate would refuse for want of a fresh run of it, and holds the finish, with
+// the check's last lines, when that run fails. A finish the gate refuses for
+// another reason (no summary, conflict markers), or that ends blocked, runs
+// nothing; neither does one whose last run was the check itself with no edit
+// since, passed or failed, which the gate decides on as it did.
+func (s *Server) unitCheckAtFinish(ctx context.Context, raw json.RawMessage, u *unitCheckState) context.Context {
+	p := u.p
+	if p == nil || p.task == nil || p.task.swarm == nil {
+		return ctx
+	}
+	want := strings.TrimSpace(p.task.swarm.check)
+	var args struct {
+		Status  string `json:"status"`
+		Summary string `json:"summary"`
+	}
+	if want == "" || json.Unmarshal(raw, &args) != nil || strings.TrimSpace(args.Summary) == "" {
+		return ctx // builtinFinishTask says what is wrong with it
+	}
+	if status := strings.ToLower(strings.TrimSpace(args.Status)); status != "" && status != "done" {
+		return ctx
+	}
+	if sw := p.task.swarm; len(sw.resolve) > 0 && p.stage != nil && len(unresolvedFiles(p.stage, sw.resolve)) > 0 {
+		return ctx // the markers' refusal comes first
+	}
+	if c := p.lastCheck(); c != nil && sameCommandLine(c.command, want) && c.edits == p.editCount() {
+		return ctx
+	}
+	run := map[string]any{"command": want}
+	if secs := p.task.budget.execSeconds; secs > 0 {
+		run["timeout_seconds"] = secs // a long task's time for a command, as the join's (joinChecker)
+	}
+	cmd, err := json.Marshal(run)
+	if err != nil {
+		return ctx
+	}
+	if inPlace, refusal := s.runCommandPlacement(cmd, p); inPlace || refusal != "" || p.stage == nil {
+		return ctx // only ever in the writer's copy; the gate asks the writer to run it
+	}
+	if res, err := s.builtinRunCommandIn(ctx, cmd, p); err != nil || res.IsError {
+		why := truncateForClient(res.Content, 200)
+		if err != nil {
+			why = err.Error()
+		}
+		s.logger.Printf("swarm: the unit's check `%s` could not run at the finish: %s", truncateForClient(want, 120), why)
+		return ctx // not recorded, so the gate asks the writer to run it
+	}
+	c := p.lastCheck()
+	if c == nil || !sameCommandLine(c.command, want) {
+		return ctx // not recorded: the gate says to run it
+	}
+	s.logger.Printf("swarm: a writer's finish ran its unit's check `%s`: passed %v", truncateForClient(want, 120), c.passed)
+	if c.passed {
+		return ctx // the gate accepts
+	}
+	tail := strings.TrimSpace(c.tail)
+	if len(tail) > unitCheckTailBytes {
+		tail = "..." + strings.ToValidUTF8(tail[len(tail)-unitCheckTailBytes:], "")
+	}
+	why := fmt.Sprintf("the unit's check `%s` ran now, and failed. Its last lines:\n%s\nFix what it shows, then call "+
+		"finish_task again, or call finish_task with status blocked", want, orNone([]string{tail}))
+	if note := p.task.checkNote(); note != "" {
+		why += "\n\n" + note // the judge's word on this run, as under the writer's own (it may have put code back)
+	}
+	return context.WithValue(ctx, goalHeldKey{}, goalHeld{p: p, why: why})
 }
 
 // isUnitCheck reports whether a command is the swarm writer's own unit check:

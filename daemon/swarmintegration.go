@@ -45,6 +45,10 @@ type swarmIntegration struct {
 	// what is saved, and what a resume puts back.
 	merged  map[string]bool
 	removed map[string]bool
+	// gen counts the merges' writes to the copy, each counted before it is
+	// made: a goal check of the merged work read at one gen still holds at the
+	// same gen (goalcheck.go). A merge that changes no file leaves it be.
+	gen uint64
 	// checker runs one check in a copy (swarmjoin.go joinChecker); nil runs
 	// none. done is every unit merged so far, whose checks it may run again.
 	checker func(ctx context.Context, st *stagedWorkspace, command string) (passed bool, output string, err error)
@@ -152,6 +156,7 @@ func (g *swarmIntegration) merge(ctx context.Context, w *stagedWorkspace, u swar
 				conflicts = append(conflicts, filepath.ToSlash(rel)+" (removed by the unit, changed in the integration copy)")
 				continue
 			}
+			g.gen++ // before the write: one that fails halfway has changed the copy too
 			if err := g.st.removeCopyFile(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return fmt.Errorf("merging the removal of %s: %w", filepath.ToSlash(rel), err)
 			}
@@ -165,6 +170,7 @@ func (g *swarmIntegration) merge(ctx context.Context, w *stagedWorkspace, u swar
 		if info, err := os.Stat(filepath.Join(w.root, rel)); err == nil {
 			perm = info.Mode().Perm()
 		}
+		g.gen++
 		if err := writeIntegrationFile(g.st, rel, t, perm); err != nil {
 			return fmt.Errorf("merging %s: %w", filepath.ToSlash(rel), err)
 		}

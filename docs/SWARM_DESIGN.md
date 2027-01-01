@@ -122,9 +122,9 @@ is there, that counts as the refused plan above.
 
 **Each worker** is a long task (`runLongTask`) in its own copy: fresh segments, its own ledger, its own
 share of the budget, and its own tools. A worker is done when its unit's check has passed after its last
-edit, which is the long-task finish gate with the unit's check in it.
+edit, the long-task finish gate with the unit's check in it; a finish without that run runs the check itself.
 
-**A worker's tools** take 16 places on the menu. A long task's menu holds 24, so 8 are left for the web
+**A worker's tools** take 14 places on the menu. A long task's menu holds 24, so 10 are left for the web
 tools and the person's own servers.
 
 | Group | Tools |
@@ -132,7 +132,7 @@ tools and the person's own servers.
 | Read | `read_file`, `list_directory`, `grep`, `search_code`, `repo_map`, `find_files` |
 | Edit | `propose_edit`, `propose_ast_edit`, which refuse a path outside the unit's `owns` |
 | Run | `sandbox_exec`; `run_command`, which today is withheld from long tasks because nobody is there to answer and is offered to workers because the grant and the queue now answer; `process` (below) |
-| Task | `update_tasks`, `record_finding`, `finish_task`, `checkpoint` |
+| Task | `finish_task`, `checkpoint`: no task list and no findings, as the unit's check is a worker's record |
 | Swarm | `swarm`, one tool whose actions are `post_note`, `read_notes`, `request_change` and `propose_unit` |
 
 - **Not offered:** `investigate`, since a worker starts no helpers and no swarm; and `rename_symbol`, whose

@@ -128,6 +128,17 @@ if ! (cd "$repo/daemon" && R18_STEP=warm R18_DIR=$ws "$R18_GRADE" -test.run '^Te
   fi
   exit 0
 fi
+# The machine's own build cache is warmed too, under the HOME the trial runs
+# with. A swarm's join runs its checks on the machine, not in the sandbox
+# (joinChecker), as a writer's finish runs its unit's check (unitCheckAtFinish),
+# and this HOME starts empty where a person's is warm: in round18-lean Run 1
+# the first join check took 9 to 25 seconds, the next ones under one. A long
+# task runs its commands in the sandbox, so this changes nothing for it. Go's
+# cache serves a copy in any folder; nothing is run (-run '^$' builds the tests
+# without running one).
+if [ -f "$ws/go.mod" ] && command -v go >/dev/null 2>&1; then
+  (cd "$ws" && go build ./... && go test -run '^$' ./...) >> "$work/warm.log" 2>&1 || true
+fi
 
 goal=$(cat "$fixture/task.txt")
 cd "$ws"

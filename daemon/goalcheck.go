@@ -342,9 +342,19 @@ type goalHeld struct {
 
 // armGoalCheck gives the first accepted finish of p's task a check with model
 // (the model the task starts on), on the ctx the task's loop runs with. A
-// swarm's writer gets none: its swarm checks the merged work at the join.
+// swarm's writer gets none, since its swarm checks the merged work at the join:
+// a writer with a unit check gets its finish step instead (unitCheckAtFinish,
+// swarmwriter.go).
 func armGoalCheck(ctx context.Context, p *proposalSink, model string, routing providerRouting) context.Context {
-	if p == nil || p.task == nil || p.task.swarm != nil || model == "" {
+	switch {
+	case p == nil || p.task == nil:
+		return ctx
+	case p.task.swarm != nil:
+		if strings.TrimSpace(p.task.swarm.check) == "" {
+			return ctx
+		}
+		return context.WithValue(ctx, unitCheckKey{}, &unitCheckState{p: p})
+	case model == "":
 		return ctx
 	}
 	return context.WithValue(ctx, goalCheckKey{}, &goalCheckState{p: p, model: model, routing: routing})
@@ -355,8 +365,14 @@ func armGoalCheck(ctx context.Context, p *proposalSink, model string, routing pr
 // there, by the loop that asks the model, not by the tool -- which reads only
 // the verdict (goalCheckHeldFor) and so calls no model itself.
 func (s *Server) goalCheckAtFinish(ctx context.Context, tool mcp.Tool, raw json.RawMessage) context.Context {
+	if tool.Server != mcp.BuiltinServerName || tool.Name != "finish_task" {
+		return ctx
+	}
+	if u, _ := ctx.Value(unitCheckKey{}).(*unitCheckState); u != nil {
+		return s.unitCheckAtFinish(ctx, raw, u) // swarmwriter.go: a swarm writer's finish
+	}
 	st, _ := ctx.Value(goalCheckKey{}).(*goalCheckState)
-	if st == nil || tool.Server != mcp.BuiltinServerName || tool.Name != "finish_task" {
+	if st == nil {
 		return ctx
 	}
 	if why := s.goalCheckBeforeFinish(ctx, raw, st); why != "" {
@@ -455,32 +471,149 @@ func goalCheckRefusal(gaps []string) string {
 
 // goalCheckFor is the join's check of the merged work g holds against the
 // goal (swarmrobust.go runGoalReview), paid from the reserve; nil when there
-// is no model to ask.
+// is no model to ask. The check started when every unit was done
+// (checkGoalEarly) is its answer while nothing was merged since and the plan
+// stands as it did; one that failed is asked again.
 func (w *swarmWorkers) goalCheckFor(g *swarmIntegration) swarmGoalCheck {
 	if g == nil || w.env.s == nil || w.env.model == "" {
 		return nil
 	}
-	s, model, routing := w.env.s, w.env.model, w.env.routing
 	return func(ctx context.Context, r *swarmRun, goal, units string) (bool, []string, string, error) {
-		realRoot, change := g.mergedChange(goalCheckChangeBytes)
+		realRoot, change, gen := g.mergedChange(goalCheckChangeBytes)
 		if strings.TrimSpace(change) == "" {
 			return true, nil, "", nil // nothing was merged: nothing to check
 		}
-		cctx := r.billed(ctx, "goal-check", func(a swarmAmount) bool { return r.budget.spendPool(poolReserve, a) }, func() {})
-		met, gaps, err := s.goalCheck(cctx, model, routing, goalCheckMessages(goal, goalDocuments(realRoot, goal), change, units))
+		if e := w.earlyCheckFor(g, gen, goal, units, change); e != nil {
+			select {
+			case <-e.done:
+				if e.err == nil {
+					return e.met, e.gaps, e.change, nil
+				}
+			case <-ctx.Done():
+				return true, nil, change, context.Cause(ctx)
+			}
+		}
+		met, gaps, err := w.askGoalCheck(ctx, r, realRoot, goal, change, units)
 		return met, gaps, change, err
 	}
 }
 
-// mergedChange is the project's root and what the merges changed in it, as
-// the goal check reads it, at most limit bytes.
-func (g *swarmIntegration) mergedChange(limit int) (realRoot, change string) {
+// askGoalCheck asks the check once about change, paid from the reserve.
+func (w *swarmWorkers) askGoalCheck(ctx context.Context, r *swarmRun, realRoot, goal, change, units string) (bool, []string, error) {
+	cctx := r.billed(ctx, "goal-check", func(a swarmAmount) bool { return r.budget.spendPool(poolReserve, a) }, func() {})
+	return w.env.s.goalCheck(cctx, w.env.model, w.env.routing, goalCheckMessages(goal, goalDocuments(realRoot, goal), change, units))
+}
+
+// THE GOAL CHECK STARTS WHEN THE LAST UNIT IS DONE (round18-lean Run 1,
+// 2026-12-31). The join checked the merged work only once the master's turn
+// had ended: 9 to 22 seconds after the last unit was done, with the check's
+// own 26 to 61 seconds still to come. Now the check starts the moment every
+// unit is done, and the master's last turn runs beside it. Nothing the check
+// reads waits on the master: the goal, the documents, the merged change and
+// the units are all known then. None starts while writers' requests wait, as
+// the join applies them first; a merge after it (a unit the master plans then)
+// makes it stale, and the join asks again, so it costs at most one call.
+
+// earlyGoalCheck is one check started when every unit was done: what it read
+// (g at gen, the goal, the units, the change) and, once done is closed, its
+// answer.
+type earlyGoalCheck struct {
+	g           *swarmIntegration
+	gen         uint64
+	goal, units string
+	change      string
+	done        chan struct{}
+	cancel      context.CancelFunc
+	met         bool
+	gaps        []string
+	err         error
+}
+
+// swarmEarlyGoalChecker is what real workers do when a swarm's last unit is
+// done (checkGoalEarly). A test's fake workers need not.
+type swarmEarlyGoalChecker interface{ checkGoalEarly(r *swarmRun) }
+
+// goalCheckEarly has the workers start the join's goal check: every unit is
+// done (swarmstatus.go heard).
+func (r *swarmRun) goalCheckEarly() {
+	if h, ok := r.hooks.(swarmEarlyGoalChecker); ok && r.sup.ctx.Err() == nil {
+		h.checkGoalEarly(r)
+	}
+}
+
+// checkGoalEarly starts the goal check of the merged work as it stands, unless
+// that very state is being checked already or the swarm's workers are closed.
+// What it reads is read here; only the call runs on.
+func (w *swarmWorkers) checkGoalEarly(r *swarmRun) {
+	w.mu.Lock()
+	g, closed := w.integ, w.closed
+	w.mu.Unlock()
+	if g == nil || closed || w.env.s == nil || w.env.model == "" {
+		return
+	}
+	goal, units, _, _, ok := r.reviewScope()
+	if !ok {
+		return // no review would run: nothing to check (swarmrobust.go)
+	}
+	r.mu.Lock()
+	requests := len(r.requests)
+	r.mu.Unlock()
+	if requests > 0 {
+		return // the join applies the writers' requests first, which changes what the check would read
+	}
+	realRoot, change, gen := g.mergedChange(goalCheckChangeBytes)
+	if strings.TrimSpace(change) == "" {
+		return
+	}
+	ctx, cancel := context.WithCancel(r.sup.ctx)
+	e := &earlyGoalCheck{g: g, gen: gen, goal: goal, units: units, change: change, done: make(chan struct{}), cancel: cancel}
+	w.mu.Lock()
+	if w.closed || w.early.holds(g, gen, goal, units, change) {
+		w.mu.Unlock()
+		cancel()
+		return
+	}
+	if old := w.early; old != nil {
+		old.cancel() // it read an older state, which the join will not ask about
+	}
+	w.early = e
+	w.bg.Add(1)
+	w.mu.Unlock()
+	r.note("every unit is done: the goal check of the merged work starts now")
+	go func() {
+		defer w.bg.Done()
+		defer cancel()
+		defer close(e.done)
+		e.met, e.gaps, e.err = w.askGoalCheck(ctx, r, realRoot, goal, change, units)
+	}()
+}
+
+// earlyCheckFor is the early check that read g at gen, with this goal, these
+// units and this change, or nil.
+func (w *swarmWorkers) earlyCheckFor(g *swarmIntegration, gen uint64, goal, units, change string) *earlyGoalCheck {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.early.holds(g, gen, goal, units, change) {
+		return nil
+	}
+	return w.early
+}
+
+// holds reports whether e read g at gen with this goal, these units and this
+// change: what the join's check would read now, word for word.
+func (e *earlyGoalCheck) holds(g *swarmIntegration, gen uint64, goal, units, change string) bool {
+	return e != nil && e.g == g && e.gen == gen && e.goal == goal && e.units == units && e.change == change
+}
+
+// mergedChange is the project's root, what the merges changed in it (as the
+// goal check reads it, at most limit bytes) and the gen it was read at.
+func (g *swarmIntegration) mergedChange(limit int) (realRoot, change string, gen uint64) {
 	g.mu.Lock()
 	if g.st == nil {
 		g.mu.Unlock()
-		return "", ""
+		return "", "", 0
 	}
-	realRoot, copyRoot := g.st.real, g.st.root
+	realRoot, copyRoot, gen := g.st.real, g.st.root, g.gen
 	var files []string
 	for _, rel := range sortedOwnedKeys(g.merged) {
 		if g.merged[rel] {
@@ -493,5 +626,5 @@ func (g *swarmIntegration) mergedChange(limit int) (realRoot, change string) {
 		}
 	}
 	g.mu.Unlock()
-	return realRoot, goalChangeText(realRoot, copyRoot, files, limit)
+	return realRoot, goalChangeText(realRoot, copyRoot, files, limit), gen
 }
