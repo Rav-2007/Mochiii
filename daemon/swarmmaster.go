@@ -161,8 +161,9 @@ func newSwarmRun(sup *swarmSupervisor, budget *swarmBudget, hooks swarmHooks) *s
 }
 
 // observe keeps the units' status in step with their writers, whoever is
-// reading the events (the master's wait, or nobody, in autopilot).
-func (r *swarmRun) observe(e swarmEvent) {
+// reading the events (the master's wait, or nobody, in autopilot), and reports
+// whether e made every unit of the plan done (heard starts the goal check then).
+func (r *swarmRun) observe(e swarmEvent) (everyDone bool) {
 	r.mu.Lock()
 	if e.Kind == "request" {
 		r.heardRequestLocked(e)
@@ -199,11 +200,13 @@ func (r *swarmRun) observe(e swarmEvent) {
 		what += ": " + e.Detail
 	}
 	l := r.noteLocked(what)
+	everyDone = st == unitDone && r.countLocked(unitDone) == len(r.units)
 	r.mu.Unlock()
 	if st == unitFailed {
 		r.failedSame(unit, e.Detail) // swarmguard.go: the guard's lock, never with the run's
 	}
 	r.persistRecord(l)
+	return everyDone
 }
 
 // What a child is stopped with when its part of the budget is spent.
@@ -826,6 +829,9 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	msgs := []chatMessage{
 		{Role: "system", Content: t.system + "\n\n" + directive},
 		{Role: "user", Content: "Goal: " + neutralizeDelimiters(t.goal)},
+	}
+	if r.lean {
+		msgs[1].Content += s.swarmMasterBrief(ctx, t.goal) // swarmlean.go: the layout and the goal's documents
 	}
 	if t.resume != "" {
 		msgs[1].Content += "\n\n" + t.resume // fenced and neutralised by renderSwarmState
