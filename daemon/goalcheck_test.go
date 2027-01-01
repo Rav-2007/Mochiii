@@ -464,14 +464,18 @@ func TestTheJoinsGoalCheckDecidesTheReview(t *testing.T) {
 		name  string
 		check swarmGoalCheck
 		note  string
+		drain bool // nothing left for a review, in the writers' pool or the reserve
 	}{
-		{"met", gapsCheck(), "the goal check found the merged work meets the goal"},
+		{"met", gapsCheck(), "the goal check found the merged work meets the goal", false},
 		{"nothing merged", func(context.Context, *swarmRun, string, string) (bool, []string, string, error) {
 			return true, nil, "", nil
-		}, "nothing was merged, so there was nothing for the goal check to read"},
+		}, "nothing was merged, so there was nothing for the goal check to read", false},
 		{"failed", func(context.Context, *swarmRun, string, string) (bool, []string, string, error) {
 			return true, nil, "", context.DeadlineExceeded
-		}, "the goal check could not run"},
+		}, "the goal check could not run", false},
+		// Gaps and no budget for a review: the record says so, not only an
+		// event (Round 18, 2026-12-31: five gaps, then nothing, and no why).
+		{"gaps, no budget", gapsCheck("a.go: the empty list answers null"), "the goal review could not start: ", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, h := testRun(t)
@@ -485,6 +489,13 @@ func TestTheJoinsGoalCheckDecidesTheReview(t *testing.T) {
 			}
 			r.mu.Unlock()
 			r.budget.setPending(0)
+			if c.drain { // spent, as by writers and repairs, so the budget still adds up
+				r.budget.mu.Lock()
+				for _, p := range []swarmPool{poolWriters, poolReserve} {
+					r.budget.spent[p], r.budget.left[p] = r.budget.spent[p].add(r.budget.left[p]), swarmAmount{}
+				}
+				r.budget.mu.Unlock()
+			}
 			if r.runGoalReview(context.Background(), c.check) || len(h.startedUnits()) != 0 {
 				t.Errorf("a review started: %v", h.startedUnits())
 			}

@@ -76,11 +76,15 @@ def verdict(recs):
     real = [r for r in recs if r.get("model_kind") == "real"]
     if not real:
         raise SystemExit("no real-model records")
-    for key in ("commit", "model", "label"):
-        seen = sorted({r.get(key, "") for r in real})
-        if len(seen) != 1:
-            raise SystemExit(f"refused: the records name {len(seen)} different {key}s: {seen}")
     counted = [r for r in real if r["outcome"] in ("pass", "fail")]
+    # Only the records that count must agree. A VOID is no trial: its try
+    # never reached the model, so it cannot mix two models' results. (A model
+    # name pasted with a tab voided a whole run on 2026-12-31, and then this
+    # refused every verdict of the round.)
+    for key in ("commit", "model", "label"):
+        seen = sorted({r.get(key, "") for r in counted})
+        if len(seen) > 1:
+            raise SystemExit(f"refused: the records name {len(seen)} different {key}s: {seen}")
     keys = {}
     for r in counted:
         k = (r["task"], r["arm"], r["trial"])
@@ -112,7 +116,8 @@ def verdict(recs):
     else:
         result = "no measured difference"
 
-    print(f"commit {real[0].get('commit')}  model {real[0].get('model')}  label {real[0].get('label')}")
+    head = (counted or real)[0]
+    print(f"commit {head.get('commit')}  model {head.get('model')}  label {head.get('label')}")
     print(f"paired trials: {len(pairs)}  VOID records left out: {voids}  unpaired: {unpaired or 'none'}")
     for name, s in (("L", L), ("W", W), ("W0 (reported)", W0)):
         print(f"{name:14} {json.dumps(s)}")

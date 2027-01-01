@@ -251,3 +251,39 @@ func TestALeanWaitComesBackForAReadersMap(t *testing.T) {
 		t.Fatal("the wait did not come back for the reader's map")
 	}
 }
+
+// A MASTER THAT FINISHED RUNS NO MORE TOOLS. The join starts when the master's
+// turn ends. In Round 18 (2026-12-31) a master called wait after finish, and
+// the wait held its full swarmWaitLongest with nothing left to happen: four
+// of that trial's fourteen minutes. Now the call is not run, the master ends,
+// and the join follows at once. Without the fix this test runs into the
+// client's 60-second deadline.
+func TestAMasterThatFinishedRunsNoMoreTools(t *testing.T) {
+	units := []swarmUnit{{ID: "a", Title: "the a file", Kind: "edit", Owns: []string{"a.txt"}, Check: "grep -q a a.txt"}}
+	m := newSwarmModel(t, units)
+	m.script["a"] = editCheckFinish("a.txt", "a\n", "grep -q a a.txt")
+	m.master = func(n int, last string) []string {
+		switch {
+		case strings.Contains(last, "Not run: the task is finished"):
+			return textSSE("Done.")
+		case strings.Contains(last, "finishing: running writers end"):
+			return swarmCall(t, fmt.Sprintf("m%d", n), map[string]any{"action": "wait"}) // as the model did
+		}
+		return nil
+	}
+	addr, _, _ := swarmWriterServer(t, m.serve(t))
+	start := time.Now()
+	res := runSwarmClient(t, addr, swarmGoal("write a"), nil)
+	if res.done.Error != "" {
+		t.Fatalf("the turn failed: %s (text %q)", res.done.Error, res.text)
+	}
+	if took := time.Since(start); took > 30*time.Second {
+		t.Errorf("the swarm took %s after its master finished early", took.Round(time.Second))
+	}
+	if text := m.masterText(); !strings.Contains(text, "Not run: the task is finished") {
+		t.Errorf("the wait after finish ran:\n%s", text[max(0, len(text)-1500):])
+	}
+	if a := proposedPaths(res.done)["a.txt"]; a != "a\n" {
+		t.Errorf("a.txt is %q; want the unit's change, joined", a)
+	}
+}
