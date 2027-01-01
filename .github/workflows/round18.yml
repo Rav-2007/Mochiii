@@ -99,7 +99,7 @@ jobs:
           [[ "$R18_USD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "::error::max_usd is a number"; exit 1; }
           if [ "$R18_RUN" != 0 ]; then
             [[ "$R18_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::a real run names the full commit under test, not $R18_REF"; exit 1; }
-            [ -n "$R18_MODEL_NAME" ] || { echo "::error::a real run names its model"; exit 1; }
+            [[ "$R18_MODEL_NAME" =~ ^[^[:space:]]+$ ]] || { echo "::error::a real run names its model, with no space or tab in it (a pasted name can carry one)"; exit 1; }
             [[ "$R18_BASE_URL" =~ ^https://[^[:space:]]+$ ]] || { echo "::error::a real run names its provider's https base URL"; exit 1; }
             [ "$HAS_KEY" = true ] || { echo "::error::the secret MOCHIII_ROUND18_KEY is not set"; exit 1; }
             [[ "$R18_CEILING" =~ ^[0-9]+$ ]] || { echo "::error::the repository variable ROUND18_CEILING (the agreed request ceiling) is not set"; exit 1; }
@@ -271,4 +271,6 @@ jobs:
           for id in $(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/round18.yml/runs?per_page=100" --jq '.workflow_runs[].id'); do
             gh run download "$id" -R "$GITHUB_REPOSITORY" -p "r18.$R18_LABEL.real.*" -D "records/$id" 2>/dev/null || true
           done
-      - run: python3 scripts/round18/verdict.py records | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: The verdict
+        shell: bash # with pipefail: a refused verdict fails the job instead of passing through tee
+        run: python3 scripts/round18/verdict.py records | tee -a "$GITHUB_STEP_SUMMARY"
