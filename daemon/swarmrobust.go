@@ -221,6 +221,10 @@ func (r *swarmRun) runGoalReview(ctx context.Context, check swarmGoalCheck) bool
 		return r.budget.admitIntegrator(iu.ID)
 	})
 	if err != nil {
+		// In the record too, not only as an event: a check that found gaps and
+		// then nothing is a question the record has to answer (Round 18,
+		// 2026-12-31: five gaps, no review, no word of why).
+		r.note("the goal review could not start: " + truncateRunes(err.Error(), 200))
 		r.sup.emit(swarmEvent{Kind: "refused", Child: "join", Detail: iu.Title + ": " + err.Error()})
 		return false
 	}

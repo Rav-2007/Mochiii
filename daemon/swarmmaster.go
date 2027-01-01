@@ -347,7 +347,8 @@ func (r *swarmRun) act(ctx context.Context, raw json.RawMessage) (string, error)
 		l := r.noteLocked("finish")
 		r.mu.Unlock()
 		r.persistRecord(l)
-		return "finishing: running writers end their units, then the join and the whole check", nil
+		return "finishing: running writers end their units, then the join and the whole check. End your turn now " +
+			"with a few lines for the person: the join starts when you stop, and no more of your tools run.", nil
 	}
 	return "", fmt.Errorf("unknown action %q", a.Action)
 }
@@ -394,7 +395,8 @@ func (r *swarmRun) plan(ctx context.Context, units []swarmUnit) (string, error) 
 			l := r.noteLocked(fmt.Sprintf("plan declined (%d unit(s))", len(units)))
 			r.mu.Unlock()
 			r.persistRecord(l)
-			return "the person declined this plan, so the swarm ends and nothing was started. Call finish.", nil
+			return "the person declined this plan, so the swarm ends and nothing was started. End your turn with " +
+				"a few lines for the person.", nil
 		}
 	}
 	r.mu.Lock()
@@ -846,7 +848,8 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	var loopErr error
 	spawnErr := r.sup.spawn("master", childMaster, func(mctx context.Context) error {
 		mctx = withOwnLimits(mctx, &loopLimits{role: &roleSwarmMaster,
-			calls: max(r.budget.total.Calls, 1), deadline: r.deadline}) // its pool, with loans, stops it first
+			calls: max(r.budget.total.Calls, 1), deadline: r.deadline, // its pool, with loans, stops it first
+			closed: r.finishCalled}) // once it finished, no tool of its runs: the join waits for its turn to end
 		mctx = r.billed(mctx, "master", func(a swarmAmount) bool { return r.budget.spendPool(poolMaster, a) },
 			func() { _ = r.sup.stopWith("master", errMasterBudgetSpent) })
 		res, loopErr = s.runAgentLoop(mctx, t.turnStart, t.registry, t.model, t.mode, msgs, t.routing, appr,
@@ -896,6 +899,14 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 	return res, "", nil
 }
 
+// finishCalled reports whether the swarm is finishing: the master called
+// finish, or the person declined its plan.
+func (r *swarmRun) finishCalled() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.finished
+}
+
 // settledRunning reports whether no unit is running.
 func (r *swarmRun) settledRunning() bool {
 	r.mu.Lock()
@@ -932,6 +943,11 @@ type loopLimits struct {
 	role     *agentRole
 	calls    int
 	deadline time.Time
+	// closed, once true, runs no further tool of the loop (agentloop.go's
+	// taskClosed): a master that finished and talked on held the join back.
+	// In Round 18 one called wait after finish, and the wait held its full
+	// swarmWaitLongest with nothing left to happen (2026-12-31).
+	closed func() bool
 }
 
 type loopLimitsKey struct{}
@@ -956,5 +972,8 @@ func (l *loopLimits) apply(bud budget) budget {
 	}
 	bud.maxIterations, bud.maxTurnIterations = l.calls, l.calls
 	bud.deadline, bud.deadlineIsPhaseShare = l.deadline, false
+	if l.closed != nil {
+		bud.taskClosed = l.closed
+	}
 	return bud
 }
