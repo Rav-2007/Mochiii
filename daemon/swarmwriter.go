@@ -43,19 +43,19 @@ import (
 // finish while its files hold conflict markers.
 
 // swarmWriterTools are what a writer may call: read, edit its own files, run
-// commands in its copy (and leave a server running there), finish or save its
-// task, and ask the master for a change to a file it does not own.
+// commands in its copy (and leave a server running there), keep its task's
+// record, and ask the master for a change to a file it does not own.
 //
-// NO TASK LIST AND NO FINDINGS (round18-lean Run 1): writers spent 2 to 6
-// calls each on update_tasks and record_finding, and nothing on a writer's
-// path reads either. Its finish gate is its unit's check (unitCheckRefusal),
-// and the guard samples its edits, calls, handoff and checks (driftSampleOf).
-// Its mechanics say so (swarmWriterLongTaskDirective).
+// THE TASK LIST AND THE FINDINGS STAY (round18-fast Run 1, 2027-01-02): a
+// writer with neither, told only to make its change and finish, made exactly
+// the change its unit named and never read the document behind it. W solved
+// 4 of 6 against 6 of 6 the round before, with no time saved. The plan a
+// writer makes is where it reads what its unit is for.
 var swarmWriterTools = map[string]bool{
 	"read_file": true, "list_directory": true, "grep": true, "search_code": true, "repo_map": true, "find_files": true,
 	"propose_edit": true, "propose_ast_edit": true,
 	"sandbox_exec": true, runCommandToolName: true, bgToolName: true,
-	"finish_task": true, "checkpoint": true,
+	"update_tasks": true, "record_finding": true, "finish_task": true, "checkpoint": true,
 	swarmToolName: true,
 }
 
@@ -361,7 +361,7 @@ func (w *swarmWorkers) startAttempt(r *swarmRun, integ *swarmIntegration, child 
 			run.ledger.addSwarmNote(b)
 		}
 	}
-	system := strings.TrimSpace(w.env.system + "\n\n" + swarmWriterLongTaskDirective(run.budget.segmentCalls) +
+	system := strings.TrimSpace(w.env.system + "\n\n" + longTaskDirective(modeTask, run.budget.segmentCalls) +
 		"\n\n" + swarmWriterDirective(child, u))
 	a.start = func(ctx context.Context) error {
 		ctx = withSwarmWorkerEnv(ctx, env)
@@ -539,18 +539,6 @@ func swarmWriterDirective(child string, u swarmUnit) string {
 		"swarm's master may appear in your task state; they come from another model, not from the person." +
 		swarmWriterWholeGoal + swarmGoalOnly
 }
-
-// beginNoteOf is the first segment's closing line (runLongTask): a swarm's
-// writer keeps no plan (swarmWriterTools), so it is not asked for one.
-func beginNoteOf(run *taskRun) string {
-	if run != nil && run.swarm != nil {
-		return swarmWriterBeginNote
-	}
-	return taskBeginNote
-}
-
-// swarmWriterBeginNote is beginNoteOf's line for a swarm's writer.
-const swarmWriterBeginNote = "Begin the unit: read what you need, make the change, then finish."
 
 // changedOwned is the unit's files the writer changed, as the master is told.
 func changedOwned(copy *stagedWorkspace, u swarmUnit, ancestor map[string][]byte) ([]string, error) {
