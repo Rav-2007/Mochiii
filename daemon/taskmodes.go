@@ -60,31 +60,6 @@ const longTaskMechanics = "THIS IS A LONG TASK, and you work on it in segments. 
 	"- If you cannot go on without the user -- a decision only they can make, or something you cannot " +
 	"run here -- call finish_task with status blocked and say exactly what you need."
 
-// swarmWriterLongTaskDirective is longTaskDirective for a swarm's writer or
-// integrator: one unit of a plan, so no plan of its own and no findings
-// (swarmWriterTools says why), and a unit's check is what ends it.
-func swarmWriterLongTaskDirective(segmentCalls int) string {
-	return swarmWriterMethod + "\n\n" + fmt.Sprintf(swarmWriterMechanics, segmentCalls)
-}
-
-// swarmWriterMethod is a swarm writer's method, in place of taskMethod.
-const swarmWriterMethod = "YOUR UNIT IS ONE PART OF A LARGER PLAN, worked at the same time as the others. Read what " +
-	"your unit needs, make its change in your files, and check it with sandbox_exec as you go."
-
-// swarmWriterMechanics is longTaskMechanics for a swarm's writer, without the
-// plan and the findings a writer does not keep.
-const swarmWriterMechanics = "THIS IS A LONG TASK, and you work on it in segments. A segment is at most %d " +
-	"steps. When one ends you are asked for a short handoff, and the next segment starts fresh from the " +
-	"<task_state> block in the user message: the goal, the files you have changed, the last check and your " +
-	"handoff. That block is your memory. Files you read earlier are not kept, so read again whatever you need.\n" +
-	"- Spend your steps on the unit itself: there is no task list to keep and nothing to record.\n" +
-	"- Your edits apply at once to a private working copy that lasts the whole task, so build and test " +
-	"there with sandbox_exec as you go.\n" +
-	"- When the work is complete, call finish_task. It is accepted only after a passing run of the unit's " +
-	"check that came after your last edit.\n" +
-	"- If you cannot go on without the user -- a decision only they can make, or something you cannot " +
-	"run here -- call finish_task with status blocked and say exactly what you need."
-
 // modeMethod is each long-task mode's method.
 func modeMethod(mode string) string {
 	switch strings.ToLower(strings.TrimSpace(mode)) {

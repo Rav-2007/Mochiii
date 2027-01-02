@@ -397,7 +397,7 @@ func (s *Server) runLongTask(
 		}
 	}
 
-	closing := beginNoteOf(run) // swarmwriter.go: a swarm's writer is not asked for a plan
+	closing := taskBeginNote
 	if run.resumed {
 		closing = taskResumeNote
 		if notes := s.reapplyTaskDiff(run, proposals); len(notes) > 0 {

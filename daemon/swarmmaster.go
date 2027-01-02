@@ -830,9 +830,6 @@ func (s *Server) runSwarmMaster(ctx context.Context, r *swarmRun, t swarmMasterT
 		{Role: "system", Content: t.system + "\n\n" + directive},
 		{Role: "user", Content: "Goal: " + neutralizeDelimiters(t.goal)},
 	}
-	if r.lean {
-		msgs[1].Content += s.swarmMasterBrief(ctx, t.goal) // swarmlean.go: the layout and the goal's documents
-	}
 	if t.resume != "" {
 		msgs[1].Content += "\n\n" + t.resume // fenced and neutralised by renderSwarmState
 	}
