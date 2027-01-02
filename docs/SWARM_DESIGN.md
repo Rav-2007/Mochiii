@@ -137,10 +137,10 @@ tools and the person's own servers.
 
 - **Not offered:** `investigate`, since a worker starts no helpers and no swarm; and `rename_symbol`, whose
   language server reads the real files, not the worker's copy.
-- **The integrator** has the read, edit and run tools over every file.
+- **The integrator** has the read, edit and run tools over the files of what it resolves; the goal review's also cover the files and folders its gaps name.
 
 **A worker that needs a file it does not own** asks with `request_change`: the file, the change and why. The
-request goes to the join. A command that changes a file outside `owns` (a formatter, `go mod tidy`) is not
+request goes to the join; one made during the join is made after the step that asked for it. A command that changes a file outside `owns` (a formatter, `go mod tidy`) is not
 refused, since the command cannot know. Those changes are carried to the join as requests, with their diff.
 
 **What each worker has of its own:**
