@@ -205,12 +205,22 @@ var errSwarmReserveShort = errors.New("not enough of the reserve is left for an 
 
 // admitIntegrator takes an integrator's share from the reserve: half of what
 // is left of it, so a second repair (the whole check's, swarmjoin.go) still
-// finds some. Refused when that half is less than the least a writer starts
-// with. Nothing else takes from the reserve: it is what the join is sure of.
+// finds some; a writer's floor when half is less and the reserve holds that
+// much. Refused only when the reserve holds less than the least a writer
+// starts with. Besides integrators only the join's goal check and the loans
+// above its keep (swarmelastic.go) take from the reserve: it is what the join
+// is sure of.
+//
+// THE FLOOR WHEN HALF IS SHORT (round18-reach Run 1, 2027-01-02): with half
+// alone, a reserve at its keep of two floors admitted one integrator, and the
+// repair the keep was for got half of the rest and was refused. A grant half
+// already covered is the same as before; the floor is given only where half
+// was refused, so no step of the join is admitted with less than it was.
 func (b *swarmBudget) admitIntegrator(unit string) (*swarmShare, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	share := b.left[poolReserve].divide(2)
+	left := b.left[poolReserve]
+	share := left.divide(2).most(swarmWriterFloor).least(left)
 	if !share.covers(swarmWriterFloor, b.tokensBounded) {
 		return nil, fmt.Errorf("%w: it would get %s, and a writer starts with %s", errSwarmReserveShort,
 			share.say(b.tokensBounded), swarmWriterFloor.say(b.tokensBounded))

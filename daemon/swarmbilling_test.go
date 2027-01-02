@@ -239,7 +239,7 @@ func TestAWriterWhoseShareIsSpentIsStopped(t *testing.T) {
 	if calls, _ := tally.spent(); calls != w.Calls {
 		t.Errorf("the turn counted %d calls; the writer made %d", calls, w.Calls)
 	}
-	if keep := swarmWriterFloor.add(swarmWriterFloor); !r.budget.leftIn(poolReserve).covers(keep, false) {
+	if keep := r.budget.reserveKeep(); !r.budget.leftIn(poolReserve).covers(keep, false) {
 		t.Errorf("the reserve has %+v left; its keep is %+v", r.budget.leftIn(poolReserve), keep)
 	}
 	r.budget.setPending(3)

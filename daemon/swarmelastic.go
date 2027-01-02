@@ -23,8 +23,9 @@ package main
 //
 // What is never lent:
 //
-//   - THE RESERVE'S KEEP: enough for one integrator at a writer's floor and one
-//     repair, so the join is still sure of something;
+//   - THE RESERVE'S KEEP (reserveKeep): enough for the join's goal check, asked
+//     twice, and for one integrator at a writer's floor and one repair, so the
+//     join is still sure of something;
 //   - THE WRITERS' NEED: each unit not yet started, at what a unit has been
 //     measured to need (writerNeed);
 //   - A THIRD OF THE READERS' POOL, for the readers already asked to map an
@@ -55,12 +56,37 @@ func (a swarmAmount) least(b swarmAmount) swarmAmount {
 	return swarmAmount{Calls: min(a.Calls, b.Calls), USD: min(a.USD, b.USD), Tokens: min(a.Tokens, b.Tokens)}
 }
 
+// most is the larger of a and b in each measure.
+func (a swarmAmount) most(b swarmAmount) swarmAmount {
+	return swarmAmount{Calls: max(a.Calls, b.Calls), USD: max(a.USD, b.USD), Tokens: max(a.Tokens, b.Tokens)}
+}
+
+// THE RESERVE KEEPS THE GOAL CHECK'S CALLS TOO (round18-reach Run 1,
+// 2027-01-02). The keep was one integrator at a writer's floor and one
+// repair: 24 of a 150-call trial's 30. The goal check came later
+// (goalcheck.go), and the reserve pays it. In four_endpoints the writers
+// borrowed the reserve down to its keep, the check spent one call and named
+// the very gap the hidden test then failed on, and the goal review was
+// refused: half of 23 calls is 11, and a writer's floor is 12.
+//
+// So the keep holds the check as well, asked twice: when the last unit is done
+// (checkGoalEarly), and once more when a merge after it made it stale. 18
+// checks measured in three paid rounds spent 1 call each, at most 9,481
+// tokens and under $0.001; a check's prompt and answer are capped near 20,000
+// tokens (goalCheckDocsBytes, goalCheckChangeBytes, goalCheckAnswerBytes).
+var swarmGoalCheckKeep = swarmAmount{Calls: 2, USD: 0.10, Tokens: 40_000}
+
+// reserveKeep is what the reserve never lends: the goal check twice and two
+// integrators at a writer's floor, never more than the reserve was cut with.
+func (b *swarmBudget) reserveKeep() swarmAmount {
+	return swarmWriterFloor.add(swarmWriterFloor).add(swarmGoalCheckKeep).least(b.initial[poolReserve])
+}
+
 // lendableLocked is what pool p can lend now, without touching what it keeps.
 func (b *swarmBudget) lendableLocked(p swarmPool) swarmAmount {
 	switch p {
 	case poolReserve:
-		keep := swarmWriterFloor.add(swarmWriterFloor).least(b.initial[poolReserve])
-		return b.left[p].sub(keep).positive()
+		return b.left[p].sub(b.reserveKeep()).positive()
 	case poolWriters:
 		need := b.writerNeed()
 		owed := swarmAmount{Calls: need.Calls * b.pending, USD: need.USD * float64(b.pending),
