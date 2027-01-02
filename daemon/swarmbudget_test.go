@@ -135,7 +135,7 @@ func TestWritersSpendAtOnce(t *testing.T) {
 	}
 	wg.Wait()
 	budgetSum(t, b)
-	// 50% the writers', then what the reserve holds above its keep (24 of 200
+	// 50% the writers', then what the reserve holds above its keep (26 of 200
 	// calls kept) and the readers above their third (33 of 100 kept).
 	if f := b.spentFraction(); f <= 0.5 || f > 0.75 {
 		t.Errorf("spent fraction %.2f", f)
@@ -143,7 +143,7 @@ func TestWritersSpendAtOnce(t *testing.T) {
 	if b.left[poolMaster].Calls != 200 {
 		t.Errorf("the master's pool has %d calls; it lends to nobody", b.left[poolMaster].Calls)
 	}
-	if keep := swarmWriterFloor.add(swarmWriterFloor); b.left[poolReserve].Calls < keep.Calls {
+	if keep := b.reserveKeep(); b.left[poolReserve].Calls < keep.Calls {
 		t.Errorf("the reserve has %d calls; its keep is %d", b.left[poolReserve].Calls, keep.Calls)
 	}
 	if !strings.Contains(b.dashboard(), "reserve") {

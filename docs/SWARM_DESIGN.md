@@ -166,9 +166,9 @@ refused, since the command cannot know. Those changes are carried to the join as
 - the planner may spend up to 10% of it;
 - the workers share 70%. A unit takes an equal share of what is left when it starts, and what it does not
   spend goes back;
-- **at least 20% is held for the join from the start.** Workers cannot reach it. The first run of the
-  pipeline's cost comparison (`MULTI_AGENT_DESIGN.md` §14) went incomplete because its early phases drank the
-  whole pool.
+- **at least 20% is held for the join from the start.** Others borrow only what lies above its keep: the goal
+  check twice and two integrators at a writer's least. The first run of the pipeline's cost comparison
+  (`MULTI_AGENT_DESIGN.md` §14) went incomplete because its early phases drank the whole pool.
 
 ### 4. Join
 

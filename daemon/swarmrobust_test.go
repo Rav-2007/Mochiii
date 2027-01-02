@@ -54,7 +54,7 @@ func TestAWritersRunBorrowsAtItsBudgetEdge(t *testing.T) {
 	if b.left[poolMaster].Calls != 20 {
 		t.Errorf("the master's pool has %d calls; it lends to nobody", b.left[poolMaster].Calls)
 	}
-	if keep := min(2*swarmWriterFloor.Calls, b.initial[poolReserve].Calls); b.left[poolReserve].Calls < keep {
+	if keep := b.reserveKeep().Calls; b.left[poolReserve].Calls < keep {
 		t.Errorf("the reserve has %d calls, below its keep of %d", b.left[poolReserve].Calls, keep)
 	}
 	if owed := b.writerNeed().Calls; b.left[poolWriters].Calls < owed {
