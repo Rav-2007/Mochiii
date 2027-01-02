@@ -494,10 +494,12 @@ func (w *swarmWorkers) joinAtEnd(ctx context.Context, r *swarmRun) *swarmEndChec
 	reqs := r.requests
 	r.requests = nil
 	r.mu.Unlock()
+	defer r.noteRequestsLeft() // a request no step made is said, never dropped
 	if iu, ok := requestsUnit(reqs, done); ok {
 		r.runEndIntegrator(ctx, "the requests", iu)
 	}
 	r.runGoalReview(ctx, w.goalCheckFor(g)) // swarmrobust.go: the merged work checked against the goal, before the whole check
+	r.runLateRequests(ctx, done, "the goal review")
 	var checks []string
 	owner := map[string]swarmUnit{}
 	for _, u := range done {
@@ -546,7 +548,61 @@ func (w *swarmWorkers) joinAtEnd(ctx context.Context, r *swarmRun) *swarmEndChec
 		if !r.runEndIntegrator(ctx, "the whole check", iu) {
 			return res
 		}
+		r.runLateRequests(ctx, done, iu.Title)
 	}
+}
+
+// NO REQUEST IS DROPPED AT THE JOIN (round18-back Run 1, 2027-01-02). The
+// join made the writers' requests once, first; the goal review's writer, which
+// could not edit store/orders.go, asked for the change twice after that, and
+// both requests were kept and never made. Nor were a whole check repair's, or
+// a command's change outside the files of either. Now each step of the join
+// that runs a writer is followed by the requests made since, with the same
+// integrator as the first step; what that integrator asks for waits for the
+// next step, and what is left when the join ends goes in the record.
+
+// runLateRequests makes the requests kept since the join's first step, those
+// of after, the step that has just ended.
+func (r *swarmRun) runLateRequests(ctx context.Context, done []swarmUnit, after string) {
+	if ctx.Err() != nil {
+		return
+	}
+	r.mu.Lock()
+	reqs := r.requests
+	r.requests = nil
+	r.mu.Unlock()
+	iu, ok := requestsUnit(reqs, done)
+	if !ok {
+		return
+	}
+	if strings.TrimSpace(iu.Check) == "" { // asked by the join's own integrators, of no unit: the plan's checks, as the goal review's
+		var checks []string
+		for _, u := range done {
+			if c := strings.TrimSpace(u.Check); c != "" && !slices.Contains(checks, c) {
+				checks = append(checks, c)
+			}
+		}
+		iu.Check = strings.Join(checks, " && ")
+	}
+	r.note(fmt.Sprintf("%s asked for %d change(s) in files it did not own: an integrator makes them", after, len(reqs)))
+	r.runEndIntegrator(ctx, after, iu)
+}
+
+// noteRequestsLeft puts in the record the requests no step of the join made.
+func (r *swarmRun) noteRequestsLeft() {
+	r.mu.Lock()
+	reqs := slices.Clone(r.requests)
+	r.mu.Unlock()
+	if len(reqs) == 0 {
+		return
+	}
+	var paths []string
+	for _, q := range reqs {
+		if !slices.Contains(paths, q.Path) {
+			paths = append(paths, q.Path)
+		}
+	}
+	r.note(fmt.Sprintf("%d request(s) were not made: %s", len(reqs), truncateRunes(strings.Join(paths, ", "), 300)))
 }
 
 // runEndIntegrator starts an integrator of the join at the end and waits for

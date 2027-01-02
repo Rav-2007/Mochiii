@@ -2,9 +2,17 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+
+	"mochiii/editapply"
 )
 
 // WHAT ROUND 18'S RUN 1 FOUND THE SWARM MISSING, BESIDES ITS BUDGET
@@ -150,13 +158,15 @@ func (r *swarmRun) reviewScope() (goal, unitsText string, owns, checks []string,
 }
 
 // goalReviewUnit is the integrator's unit that makes what the goal check found
-// missing, over every file of the plan, done when the plan's checks pass.
-// false when there is no review to run (reviewScope).
+// missing, over every file of the plan and every file or folder its gaps name
+// (gapPathsOf), done when the plan's checks pass. false when there is no
+// review to run (reviewScope).
 func (r *swarmRun) goalReviewUnit(gaps []string, change string) (swarmUnit, bool) {
 	goal, unitsText, owns, checks, ok := r.reviewScope()
 	if !ok {
 		return swarmUnit{}, false
 	}
+	owns = withGapPaths(owns, r.gapPathsOf(gaps))
 	iu := swarmUnit{ID: swarmReviewID, Title: "the goal review", Kind: "edit", Integrator: true, Owns: owns}
 	var b strings.Builder
 	b.WriteString("THE GOAL REVIEW. Every unit of this swarm has ended, and the work of those that finished is merged " +
@@ -184,6 +194,158 @@ func (r *swarmRun) goalReviewUnit(gaps []string, change string) (swarmUnit, bool
 
 // swarmReviewChangeBytes bounds the merged change in the review's goal.
 const swarmReviewChangeBytes = 12 << 10
+
+// THE GOAL REVIEW OWNS WHAT ITS GAPS NAME (round18-back Run 1, 2027-01-02).
+// Its writer had only the plan's files. A master whose plan missed two
+// packages left the review unable to make what the goal check found there:
+// its edit of store/orders.go was refused, its request for it came after the
+// join had made the writers' requests, and it ended done with the gap still
+// open. The review runs when every writer has ended, so a file it owns is no
+// one else's; and the goal check that names the files read what the master
+// read, and the master picks every unit's files. So the review also owns each
+// file or folder a gap names before its first ": " (the check's `file: what`
+// form) that the merged work holds, or a new file in a folder it holds. A
+// path it cannot own it asks for, and the join makes that request after the
+// review (swarmjoin.go runLateRequests).
+
+// swarmMaxGapPaths bounds the paths the gaps add to the review's files.
+const swarmMaxGapPaths = 24
+
+// swarmGapReach is what finds the paths a goal check's gaps name in the merged
+// work: the real writers (swarmWorkers). A test's fake hooks need not.
+type swarmGapReach interface {
+	gapPaths(gaps []string) []string
+}
+
+// gapPathsOf is what the gaps name in the merged work, nil without writers.
+func (r *swarmRun) gapPathsOf(gaps []string) []string {
+	if h, ok := r.hooks.(swarmGapReach); ok && len(gaps) > 0 {
+		return h.gapPaths(gaps)
+	}
+	return nil
+}
+
+// gapPaths is gapPathsIn over the integration copy, nil once it is closed.
+func (w *swarmWorkers) gapPaths(gaps []string) []string {
+	w.mu.Lock()
+	g := w.integ
+	w.mu.Unlock()
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.st == nil {
+		return nil
+	}
+	return gapPathsIn(g.st.root, gaps)
+}
+
+// withGapPaths is owns and each of extra that owns does not cover yet.
+func withGapPaths(owns, extra []string) []string {
+	for _, p := range extra {
+		if !ownedSet(owns).covers(p) {
+			owns = append(owns, p)
+		}
+	}
+	return owns
+}
+
+// gapLineSuffix is a location's line or line range (file.go:45, :45-60, :45:3).
+var gapLineSuffix = regexp.MustCompile(`(:\d+)+(-\d+)?$`)
+
+// gapPathWords are the words of a gap's location, the text before its first
+// ": ", that may name a path: each trimmed of quotes, brackets and a line
+// suffix, and holding a slash or a dot, as a path does and a word does not.
+func gapPathWords(gap string) []string {
+	loc, _, ok := strings.Cut(gap, ": ")
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, w := range strings.FieldsFunc(loc, func(c rune) bool { return unicode.IsSpace(c) || c == ',' || c == ';' }) {
+		w = gapLineSuffix.ReplaceAllString(strings.Trim(w, "`'\"()[]{}<>*"), "")
+		w = strings.TrimRight(w, ":")
+		if strings.ContainsAny(w, "/.") {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// gapPathsIn is the paths the gaps name under root, in order, at most
+// swarmMaxGapPaths: each inside root, in no hidden or protected folder, and no
+// link, at any depth; and a file or folder root holds, or a new file (a name
+// with an extension) in a folder root holds.
+func gapPathsIn(root string, gaps []string) []string {
+	rt, err := os.OpenRoot(root)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rt.Close() }()
+	var out []string
+	for _, g := range gaps {
+		for _, w := range gapPathWords(g) {
+			rel := cleanOwned(w)
+			if rel == "" || slices.Contains(out, rel) || hiddenOrProtected(rel) {
+				continue
+			}
+			held, present := gapPathState(rt, rel)
+			if !held && (present || path.Ext(rel) == "" || !gapFolderHeld(rt, path.Dir(rel))) {
+				continue // a link, or no new file: it names something else, or nothing it may make
+			}
+			out = append(out, rel)
+			if len(out) == swarmMaxGapPaths {
+				return out
+			}
+		}
+	}
+	return out
+}
+
+// hiddenOrProtected reports whether a part of rel starts with a dot or is a
+// protected folder (.git and its kind).
+func hiddenOrProtected(rel string) bool {
+	if editapply.ProtectedDirComponent(rel) != "" {
+		return true
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if strings.HasPrefix(part, ".") {
+			return true
+		}
+	}
+	return false
+}
+
+// gapPathState is whether root holds rel as a regular file or a folder, with
+// no link on the way or at the end (held), and whether anything is at rel
+// (present): a link or another kind of file is present and never held.
+func gapPathState(rt *os.Root, rel string) (held, present bool) {
+	if !gapFolderHeld(rt, path.Dir(rel)) {
+		return false, false
+	}
+	fi, err := rt.Lstat(rel)
+	if err != nil {
+		return false, !errors.Is(err, fs.ErrNotExist)
+	}
+	return fi.IsDir() || fi.Mode().IsRegular(), true
+}
+
+// gapFolderHeld reports whether dir ("." for root) is a folder root holds,
+// with no link on the way.
+func gapFolderHeld(rt *os.Root, dir string) bool {
+	if dir == "." {
+		return true
+	}
+	at := ""
+	for _, part := range strings.Split(dir, "/") {
+		at = path.Join(at, part)
+		if fi, err := rt.Lstat(at); err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
+}
 
 // runGoalReview checks the merged work against the goal, and starts the goal
 // review only for the gaps the check found, and waits for it; true when a

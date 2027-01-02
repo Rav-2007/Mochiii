@@ -115,6 +115,10 @@ var fileKindSites = map[string]struct {
 	"daemon/missingfile.go": {displayOnly, 2},
 	// ".json", the name of this daemon's own count of a day's spend.
 	"daemon/spend.go": {nonSourceFormat, 1},
+	// gapPathsIn: a path a goal check's gap names that is not there yet is
+	// taken as a new file only if its name has an ending; it never asks WHICH
+	// ending. Which paths the goal review may own, not a language decision.
+	"daemon/swarmrobust.go": {separateAxis, 1},
 	// Whether a word of a goal names a DOCUMENT (.md, .txt, .yaml, .json ...)
 	// the goal check reads as the work's contract (2026-12-29): a document
 	// format, never a language; code files are not read for it.
